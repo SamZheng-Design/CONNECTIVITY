@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG, COLOR_TOKENS } from '../../../src/features/showcase/catalog'
 import { getShowcase, indexSections, resolveTab } from '../../../src/features/showcase/service'
+import { formatDateTime } from '../../../src/design/format/datetime'
+import { canActAs } from '../../../src/domain/permissions/representation'
 import { LOGIN_ENTRY, SITE_NAVIGATION } from '../../../src/layouts/navigation'
 
 describe('resolveTab', () => {
@@ -90,6 +92,44 @@ describe('getShowcase', () => {
         brick: entry.brick
       })
     }
+  })
+})
+
+describe('身份菜单和时间的样品数据', () => {
+  const view = getShowcase()
+
+  it('样品访问者：个人身份排第一，而且只有一个；当前身份是他可以代表的身份之一', () => {
+    const { sampleViewer } = view
+    expect(sampleViewer.subjects[0]?.kind).toBe('person')
+    expect(sampleViewer.subjects[0]?.scope).toBe('owner')
+    expect(sampleViewer.subjects.filter((subject) => subject.kind === 'person')).toHaveLength(1)
+    expect(canActAs(sampleViewer.subjects, sampleViewer.acting.id)).toBe(true)
+    expect(sampleViewer.subjects.find((subject) => subject.id === sampleViewer.acting.id)).toEqual(
+      sampleViewer.acting
+    )
+  })
+
+  it('样品访问者：管理员和经办人两种关系都摆出来了，编号不重复', () => {
+    const scopes = view.sampleViewer.subjects.map((subject) => subject.scope)
+    expect(scopes).toEqual(expect.arrayContaining(['owner', 'admin', 'operator']))
+    const ids = view.sampleViewer.subjects.map((subject) => subject.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('样品访问者一眼能看出是样品：名字都带“样品”，手机号是打了码的', () => {
+    for (const subject of view.sampleViewer.subjects) {
+      expect(subject.name, subject.id).toContain('样品')
+    }
+    expect(view.sampleViewer.phoneMasked).toMatch(/^\d{3}\*{4}\d{4}$/)
+  })
+
+  it('时间样品都是合法的存储格式，其中至少有一个换算成北京时间后跨到了第二天', () => {
+    expect(view.timeSamples.length).toBeGreaterThanOrEqual(2)
+    for (const iso of view.timeSamples) {
+      expect(new Date(iso).toISOString(), iso).toBe(iso)
+    }
+    expect(view.timeSamples.some((iso) => formatDateTime(iso).slice(0, 10) !== iso.slice(0, 10))).toBe(true)
+    expect(formatDateTime(view.sampleViewer.sessionExpiresAt)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
   })
 })
 

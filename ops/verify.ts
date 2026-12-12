@@ -1,7 +1,9 @@
 /**
  * 运行验收：把刚构建好的站点在本地真实跑起来，再从外面检查一遍。
  *
- * 依次做：重启服务 → 等健康检查通过 → 冒烟检查 → 浏览器走查 → 核对进程和日志。
+ * 依次做：执行数据库迁移 → 重启服务 → 等健康检查通过 → 冒烟检查 → 浏览器走查 → 核对进程和日志。
+ * 迁移放在最前面：健康检查会核对应当有的表是不是都在，表不齐站点就算不正常。
+ * 迁移是幂等的，已经执行过的不会再执行。
  * 最后一步看三件事：进程仍然在线；验收期间没有自己重启过；错误日志没有新增内容。
  *
  * 用法：先 npm run check（它会构建），再 npm run verify。
@@ -78,6 +80,16 @@ function runCommand(command: string, args: string[]): boolean {
 async function main(): Promise<void> {
   if (!existsSync('dist/_worker.js')) {
     stages.push({ name: '构建产物', ok: false, detail: '没有 dist/_worker.js。先执行 npm run check' })
+    return
+  }
+
+  const migrated = spawnSync('npm', ['run', '--silent', 'db:migrate'], { stdio: 'ignore' }).status === 0
+  stages.push({
+    name: '数据库迁移',
+    ok: migrated,
+    detail: migrated ? '本地数据库已是最新' : '迁移没有执行成功。单独执行 npm run db:migrate 看报错'
+  })
+  if (!migrated) {
     return
   }
 

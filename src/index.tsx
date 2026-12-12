@@ -1,16 +1,17 @@
 /**
  * 应用入口。
  *
- * 负责：安装请求编号和统一错误处理；把各功能的网址挂到同一个应用上。
+ * 负责：安装请求编号、统一错误处理、写入请求的来源检查、登录状态；把各功能的网址挂到同一个应用上。
  * 不负责：任何业务逻辑。每新增一个功能，在“挂载各功能”那一段加一行。
  */
 import { Hono } from 'hono'
+import { authRoutes, installSession } from './features/auth'
 import { blueprintRoutes } from './features/blueprint'
 import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
 import { ErrorPage } from './layouts/ErrorPage'
 import type { AppEnv } from './platform/env'
-import { installErrorHandling, installRequestId } from './platform/http'
+import { installErrorHandling, installRequestId, installWriteGuard } from './platform/http'
 
 const app = new Hono<AppEnv>()
 
@@ -27,8 +28,13 @@ installErrorHandling(app, (context, error, requestId) =>
   )
 )
 
+// 下面两项的顺序不能换：先拦下来路不明的写入请求，再去认访问者是谁。
+installWriteGuard(app)
+installSession(app)
+
 // 挂载各功能
 app.route('/', systemRoutes)
+app.route('/', authRoutes)
 app.route('/', blueprintRoutes)
 app.route('/', showcaseRoutes)
 

@@ -5,7 +5,8 @@
  * 不负责：检查的具体做法（数据库检查见 repo.ts）。
  */
 import { BUILD_ID } from '../../platform/build'
-import { pingDatabase } from './repo'
+import { REQUIRED_TABLES } from '../../platform/tables'
+import { listTableNames, pingDatabase } from './repo'
 
 export type CheckResult = 'ok' | 'failed'
 
@@ -15,8 +16,13 @@ export type HealthReport = {
   /** 当前运行的构建编号。 */
   buildId: string
   checks: {
+    /** 数据库能不能连通。 */
     database: CheckResult
+    /** 应当有的表是不是都在。不在说明迁移没有执行：本地执行 npm run db:migrate。 */
+    schema: CheckResult
   }
+  /** 缺少的表。都在时是空列表。 */
+  missingTables: string[]
 }
 
 /**
@@ -26,11 +32,16 @@ export type HealthReport = {
  */
 export async function checkHealth(database: D1Database): Promise<HealthReport> {
   const databaseAlive = await pingDatabase(database)
+  const tables = databaseAlive ? await listTableNames(database) : null
+  const missingTables = tables === null ? [] : REQUIRED_TABLES.filter((name) => !tables.includes(name))
+  const schemaReady = tables !== null && missingTables.length === 0
   return {
-    status: databaseAlive ? 'ok' : 'degraded',
+    status: databaseAlive && schemaReady ? 'ok' : 'degraded',
     buildId: BUILD_ID,
     checks: {
-      database: databaseAlive ? 'ok' : 'failed'
-    }
+      database: databaseAlive ? 'ok' : 'failed',
+      schema: schemaReady ? 'ok' : 'failed'
+    },
+    missingTables
   }
 }

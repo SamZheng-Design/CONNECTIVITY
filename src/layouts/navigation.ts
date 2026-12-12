@@ -38,9 +38,19 @@ export const LOGIN_ENTRY: NavigationEntry<'login'> = {
   key: 'login',
   label: '登录',
   href: '/login',
-  available: false,
+  available: true,
   brick: 'B02'
 }
+
+/** 登录之后页头右侧菜单用到的网址。账户功能的路由也从这里取，两边不会写岔。 */
+export const ACCOUNT_PATHS = {
+  /** 账户与身份页。 */
+  account: '/me/account',
+  /** 切换身份（提交表单）。 */
+  identity: '/identity',
+  /** 退出登录（提交表单）。 */
+  logout: '/logout'
+} as const
 
 /** 开发期间的内部入口，放在页脚。上线前是否保留见 docs/PRE-SETTING.md 第 13 节 D15。 */
 export const DEVELOPMENT_ENTRIES: { label: string; href: string }[] = [

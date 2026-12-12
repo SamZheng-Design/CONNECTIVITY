@@ -3,7 +3,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppEnv } from '../../src/platform/env'
 import { AppError, internalError, notFoundError } from '../../src/platform/errors'
 import type { ErrorBody } from '../../src/platform/errors'
-import { installErrorHandling, installRequestId, isApiPath } from '../../src/platform/http'
+import {
+  installErrorHandling,
+  installRequestId,
+  installWriteGuard,
+  isApiPath,
+  operationOf,
+  viewerOf,
+  visitOf
+} from '../../src/platform/http'
+import type { Viewer } from '../../src/platform/viewer'
 
 const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -119,6 +128,165 @@ describe('统一的错误输出', () => {
     await buildApp().request('/api/known')
     await buildApp().request('/nothing-here')
     expect(logged).not.toHaveBeenCalled()
+  })
+})
+
+/** 搭一个装了写入来源检查的应用。每个地址都回一句“执行了”，用来判断请求有没有被放行。 */
+function buildGuardedApp(): Hono<AppEnv> {
+  const app = new Hono<AppEnv>()
+  installRequestId(app)
+  installErrorHandling(app, (context, error, requestId) =>
+    context.text(`page|${error.code}|${error.message}|${requestId}`, error.status)
+  )
+  installWriteGuard(app)
+  app.all('/form', (context) => context.text('执行了'))
+  app.all('/api/form', (context) => context.json({ done: true }))
+  return app
+}
+
+describe('写入请求的来源检查', () => {
+  const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE']
+
+  it('从别的网站发来的写入请求：一律 403，不执行', async () => {
+    const app = buildGuardedApp()
+    for (const method of WRITE_METHODS) {
+      for (const site of ['cross-site', 'same-site']) {
+        const response = await app.request('/form', { method, headers: { 'Sec-Fetch-Site': site } })
+        const text = await response.text()
+        expect(response.status, `${method} ${site}`).toBe(403)
+        expect(text, `${method} ${site}`).toContain('page|forbidden|')
+        expect(text, `${method} ${site}`).not.toContain('执行了')
+      }
+    }
+  })
+
+  it('本站页面发出的、或者用户直接操作的写入请求：放行', async () => {
+    const app = buildGuardedApp()
+    for (const method of WRITE_METHODS) {
+      for (const site of ['same-origin', 'none']) {
+        const response = await app.request('/form', { method, headers: { 'Sec-Fetch-Site': site } })
+        expect(response.status, `${method} ${site}`).toBe(200)
+        expect(await response.text(), `${method} ${site}`).toBe('执行了')
+      }
+    }
+  })
+
+  it('不带这个请求头的写入请求（旧浏览器、命令行工具）：放行', async () => {
+    const response = await buildGuardedApp().request('/form', { method: 'POST' })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('执行了')
+  })
+
+  it('只读的请求不管从哪里来都放行：别的网站可以链接到本站', async () => {
+    const app = buildGuardedApp()
+    for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+      const response = await app.request('/form', { method, headers: { 'Sec-Fetch-Site': 'cross-site' } })
+      expect(response.status, method).toBe(200)
+    }
+  })
+
+  it('不认识的值按“不是本站发出的”处理，不放行', async () => {
+    const response = await buildGuardedApp().request('/form', {
+      method: 'POST',
+      headers: { 'Sec-Fetch-Site': 'something-new' }
+    })
+    expect(response.status).toBe(403)
+  })
+
+  it('被拦下时告诉用户发生了什么、接下来怎么办；接口路径返回统一结构的数据', async () => {
+    const app = buildGuardedApp()
+    const page = await app.request('/form', { method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' } })
+    expect(await page.text()).toContain('这次提交不是从本站页面发出的，没有执行。')
+
+    const api = await app.request('/api/form', {
+      method: 'POST',
+      headers: { 'Sec-Fetch-Site': 'cross-site' }
+    })
+    const body = (await api.json()) as ErrorBody
+    expect(api.status).toBe(403)
+    expect(body.error.code).toBe('forbidden')
+    expect(body.error.nextStep).toBe('请回到本站页面重新操作。')
+    expect(body.error.requestId).toBe(api.headers.get('X-Request-Id'))
+  })
+
+  it('被拦下不算程序问题，不写错误日志', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await buildGuardedApp().request('/form', { method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' } })
+    expect(logged).not.toHaveBeenCalled()
+  })
+})
+
+describe('读出当前访问者、这次访问、这次操作', () => {
+  const VIEWER: Viewer = {
+    accountId: 'account-1',
+    sessionId: 'session-1',
+    phoneMasked: '138****0000',
+    sessionExpiresAt: '2027-01-11T13:30:00.000Z',
+    acting: { id: 'person-1', kind: 'person', name: '测试用户', level: 'registered', scope: 'owner' },
+    subjects: [{ id: 'person-1', kind: 'person', name: '测试用户', level: 'registered', scope: 'owner' }]
+  }
+
+  /** 搭一个应用：按请求头决定这次请求有没有登录，再把读出来的东西原样返回。 */
+  function buildViewerApp(options: { setViewer: boolean; withRequestId: boolean }): Hono<AppEnv> {
+    const app = new Hono<AppEnv>()
+    if (options.withRequestId) {
+      installRequestId(app)
+    }
+    if (options.setViewer) {
+      app.use('*', async (context, next) => {
+        context.set('viewer', context.req.header('X-Test-Signed-In') === 'yes' ? VIEWER : null)
+        await next()
+      })
+    }
+    app.get('/viewer', (context) => context.json({ viewer: viewerOf(context) }))
+    app.get('/visit/*', (context) => context.json(visitOf(context)))
+    app.get('/operation', (context) => {
+      const operation = operationOf(context)
+      return context.json({ requestId: operation.requestId, now: operation.now.toISOString() })
+    })
+    return app
+  }
+
+  it('viewerOf：登录了就是那个访问者，没登录是 null', async () => {
+    const app = buildViewerApp({ setViewer: true, withRequestId: true })
+    const signedIn = await app.request('/viewer', { headers: { 'X-Test-Signed-In': 'yes' } })
+    expect(await signedIn.json()).toEqual({ viewer: VIEWER })
+    const anonymous = await app.request('/viewer')
+    expect(await anonymous.json()).toEqual({ viewer: null })
+  })
+
+  it('viewerOf：这条路由没有经过登录状态的处理时，也是 null，而不是 undefined', async () => {
+    const app = buildViewerApp({ setViewer: false, withRequestId: true })
+    expect(await (await app.request('/viewer')).json()).toEqual({ viewer: null })
+  })
+
+  it('visitOf：带上访问者，以及当前页面的路径和参数；不带域名', async () => {
+    const app = buildViewerApp({ setViewer: true, withRequestId: true })
+    const response = await app.request('https://example.com/visit/showcase?tab=model&x=1', {
+      headers: { 'X-Test-Signed-In': 'yes' }
+    })
+    expect(await response.json()).toEqual({ viewer: VIEWER, location: '/visit/showcase?tab=model&x=1' })
+
+    const anonymous = await app.request('/visit/plain')
+    expect(await anonymous.json()).toEqual({ viewer: null, location: '/visit/plain' })
+  })
+
+  it('operationOf：请求编号与响应头里的一致，时刻是处理请求的那一刻', async () => {
+    const app = buildViewerApp({ setViewer: true, withRequestId: true })
+    const before = Date.now()
+    const response = await app.request('/operation')
+    const after = Date.now()
+    const body = (await response.json()) as { requestId: string; now: string }
+    expect(body.requestId).toMatch(REQUEST_ID_PATTERN)
+    expect(body.requestId).toBe(response.headers.get('X-Request-Id'))
+    expect(Date.parse(body.now)).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(body.now)).toBeLessThanOrEqual(after)
+  })
+
+  it('operationOf：没有安装请求编号时写成 unknown，而不是崩溃', async () => {
+    const app = buildViewerApp({ setViewer: false, withRequestId: false })
+    const body = (await (await app.request('/operation')).json()) as { requestId: string }
+    expect(body.requestId).toBe('unknown')
   })
 })
 

@@ -2,6 +2,7 @@
  * 陈列页 · 金额与数字。
  */
 import type { Child } from 'hono/jsx'
+import { formatDateTime } from '../../../design/format/datetime'
 import { Money } from '../../../design/ui/Money'
 import { ProgressBar } from '../../../design/ui/ProgressBar'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
@@ -11,6 +12,8 @@ import { Specimen } from './Specimen'
 
 type FiguresSectionProps = {
   section: ShowcaseSectionView
+  /** 时间格式样品：存储格式的时间。 */
+  timeSamples: string[]
 }
 
 /** 一行金额样品：左边写传入的是什么，右边是显示结果。 */
@@ -80,6 +83,19 @@ export function FiguresSection(props: FiguresSectionProps) {
           <MoneyRow input="muted · 266667 分">
             <Money cents={266_667} muted />
           </MoneyRow>
+        </ul>
+      </Specimen>
+
+      <Specimen
+        name="时间"
+        note="数据库里存的是 UTC，页面上一律显示北京时间，精确到分钟。第二行换算后跨到了第二天，也跨了年。"
+      >
+        <ul class="max-w-xl border-t border-line" data-time-samples>
+          {props.timeSamples.map((iso) => (
+            <MoneyRow input={`存储 · ${iso}`}>
+              <span class="font-mono text-sm">{formatDateTime(iso)}</span>
+            </MoneyRow>
+          ))}
         </ul>
       </Specimen>
 

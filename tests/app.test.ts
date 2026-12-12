@@ -17,8 +17,16 @@ const BLUEPRINT_PAGES: string[] = [
   ...REGISTRY.flows.map((flow) => `/blueprint/flows/${flow.id}`)
 ]
 
-/** 全站的全部页面地址：工程图各页，加上组件陈列页。每新增一个页面，加进这里。 */
-const ALL_PAGES: string[] = [...BLUEPRINT_PAGES, '/showcase']
+/**
+ * 不登录就能打开的全部页面地址：工程图各页、组件陈列页、登录页。每新增一个页面，加进这里。
+ * 需要登录或需要数据库的页面（登录第二步、账户页）在各功能自己的测试里覆盖。
+ */
+const ALL_PAGES: string[] = [...BLUEPRINT_PAGES, '/showcase', '/login']
+
+/** 去掉网址里的参数，只留路径。 */
+function pathOf(link: string): string {
+  return link.split('?')[0] ?? ''
+}
 
 /** 取出页面里全部站内链接，去掉 # 后面的部分。 */
 function internalLinks(page: string): string[] {
@@ -62,7 +70,43 @@ describe('应用入口', () => {
     }
     const known = ['layouts', ...REGISTRY.modules.map((module) => module.directory.split('/').pop() ?? '')]
     expect([...owners].filter((owner) => !known.includes(owner))).toEqual([])
-    expect([...owners]).toEqual(expect.arrayContaining(['blueprint', 'layouts', 'showcase']))
+    expect([...owners]).toEqual(expect.arrayContaining(['auth', 'blueprint', 'layouts', 'showcase']))
+  })
+
+  it('没带登录凭证的请求不访问数据库：没有数据库也能打开页面', async () => {
+    // 这里的请求都没有传运行环境。只要有一处去读数据库，就会报错而不是返回 200。
+    for (const path of ['/showcase', '/login', '/blueprint']) {
+      expect((await app.request(path)).status, path).toBe(200)
+    }
+  })
+
+  it('从别的网站发来的写入请求被拦下，而且拦在认访问者之前：不读数据库，不执行任何操作', async () => {
+    for (const path of ['/login', '/logout', '/identity', '/me/account/companies', '/no-such-page']) {
+      const response = await app.request(path, {
+        method: 'POST',
+        headers: { 'Sec-Fetch-Site': 'cross-site', cookie: 'dc_session=whatever' }
+      })
+      const page = await response.text()
+      expect(response.status, path).toBe(403)
+      expect(page, path).toContain('这次提交不是从本站页面发出的，没有执行。')
+      expect(page, path).toContain(response.headers.get('X-Request-Id') ?? '缺少请求编号')
+      expect(response.headers.get('set-cookie'), path).toBeNull()
+    }
+  })
+
+  it('从别的网站发来的写入请求打到接口上：返回统一结构的数据', async () => {
+    const response = await app.request('/api/anything', {
+      method: 'POST',
+      headers: { 'Sec-Fetch-Site': 'cross-site' }
+    })
+    expect(response.status).toBe(403)
+    expect(((await response.json()) as ErrorBody).error.code).toBe('forbidden')
+  })
+
+  it('需要登录的页面：没登录时被带去登录，并记下原处', async () => {
+    const response = await app.request('/me/account')
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('/login?next=%2Fme%2Faccount')
   })
 
   it('不存在的页面：返回完整的 404 错误页，页面里的请求编号与响应头一致', async () => {
@@ -106,12 +150,15 @@ describe('全站链接', () => {
     expect(broken).toEqual([])
   })
 
-  it('每个页面都至少有一个入口链接指向它', async () => {
+  it('每个页面都至少有一个来自别的页面的入口链接指向它', async () => {
     const linked = new Set<string>()
     for (const path of ALL_PAGES) {
       const page = await (await app.request(path)).text()
       for (const link of internalLinks(page)) {
-        linked.add(link)
+        // 页面指向自己的链接不算入口；带参数的链接（例如登录带着回去的地址）按路径算。
+        if (pathOf(link) !== path) {
+          linked.add(pathOf(link))
+        }
       }
     }
     expect(ALL_PAGES.filter((path) => !linked.has(path))).toEqual([])

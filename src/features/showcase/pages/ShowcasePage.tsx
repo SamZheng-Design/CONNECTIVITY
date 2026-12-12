@@ -8,6 +8,7 @@ import { Notice } from '../../../design/ui/Notice'
 import { PageHeading } from '../../../design/ui/Page'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
 import { SiteShell } from '../../../layouts/SiteShell'
+import type { Visit } from '../../../platform/viewer'
 import { ButtonsSection } from '../components/ButtonsSection'
 import { DataSection } from '../components/DataSection'
 import { DebugSection } from '../components/DebugSection'
@@ -22,13 +23,15 @@ import type { ShowcaseView } from '../service'
 
 type ShowcasePageProps = {
   view: ShowcaseView
+  /** 这次访问：谁在看、他在哪一页。 */
+  visit: Visit
 }
 
 export function ShowcasePage(props: ShowcasePageProps) {
   const view = props.view
   const sections = view.sectionById
   return (
-    <SiteShell title="组件陈列" scripts={['islands/showcase/token-values.js']}>
+    <SiteShell title="组件陈列" visit={props.visit} scripts={['islands/showcase/token-values.js']}>
       <div data-block="showcase/Intro">
         <PageHeading
           eyebrow="内部页面 · 设计底座"
@@ -69,7 +72,7 @@ export function ShowcasePage(props: ShowcasePageProps) {
         <FoundationSection section={sections.foundation} colorGroups={view.colorGroups} />
         <ButtonsSection section={sections.buttons} />
         <StatusSection section={sections.status} />
-        <FiguresSection section={sections.figures} />
+        <FiguresSection section={sections.figures} timeSamples={view.timeSamples} />
         <FormsSection section={sections.forms} />
         <DataSection section={sections.data} allocations={view.allocations} totals={view.allocationTotals} />
         <FeedbackSection section={sections.feedback} />
@@ -78,7 +81,11 @@ export function ShowcasePage(props: ShowcasePageProps) {
           tabs={view.tabs}
           activeTabLabel={view.activeTabLabel}
         />
-        <StructureSection section={sections.structure} navigation={view.navigation} />
+        <StructureSection
+          section={sections.structure}
+          navigation={view.navigation}
+          sampleViewer={view.sampleViewer}
+        />
         <DebugSection section={sections.debug} />
       </div>
     </SiteShell>

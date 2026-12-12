@@ -57,10 +57,11 @@ export const CATALOG: CatalogSection[] = [
   {
     id: 'figures',
     title: '金额与数字',
-    summary: '金额以“分”为单位的整数传入，统一由金额组件显示。进度同时给出条和数字。',
+    summary: '金额以“分”为单位的整数传入，统一由金额组件显示。时间一律显示北京时间。进度同时给出条和数字。',
     files: [
       'src/design/ui/Money.tsx',
       'src/design/format/money.ts',
+      'src/design/format/datetime.ts',
       'src/design/ui/Stat.tsx',
       'src/design/ui/ProgressBar.tsx'
     ]
@@ -104,6 +105,8 @@ export const CATALOG: CatalogSection[] = [
       'src/layouts/SiteShell.tsx',
       'src/layouts/SiteHeader.tsx',
       'src/layouts/SiteFooter.tsx',
+      'src/layouts/IdentityMenu.tsx',
+      'src/layouts/islands/menu.ts',
       'src/layouts/navigation.ts',
       'src/layouts/Document.tsx',
       'src/layouts/ErrorPage.tsx',

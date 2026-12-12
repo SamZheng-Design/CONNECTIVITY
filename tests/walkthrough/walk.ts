@@ -1,13 +1,17 @@
 /**
  * 浏览器走查脚本。工序 G5 用它在真实浏览器里把站点走一遍。
  *
- * 做五件事：
+ * 做六件事：
  *   1. 逐页打开全部页面，记录控制台报错、脚本异常、失败的请求、横向溢出。
  *   2. 在工程图总览页上把“选流程、选步骤、清除、带 # 打开”这几个交互实际点一遍。
  *   3. 在组件陈列页上检查：颜色数值填上了、目录能跳、页签能切、键盘能跳到正文；并给每个分区单独截图。
  *   4. 检查调试开关：默认关着、?debug=1 打开、标签对得上功能块、能复制、带到下一页、能关掉、不改变排版。
- *   5. 给有代表性的页面截图，供人工做观感检查。
- * 第 3、4 件在桌面和手机两种宽度下各做一遍。
+ *   5. 把账户走一遍：注册、填错再填对验证码、添加企业、页头菜单的展开和收起、切换身份、改称呼、
+ *      退出、老用户再登录并回到原处；并给登录两步、账户页、展开的菜单截图。
+ *   6. 给有代表性的页面截图，供人工做观感检查。
+ * 第 3、4、5 件在桌面和手机两种宽度下各做一遍。
+ *
+ * 第 5 件会在本地数据库里留下走查用的账户（每次用新的随机手机号）。本地数据库可以用 npm run db:reset 清空。
  *
  * 用法：先在本地把站点跑起来，再执行 npm run walk。
  *       站点地址默认是 http://localhost:3000，可用环境变量 WALK_BASE_URL 改。
@@ -61,17 +65,22 @@ async function loadRegistry(): Promise<RegistrySnapshot> {
   return (await response.json()) as RegistrySnapshot
 }
 
-/** 监听一个页面上的各类异常，记到问题清单里。 */
-function watch(page: Page, label: string): void {
+/**
+ * 监听一个页面上的各类异常，记到问题清单里。
+ * @param expectedStatuses 这个环节里预期会出现的出错状态码，例如表单填错时的 422。它们不算问题
+ */
+function watch(page: Page, label: string, expectedStatuses: number[] = []): void {
   page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') {
+    // 预期之内的出错状态码（例如表单填错的 422），浏览器也会在控制台记一条“资源加载失败”。那不算问题。
+    const expected = expectedStatuses.some((status) => message.text().includes(`status of ${status}`))
+    if ((message.type() === 'error' || message.type() === 'warning') && !expected) {
       report(label, `控制台 ${message.type()}：${message.text()}`)
     }
   })
   page.on('pageerror', (error) => report(label, `脚本异常：${error.message}`))
   page.on('requestfailed', (request) => report(label, `请求失败：${request.url()}`))
   page.on('response', (response) => {
-    if (response.status() >= 400) {
+    if (response.status() >= 400 && !expectedStatuses.includes(response.status())) {
       report(label, `请求返回 ${response.status()}：${response.url()}`)
     }
   })
@@ -104,6 +113,7 @@ async function screenshot(page: Page, name: string): Promise<void> {
 async function walkAllPages(browser: Browser, registry: RegistrySnapshot): Promise<number> {
   const paths = [
     '/showcase',
+    '/login',
     '/blueprint',
     '/blueprint/flows',
     '/blueprint/rules',
@@ -380,9 +390,10 @@ async function walkShowcase(browser: Browser): Promise<void> {
       report(label, '“跳到正文”获得焦点后应当看得见')
     }
     await page.keyboard.press('Enter')
-    if (!page.url().endsWith('#main')) {
-      report(label, '在“跳到正文”上按回车，没有跳到正文')
-    }
+    // 按完回车立刻读网址，有时读到的还是旧的（机器忙的时候出现过）。最多等 3 秒；等不到才算问题。
+    await page
+      .waitForURL((url) => url.hash === '#main', { timeout: 3000 })
+      .catch(() => report(label, '在“跳到正文”上按回车，没有跳到正文'))
 
     // 给每个分区单独截图：整页太长，缩小后看不清。
     await visit(page, '/showcase', label)
@@ -518,7 +529,249 @@ async function walkDebug(browser: Browser): Promise<void> {
   }
 }
 
-/** 第五件事：截图。 */
+/** 页头的身份菜单现在是不是展开的。 */
+function menuIsOpen(page: Page): Promise<boolean> {
+  return read<boolean>(page, `document.querySelector('details[data-menu]')?.open === true`)
+}
+
+/**
+ * 走一遍登录：填手机号、读出模拟显示的验证码、填验证码。调用之前页面要停在登录第一步。
+ * @param wrongFirst 先故意填错一次，检查出错提示和剩余次数
+ */
+async function signInThroughPages(
+  page: Page,
+  label: string,
+  phone: string,
+  wrongFirst: boolean
+): Promise<void> {
+  await page.locator('input[name="phone"]').fill(phone)
+  await page.locator('[data-login-form="phone"] button[type="submit"]').click()
+  await page.waitForURL((url) => url.pathname === '/login/code' && url.searchParams.has('id'))
+
+  const code = ((await page.locator('[data-simulated-code]').textContent()) ?? '').trim()
+  if (!/^\d{6}$/.test(code)) {
+    report(label, `第二步的页面上没有显示 6 位验证码，实际是“${code}”`)
+  }
+  if ((await page.locator('[data-simulated="region"]').count()) === 0) {
+    report(label, '显示验证码的那一块没有标出“示意”')
+  }
+  if (((await page.locator('main').textContent()) ?? '').includes(phone)) {
+    report(label, '第二步的页面上出现了完整的手机号，应当是打了码的')
+  }
+
+  if (wrongFirst) {
+    await page.locator('input[name="code"]').fill(code === '000000' ? '000001' : '000000')
+    await page.locator('[data-login-form="code"] button[type="submit"]').click()
+    await page.locator('[data-field="invalid"]').waitFor()
+    const formText = (await page.locator('[data-login-form="code"]').textContent()) ?? ''
+    if (!formText.includes('验证码不对') || !formText.includes('还可以试 4 次')) {
+      report(label, '填错验证码之后，没有说明原因，或者剩余次数不是 4 次')
+    }
+    if ((await page.locator('[data-simulated-code]').count()) !== 1) {
+      report(label, '填错验证码之后，页面上应当仍然显示验证码')
+    }
+  }
+
+  await page.locator('input[name="code"]').fill(code)
+  await page.locator('[data-login-form="code"] button[type="submit"]').click()
+  await page.waitForURL((url) => url.pathname === '/me/account')
+}
+
+/** 第五件事：账户。两种宽度各走一遍，每次用一个新的手机号。 */
+async function walkAccount(browser: Browser): Promise<void> {
+  for (const viewport of VIEWPORTS) {
+    const label = `账户/${viewport.name}`
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      deviceScaleFactor: viewport.name === 'mobile' ? 2 : 1
+    })
+    context.setDefaultTimeout(ACTION_TIMEOUT_MILLISECONDS)
+    const page = await context.newPage()
+    // 表单填错时原页重新显示，状态码是 422。这是预期的，不算问题。
+    watch(page, label, [422])
+
+    const phone = `15${String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, '0')}`
+    const tail = phone.slice(-4)
+    const companyName = `走查企业 ${tail}`
+    const personName = `走查用户 ${tail}`
+    const summary = page.locator('details[data-menu] summary')
+    const actingName = page.locator('[data-acting-name]')
+
+    // 一、注册。登录页上页头的“登录”不带回去的地址；登录凭证脚本读不到。
+    await visit(page, '/login', label)
+    if ((await page.locator('[data-nav-entry="login"]').getAttribute('href')) !== '/login') {
+      report(label, '在登录页上，页头的“登录”不应带回去的地址')
+    }
+    await screenshot(page, `${viewport.name}-login`)
+    await signInThroughPages(page, label, phone, true)
+    if (!page.url().endsWith('/me/account?notice=welcome')) {
+      report(label, `新号码登录之后应到账户页并说明刚注册，实际在 ${page.url()}`)
+    }
+    if (!((await page.locator('[data-page-notice]').textContent()) ?? '').includes('注册成功')) {
+      report(label, '新号码登录之后，账户页顶部没有“注册成功”的提示')
+    }
+    if (!((await actingName.textContent()) ?? '').includes(`用户${tail}`)) {
+      report(label, '刚注册的账户，当前身份的称呼应是“用户”加手机号后四位')
+    }
+    if ((await read<string>(page, 'document.cookie')).includes('dc_session')) {
+      report(label, '页面上的脚本读到了登录凭证，它应当是 HttpOnly 的')
+    }
+    const sessionCookie = (await context.cookies()).find((cookie) => cookie.name === 'dc_session')
+    if (sessionCookie === undefined || !sessionCookie.httpOnly || sessionCookie.sameSite !== 'Lax') {
+      report(label, '登录凭证的 Cookie 不存在，或者不是 HttpOnly、SameSite=Lax')
+    }
+    if ((await page.locator('[data-nav-entry="login"]').count()) !== 0 || (await summary.count()) !== 1) {
+      report(label, '登录之后页头右侧应是身份菜单，不再有“登录”')
+    }
+    await screenshot(page, `${viewport.name}-account`)
+
+    // 二、添加企业；同名再添加一次被拦下。
+    await page.locator('#company-name').fill(companyName)
+    await page.locator('[data-block="auth/AddCompanyForm"] button[type="submit"]').click()
+    await page.waitForURL((url) => url.searchParams.get('notice') === 'company_added')
+    if ((await page.locator('[data-identity]').count()) !== 2) {
+      report(label, '添加企业之后，身份列表里应有 2 个身份')
+    }
+    if (!((await actingName.textContent()) ?? '').includes(`用户${tail}`)) {
+      report(label, '添加企业之后当前身份不应自动变成企业')
+    }
+    await page.locator('#company-name').fill(companyName)
+    await page.locator('[data-block="auth/AddCompanyForm"] button[type="submit"]').click()
+    await page.locator('[data-block="auth/AddCompanyForm"] [data-field="invalid"]').waitFor()
+    if (
+      !((await page.locator('[data-block="auth/AddCompanyForm"]').textContent()) ?? '').includes('同名的企业')
+    ) {
+      report(label, '同名的企业再添加一次，没有说明原因')
+    }
+
+    // 三、页头菜单：点开关展开；点外面收起；按 Esc 收起并把焦点还给开关。
+    await visit(page, '/me/account', label)
+    if (await menuIsOpen(page)) {
+      report(label, '页头菜单一开始应当是收起的')
+    }
+    await summary.click()
+    if (!(await menuIsOpen(page))) {
+      report(label, '点了页头菜单的开关，菜单没有展开')
+    }
+    const panel = await page.locator('details[data-menu] > div').boundingBox()
+    if (panel === null || panel.x < 0 || panel.x + panel.width > viewport.width) {
+      report(label, '展开的菜单有一部分在屏幕外面')
+    }
+    const overflowWithMenu = await read<number>(
+      page,
+      'document.documentElement.scrollWidth - document.documentElement.clientWidth'
+    )
+    if (overflowWithMenu > 0) {
+      report(label, `菜单展开之后页面横向溢出 ${overflowWithMenu} 像素`)
+    }
+    if ((await page.locator('details[data-menu] [data-identity-option]').count()) !== 2) {
+      report(label, '菜单里应当列出 2 个身份')
+    }
+    await page.screenshot({ path: `${OUTPUT_DIRECTORY}/${viewport.name}-menu-open.png` })
+    savedScreenshots.add(`${viewport.name}-menu-open`)
+    // 点菜单外面：点屏幕左下角的页边空白。手机宽度下展开的菜单会盖住标题，所以不能拿标题当“外面”。
+    await page.mouse.click(4, viewport.height - 4)
+    if (await menuIsOpen(page)) {
+      report(label, '点菜单外面，菜单没有收起')
+    }
+    await summary.click()
+    await page.keyboard.press('Escape')
+    if (await menuIsOpen(page)) {
+      report(label, '按 Esc，菜单没有收起')
+    }
+    if ((await read<string>(page, 'document.activeElement?.tagName ?? ""')) !== 'SUMMARY') {
+      report(label, '按 Esc 收起菜单之后，焦点应回到菜单的开关上')
+    }
+
+    // 四、从菜单切换到企业身份。
+    await summary.click()
+    await page.locator('details[data-menu] [data-identity-option]').nth(1).click()
+    await page
+      .locator('[data-acting-name]', { hasText: companyName })
+      .waitFor()
+      .catch(() => report(label, '从菜单切换到企业身份之后，账户页上的当前身份没有变'))
+    if (!((await summary.textContent()) ?? '').includes(companyName)) {
+      report(label, '切换到企业身份之后，页头上显示的不是这家企业')
+    }
+    await screenshot(page, `${viewport.name}-account-company`)
+
+    // 五、在别的页面上切换：之后回到那一页。陈列页上的样品菜单不可操作，也不归脚本管。
+    await visit(page, '/showcase?tab=model', label)
+    await summary.click()
+    await page.locator('details[data-menu] [data-identity-option]').first().click()
+    await page
+      .locator('details[data-menu] summary', { hasText: `用户${tail}` })
+      .waitFor()
+      .catch(() => report(label, '在陈列页上从菜单切换回个人身份，页头没有变'))
+    const afterSwitch = new URL(page.url())
+    if (afterSwitch.pathname !== '/showcase' || afterSwitch.searchParams.get('tab') !== 'model') {
+      report(label, `切换身份之后应回到原来那一页，实际在 ${page.url()}`)
+    }
+    await page.mouse.click(4, viewport.height - 4)
+    const sampleStillOpen = await read<boolean>(
+      page,
+      `document.querySelector('[data-identity-menu-sample] details')?.open === true`
+    )
+    const sampleInert = await read<boolean>(
+      page,
+      `document.querySelector('[data-identity-menu-sample]')?.inert === true`
+    )
+    if (!sampleStillOpen || !sampleInert) {
+      report(label, '陈列页上的身份菜单样品应当一直展开，并且不可操作')
+    }
+
+    // 六、改称呼。
+    await visit(page, '/me/account', label)
+    await page.locator('#person-name').fill(personName)
+    await page.locator('[data-block="auth/RenameForm"] button[type="submit"]').click()
+    await page.waitForURL((url) => url.searchParams.get('notice') === 'renamed')
+    if (!((await summary.textContent()) ?? '').includes(personName)) {
+      report(label, '改了称呼之后，页头上显示的还是旧的')
+    }
+
+    // 七、从菜单退出。之后没有登录凭证，账户页进不去。
+    await summary.click()
+    await page.locator('details[data-menu] [data-sign-out]').click()
+    await page.waitForURL(
+      (url) => url.pathname === '/login' && url.searchParams.get('notice') === 'signed_out'
+    )
+    if (!((await page.locator('[data-page-notice]').textContent()) ?? '').includes('已退出登录')) {
+      report(label, '退出之后，登录页顶部没有“已退出登录”的提示')
+    }
+    if ((await context.cookies()).some((cookie) => cookie.name === 'dc_session')) {
+      report(label, '退出之后，浏览器里还留着登录凭证')
+    }
+    await screenshot(page, `${viewport.name}-signed-out`)
+
+    // 八、回到原处：没登录打开账户页，被带去登录；老用户登录之后回到账户页，身份和企业都还在。
+    await visit(page, '/me/account', label)
+    if (!page.url().endsWith('/login?next=%2Fme%2Faccount')) {
+      report(label, `没登录打开账户页，应被带去登录并记下原处，实际在 ${page.url()}`)
+    }
+    await signInThroughPages(page, label, phone, false)
+    if (!page.url().endsWith('/me/account')) {
+      report(label, `老用户登录之后应回到原处（不带“注册成功”的提示），实际在 ${page.url()}`)
+    }
+    if ((await page.locator('[data-identity]').count()) !== 2) {
+      report(label, '重新登录之后，身份列表里应仍有 2 个身份')
+    }
+    if (!((await actingName.textContent()) ?? '').includes(personName)) {
+      report(label, '重新登录之后，称呼应是改过的那个')
+    }
+
+    // 九、第二步的页面单独截一张：换一个号码，只走到显示验证码那一步。
+    await context.clearCookies()
+    await visit(page, '/login', label)
+    await page.locator('input[name="phone"]').fill(`16${phone.slice(2)}`)
+    await page.locator('[data-login-form="phone"] button[type="submit"]').click()
+    await page.waitForURL((url) => url.pathname === '/login/code')
+    await screenshot(page, `${viewport.name}-login-code`)
+
+    await context.close()
+  }
+}
+
+/** 第六件事：截图。 */
 async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Promise<number> {
   const builtModule = registry.modules.find((module) => module.status === 'built')
   const buildingModule = registry.modules.find((module) => module.status === 'building')
@@ -604,6 +857,7 @@ async function main(): Promise<void> {
     await runPhase('交互/总览', () => walkInteractions(browser, registry))
     await runPhase('陈列页', () => walkShowcase(browser))
     await runPhase('调试开关', () => walkDebug(browser))
+    await runPhase('账户', () => walkAccount(browser))
     shotCount = await runPhase('截图', () => takeScreenshots(browser, registry))
   } finally {
     await browser.close()

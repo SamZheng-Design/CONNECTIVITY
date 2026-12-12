@@ -1,0 +1,14 @@
+/**
+ * 数据库里应当有哪些表。
+ *
+ * 健康检查用它确认迁移已经执行：少了任何一张，站点就算不正常。
+ * 每新增一张表，在这里加上它的名字。自动测试会核对这份清单与迁移文件建出来的表完全一致。
+ */
+export const REQUIRED_TABLES: readonly string[] = [
+  'audit_logs',
+  'accounts',
+  'subjects',
+  'representations',
+  'login_codes',
+  'sessions'
+]

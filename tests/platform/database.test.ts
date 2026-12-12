@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { runAtomically } from '../../src/platform/database'
-import { createTestDatabase } from '../support/database'
+import { createMigratedDatabase, createTestDatabase } from '../support/database'
 import type { TestDatabase } from '../support/database'
 
 let primary: TestDatabase
@@ -72,6 +72,25 @@ describe('runAtomically', () => {
 })
 
 describe('测试数据库', () => {
+  it('执行过迁移的库：两个库之间互不相干，一边写入另一边看不到', async () => {
+    const first = await createMigratedDatabase()
+    const second = await createMigratedDatabase()
+    try {
+      await first.database
+        .prepare(
+          "INSERT INTO accounts (id, phone, created_at) VALUES ('a-1', '13800000000', '2026-12-12T00:00:00.000Z')"
+        )
+        .run()
+      const count = (table: D1Database): Promise<{ total: number } | null> =>
+        table.prepare('SELECT COUNT(*) AS total FROM accounts').first<{ total: number }>()
+      expect((await count(first.database))?.total).toBe(1)
+      expect((await count(second.database))?.total).toBe(0)
+    } finally {
+      await first.dispose()
+      await second.dispose()
+    }
+  })
+
   it('每次创建的都是互不相干的空库', async () => {
     const another = await createTestDatabase()
     try {

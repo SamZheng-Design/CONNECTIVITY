@@ -10,11 +10,16 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     systemId: 'engineering',
     name: '应用入口',
     summary: '把各功能的网址挂到同一个应用上。不含业务逻辑。',
-    bricks: ['B00'],
+    bricks: ['B00', 'B02'],
     status: 'built',
     directory: 'src/index.tsx',
-    responsibilities: ['安装请求编号和统一错误处理', '挂载各功能的网址', '每新增一个功能，在这里加一行'],
-    dependsOn: ['platform', 'layouts', 'system', 'blueprint', 'showcase'],
+    responsibilities: [
+      '安装请求编号和统一错误处理',
+      '安装写入请求的来源检查和登录状态，顺序固定：先检查来源，再认访问者',
+      '挂载各功能的网址',
+      '每新增一个功能，在这里加一行'
+    ],
+    dependsOn: ['platform', 'layouts', 'system', 'auth', 'blueprint', 'showcase'],
     files: [{ path: 'src/index.tsx', role: '应用入口' }],
     tests: ['tests/app.test.ts']
   }),
@@ -23,11 +28,12 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     systemId: 'engineering',
     name: '系统状态',
     summary: '健康检查：站点和数据库是否正常。',
-    bricks: ['B00'],
+    bricks: ['B00', 'B02'],
     status: 'built',
     directory: 'src/features/system',
     responsibilities: [
       '报告站点是否正常、数据库是否连通、当前运行的是哪次构建',
+      '核对数据库里应当有的表是否都在；缺表说明迁移没有执行，站点算不正常',
       '首页上线前，把根网址临时带到工程图'
     ],
     pages: [
@@ -39,7 +45,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'src/features/system/index.ts', role: '对外出口' },
       { path: 'src/features/system/routes.ts', role: '网址' },
       { path: 'src/features/system/service.ts', role: '汇总各项健康检查的结果' },
-      { path: 'src/features/system/repo.ts', role: '向数据库发一条最简单的查询' }
+      { path: 'src/features/system/repo.ts', role: '向数据库发一条最简单的查询；列出现有的表' }
     ],
     tests: ['tests/features/system/routes.test.ts']
   }),
@@ -200,8 +206,9 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
         path: 'tests/architecture/blueprint-registry.test.ts',
         role: '工程图登记表与代码、文档的一致性检查'
       },
-      { path: 'tests/support/database.ts', role: '测试用的本地数据库：每个测试文件一个全新的空库' },
+      { path: 'tests/support/database.ts', role: '测试用的本地数据库：全新的空库，或执行过全部迁移文件的库' },
       { path: 'tests/support/render.ts', role: '把一个组件经由真实的响应输出成文本，供组件测试使用' },
+      { path: 'tests/support/session.ts', role: '测试用的登录辅助：走一遍真实的登录流程，拿到登录凭证' },
       { path: 'tests/walkthrough/walk.ts', role: '浏览器走查脚本：逐页打开、检查交互、截图' }
     ]
   }),

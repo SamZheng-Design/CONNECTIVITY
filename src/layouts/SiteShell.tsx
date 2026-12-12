@@ -8,6 +8,7 @@
  */
 import type { Child } from 'hono/jsx'
 import { Container } from '../design/ui/Page'
+import type { Visit } from '../platform/viewer'
 import { Document } from './Document'
 import type { SiteSection } from './navigation'
 import { SiteFooter } from './SiteFooter'
@@ -16,6 +17,8 @@ import { SiteHeader } from './SiteHeader'
 type SiteShellProps = {
   /** 浏览器标签页上的标题。 */
   title: string
+  /** 这次访问：谁在看、他在哪一页。由路由用 visitOf 取出后传进来。 */
+  visit: Visit
   /** 当前页面属于哪个栏目，页头据此标出当前位置。 */
   current?: SiteSection
   /** 本页需要加载的交互块，写相对 /static/ 的路径。 */
@@ -23,9 +26,13 @@ type SiteShellProps = {
   children?: Child
 }
 
+/** 页头菜单的交互块：点菜单外面或按 Esc 时把它收起。只有登录之后才有菜单，所以只在登录后加载。 */
+export const MENU_SCRIPT = 'islands/layouts/menu.js'
+
 export function SiteShell(props: SiteShellProps) {
+  const scripts = [...(props.scripts ?? []), ...(props.visit.viewer === null ? [] : [MENU_SCRIPT])]
   return (
-    <Document title={props.title} scripts={props.scripts}>
+    <Document title={props.title} scripts={scripts}>
       <div class="flex min-h-screen flex-col">
         <a
           href="#main"
@@ -33,7 +40,7 @@ export function SiteShell(props: SiteShellProps) {
         >
           跳到正文
         </a>
-        <SiteHeader current={props.current} />
+        <SiteHeader current={props.current} viewer={props.visit.viewer} location={props.visit.location} />
         <main id="main" class="flex-1 pb-20 pt-10">
           <Container>{props.children}</Container>
         </main>

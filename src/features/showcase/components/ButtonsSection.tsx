@@ -69,8 +69,8 @@ export function ButtonsSection(props: ButtonsSectionProps) {
           <ButtonLink href="/showcase#buttons" variant="quiet">
             回到本节开头
           </ButtonLink>
-          <ButtonLink href="/login" variant="secondary" disabled>
-            登录（尚未开放）
+          <ButtonLink href="/library" variant="secondary" disabled>
+            生意库（尚未开放）
           </ButtonLink>
         </SpecimenRow>
       </Specimen>

@@ -6,11 +6,12 @@
  */
 import { Hono } from 'hono'
 import type { AppEnv } from '../../platform/env'
+import { visitOf } from '../../platform/http'
 import { ShowcasePage } from './pages/ShowcasePage'
 import { getShowcase } from './service'
 
 export const showcaseRoutes = new Hono<AppEnv>()
 
 showcaseRoutes.get('/showcase', (context) =>
-  context.html(<ShowcasePage view={getShowcase(context.req.query('tab'))} />)
+  context.html(<ShowcasePage view={getShowcase(context.req.query('tab'))} visit={visitOf(context)} />)
 )

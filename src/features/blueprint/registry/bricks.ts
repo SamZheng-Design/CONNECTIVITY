@@ -25,7 +25,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '账户',
     scope: '注册登录；会话；账户、主体、代表关系；身份切换；“回到原处”。',
     outcome: '能注册、登录、切换身份。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B03',

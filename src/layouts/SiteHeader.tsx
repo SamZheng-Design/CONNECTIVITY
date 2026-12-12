@@ -1,8 +1,9 @@
 /**
  * 全站页头。所有平台页面一致：左边是标志（回首页），中间是主导航，右边是账户入口。
  *
- * 负责：按 navigation.ts 的条目输出导航；标出当前所在的栏目；标出尚未开放的入口。
- * 不负责：登录之后右侧的身份切换、消息、发起项目、头像菜单（积木 B02 起加入）。
+ * 负责：按 navigation.ts 的条目输出导航；标出当前所在的栏目；标出尚未开放的入口；
+ *       没登录时右侧是“登录”，登录后右侧是身份菜单（见 IdentityMenu.tsx）。
+ * 不负责：消息、发起项目两个入口（积木 B14、B05 加入）。
  *
  * 手机宽度下分两行：第一行是标志和账户入口，第二行是可以左右滑动的主导航。
  */
@@ -10,6 +11,9 @@ import { ButtonLink } from '../design/ui/Button'
 import { Mark } from '../design/ui/Mark'
 import { Container } from '../design/ui/Page'
 import { cx } from '../design/ui/shared'
+import { withReturnTo } from '../platform/return-to'
+import type { Viewer } from '../platform/viewer'
+import { IdentityMenu } from './IdentityMenu'
 import { LOGIN_ENTRY, SITE_NAVIGATION, UNAVAILABLE_TEXT } from './navigation'
 import type { NavigationEntry, SiteSection } from './navigation'
 
@@ -20,6 +24,10 @@ type SiteHeaderProps = {
   navigation?: NavigationEntry<SiteSection>[]
   /** 登录入口。不传时用 navigation.ts 里的登录入口。 */
   login?: NavigationEntry
+  /** 当前登录的访问者。没登录时不传或传 null。 */
+  viewer?: Viewer | null
+  /** 当前页面的路径和参数。点“登录”时带上它，登录之后回到这一页。 */
+  location?: string
 }
 
 /** 标志：一个 D 字和一个点，与网站图标一致。 */
@@ -77,7 +85,13 @@ function NavigationItem(props: { entry: NavigationEntry; current: boolean }) {
 export function SiteHeader(props: SiteHeaderProps) {
   const navigation = props.navigation ?? SITE_NAVIGATION
   const login = props.login ?? LOGIN_ENTRY
-  const hasUnavailable = navigation.some((entry) => !entry.available) || !login.available
+  const viewer = props.viewer ?? null
+  const hasUnavailable = navigation.some((entry) => !entry.available) || (viewer === null && !login.available)
+  // 已经在登录页上时不再带“回到原处”，否则登录之后会回到登录页。
+  const loginHref =
+    props.location === undefined || props.location.startsWith(login.href)
+      ? login.href
+      : withReturnTo(login.href, props.location)
   return (
     <header class="border-b border-ink" data-block="layouts/SiteHeader">
       <Container>
@@ -111,8 +125,10 @@ export function SiteHeader(props: SiteHeaderProps) {
           </nav>
 
           <div class="order-2 ml-auto flex items-center text-sm lg:order-3">
-            {login.available ? (
-              <ButtonLink href={login.href} size="sm" data-nav-entry={login.key} data-nav-available="true">
+            {viewer !== null ? (
+              <IdentityMenu viewer={viewer} location={props.location ?? '/'} />
+            ) : login.available ? (
+              <ButtonLink href={loginHref} size="sm" data-nav-entry={login.key} data-nav-available="true">
                 {login.label}
               </ButtonLink>
             ) : (

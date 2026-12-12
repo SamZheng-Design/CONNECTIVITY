@@ -92,14 +92,22 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     name: '权限判定',
     summary: '谁能看什么、谁能做什么，全站只有这一处判定。',
     bricks: ['B02', 'B03', 'B05'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/domain/permissions',
     responsibilities: [
       '按三层判断：账户是否登录、当前代表哪个主体、该主体在项目里是什么身份',
       '认证级别与动作的对应关系',
       '项目内成员全透明、项目外只见摘要'
     ],
-    rules: ['R12']
+    rules: ['R12'],
+    files: [
+      { path: 'src/domain/permissions/levels.ts', role: '认证级别：四级的先后、名称、够不够的判断' },
+      {
+        path: 'src/domain/permissions/representation.ts',
+        role: '账户与主体的关系；能不能以某个主体的身份操作'
+      }
+    ],
+    tests: ['tests/domain/permissions.test.ts']
   }),
   defineModule({
     id: 'domain-reputation',

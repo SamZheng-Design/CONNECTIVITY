@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { AppError, ERROR_STATUS, internalError, notFoundError, toErrorBody } from '../../src/platform/errors'
+import {
+  AppError,
+  ERROR_STATUS,
+  forbiddenError,
+  internalError,
+  notFoundError,
+  toErrorBody
+} from '../../src/platform/errors'
 
 describe('AppError', () => {
   it('每个错误代码都对应一个 HTTP 状态码', () => {
@@ -42,6 +49,22 @@ describe('预设的错误', () => {
     expect(error.status).toBe(404)
     expect(error.message.length).toBeGreaterThan(0)
     expect(error.nextStep.length).toBeGreaterThan(0)
+  })
+
+  it('forbiddenError 是 403，说明和下一步都用调用方给的原话', () => {
+    const error = forbiddenError('不能切换到这个身份。', '你只能切换到自己的身份。')
+    expect(error).toBeInstanceOf(AppError)
+    expect(error.code).toBe('forbidden')
+    expect(error.status).toBe(403)
+    expect(error.message).toBe('不能切换到这个身份。')
+    expect(error.nextStep).toBe('你只能切换到自己的身份。')
+    expect(error.cause).toBeUndefined()
+  })
+
+  it('三种错误的状态码各不相同', () => {
+    const statuses = Object.values(ERROR_STATUS)
+    expect(new Set(statuses).size).toBe(statuses.length)
+    expect(ERROR_STATUS).toEqual({ forbidden: 403, not_found: 404, internal: 500 })
   })
 
   it('internalError 是 500，保留原始错误供日志使用，但对外的说明里不含原始错误的文字', () => {

@@ -9,6 +9,7 @@
 
 /** 错误代码与 HTTP 状态码的对应关系。 */
 export const ERROR_STATUS = {
+  forbidden: 403,
   not_found: 404,
   internal: 500
 } as const
@@ -69,6 +70,15 @@ export function toErrorBody(error: AppError, requestId: string): ErrorBody {
 /** 地址不存在，或者当前访问者无权知道它存在。 */
 export function notFoundError(): AppError {
   return new AppError('not_found', '没有找到这个地址。', '请检查网址是否完整，或从首页重新进入。')
+}
+
+/**
+ * 访问者是谁已经清楚，但这件事他不能做。
+ * @param message 发生了什么
+ * @param nextStep 他接下来可以怎么做
+ */
+export function forbiddenError(message: string, nextStep: string): AppError {
+  return new AppError('forbidden', message, nextStep)
 }
 
 /** 程序自身出了问题。原始错误只进日志，不展示给用户。 */

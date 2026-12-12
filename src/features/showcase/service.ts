@@ -9,6 +9,7 @@
  */
 import type { MarkShape } from '../../design/ui/Mark'
 import { LOGIN_ENTRY, SITE_NAVIGATION } from '../../layouts/navigation'
+import type { Viewer } from '../../platform/viewer'
 import { CATALOG, COLOR_GROUPS, COLOR_TOKENS } from './catalog'
 import type { CatalogSection, ColorToken, ShowcaseSectionId } from './catalog'
 
@@ -78,7 +79,34 @@ export type ShowcaseView = {
   allocationTotals: AllocationTotals
   tabs: TabSample[]
   navigation: NavigationStatus[]
+  /** 身份菜单样品用的访问者。 */
+  sampleViewer: Viewer
+  /** 时间格式样品：存储格式的时间。 */
+  timeSamples: string[]
 }
+
+/** 身份菜单样品用的访问者：一个个人身份，代表两家企业。名字一眼能看出是样品。 */
+const SAMPLE_VIEWER: Viewer = {
+  accountId: 'sample-account',
+  sessionId: 'sample-session',
+  phoneMasked: '138****0000',
+  sessionExpiresAt: '2027-01-11T13:30:00.000Z',
+  acting: {
+    id: 'sample-company-a',
+    kind: 'company',
+    name: '样品企业甲',
+    level: 'registered',
+    scope: 'admin'
+  },
+  subjects: [
+    { id: 'sample-person', kind: 'person', name: '样品用户', level: 'registered', scope: 'owner' },
+    { id: 'sample-company-a', kind: 'company', name: '样品企业甲', level: 'registered', scope: 'admin' },
+    { id: 'sample-company-b', kind: 'company', name: '样品企业乙', level: 'registered', scope: 'operator' }
+  ]
+}
+
+/** 时间格式样品：一个普通时刻；一个换算成北京时间后跨到第二天、同时跨年的时刻。 */
+const TIME_SAMPLES = ['2026-12-12T13:30:00.000Z', '2026-12-31T16:05:00.000Z']
 
 /** 表格样品的原始数据。差额和合计由下面的函数算出，不手写。 */
 const ALLOCATION_SOURCE: Omit<AllocationSample, 'differenceCents'>[] = [
@@ -173,7 +201,9 @@ export function getShowcase(requestedTab?: string): ShowcaseView {
       href: entry.href,
       available: entry.available,
       brick: entry.brick
-    }))
+    })),
+    sampleViewer: SAMPLE_VIEWER,
+    timeSamples: TIME_SAMPLES
   }
 }
 

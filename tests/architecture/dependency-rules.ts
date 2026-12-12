@@ -4,6 +4,9 @@
  * 做法是静态扫描源码里的引用语句，不运行代码。
  * 规则 4 和规则 7 是按写法做的近似判断：
  *   规则 4 认 ".prepare(" 这个写法；规则 7 认 "fetch(" 这个写法。
+ *
+ * 一个功能的数据库访问或业务流程太长时，可以按主题拆成多个文件，
+ * 命名为 <主题>.repo.ts、<主题>.service.ts。它们与 repo.ts、service.ts 受同样的约束。
  */
 import type { SourceFile } from './source-files'
 
@@ -94,6 +97,15 @@ function fileName(path: string): string {
 }
 
 /**
+ * 一个文件是不是某一类：repo 或 service。
+ * 认两种写法：repo.ts，以及按主题拆开的 <主题>.repo.ts。扩展名可有可无（引用语句里不带扩展名）。
+ */
+function isKind(path: string, kind: 'repo' | 'service'): boolean {
+  const name = fileName(path).replace(/\.(ts|tsx)$/, '')
+  return name === kind || name.endsWith(`.${kind}`)
+}
+
+/**
  * 检查一组源码文件是否违反依赖规则。
  * @param files 待检查的文件，路径相对仓库根目录
  * @returns 全部违规；没有违规时返回空数组
@@ -137,14 +149,14 @@ export function checkDependencyRules(files: SourceFile[]): Violation[] {
 
       // 规则 5：页面和组件不直接访问数据库。
       if (isInside(file.path, 'pages') || isInside(file.path, 'components')) {
-        if (fileName(target) === 'repo') {
+        if (isKind(target, 'repo')) {
           violations.push({
             rule: 5,
             file: file.path,
             detail: `页面和组件不能引用 repo（${statement.specifier}）`
           })
         }
-        if (fileName(target) === 'service' && !statement.typeOnly) {
+        if (isKind(target, 'service') && !statement.typeOnly) {
           violations.push({
             rule: 5,
             file: file.path,
@@ -172,8 +184,8 @@ export function checkDependencyRules(files: SourceFile[]): Violation[] {
     }
 
     // 规则 4：SQL 只出现在 repo.ts 里。
-    if (file.content.includes('.prepare(') && fileName(file.path) !== 'repo.ts') {
-      violations.push({ rule: 4, file: file.path, detail: 'SQL 只能写在各功能的 repo.ts 里' })
+    if (file.content.includes('.prepare(') && !isKind(file.path, 'repo')) {
+      violations.push({ rule: 4, file: file.path, detail: 'SQL 只能写在 repo.ts 或 <主题>.repo.ts 里' })
     }
 
     // 规则 7：外部服务只能通过 providers 调用。

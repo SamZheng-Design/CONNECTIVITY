@@ -110,6 +110,48 @@ describe('GET /showcase 陈列页', () => {
     expect(countOccurrences(list.slice(0, list.indexOf('</ul>')), '尚未开放')).toBe(entries.length - open)
   })
 
+  it('时间样品：每个存储格式的时间旁边，是换算成北京时间的写法', async () => {
+    const page = await getPage('/showcase')
+    const start = page.indexOf('data-time-samples')
+    const list = page.slice(start, page.indexOf('</ul>', start))
+    expect(countOccurrences(list, '<li')).toBe(2)
+    expect(list).toContain('存储 · 2026-12-12T13:30:00.000Z')
+    expect(list).toContain('>2026-12-12 21:30</span>')
+    // 换算后跨到第二天，同时跨年。
+    expect(list).toContain('存储 · 2026-12-31T16:05:00.000Z')
+    expect(list).toContain('>2027-01-01 00:05</span>')
+  })
+
+  it('身份菜单样品：展开着摆在版面里，整块不可操作，也不归“点外面收起”的脚本管', async () => {
+    const page = await getPage('/showcase')
+    const start = page.indexOf('data-identity-menu-sample')
+    expect(start).toBeGreaterThan(-1)
+    const wrapper = page.slice(start, page.indexOf('>', start))
+    expect(wrapper).toContain('inert')
+    const sample = page.slice(start, page.indexOf('</details>', start))
+    expect(sample).toContain('data-block="layouts/IdentityMenu"')
+    expect(sample.slice(0, sample.indexOf('<summary'))).toContain('open')
+    expect(sample).not.toContain('data-menu')
+    expect(countOccurrences(sample, 'data-identity-option=')).toBe(3)
+    expect(sample).toContain('样品用户')
+    expect(sample).toContain('样品企业甲')
+    expect(sample).toContain('样品企业乙')
+    expect(sample).toContain('138****0000')
+  })
+
+  it('没登录时打开陈列页：页头右侧是“登录”并带着回来的地址；全页只有样品那一个身份菜单', async () => {
+    const page = await getPage('/showcase?tab=contracts')
+    expect(page).toContain(`<a href="${LOGIN_ENTRY.href}?next=%2Fshowcase%3Ftab%3Dcontracts"`)
+    expect(countOccurrences(page, 'data-block="layouts/IdentityMenu"')).toBe(1)
+    expect(page).not.toContain('islands/layouts/menu.js')
+  })
+
+  it('不可用的链接样品不输出链接：写着“尚未开放”，没有指向它的地址', async () => {
+    const page = await getPage('/showcase')
+    expect(page).toContain('生意库（尚未开放）')
+    expect(page).not.toContain('href="/library"')
+  })
+
   it('调试开关的入口在页面上，脚本也加载了', async () => {
     const page = await getPage('/showcase')
     expect(page).toContain('href="/showcase?debug=1#debug"')

@@ -85,8 +85,17 @@ await probe('健康检查', '/api/health', (response, body) => {
   if (response.headers.get('x-request-id') === null) {
     return '响应头里没有请求编号'
   }
-  if (field(report, 'status') !== 'ok' || field(field(report, 'checks'), 'database') !== 'ok') {
-    return `站点或数据库不正常：${body.slice(0, 200)}`
+  const checks = field(report, 'checks')
+  if (field(checks, 'database') !== 'ok') {
+    return `数据库连不上：${body.slice(0, 200)}`
+  }
+  if (field(checks, 'schema') !== 'ok') {
+    const missing = field(report, 'missingTables')
+    const names = Array.isArray(missing) && missing.length > 0 ? missing.join('、') : '读不到表清单'
+    return `数据库里缺表（${names}）。迁移没有执行：本地执行 npm run db:migrate`
+  }
+  if (field(report, 'status') !== 'ok') {
+    return `站点不正常：${body.slice(0, 200)}`
   }
   return expectResponse(response, 200, 'application/json')
 })
@@ -110,6 +119,23 @@ const showcase = await probe('组件陈列页', '/showcase', (response, body) =>
     return '页面里没有陈列页的内容，或者没有套上页头'
   }
   return expectResponse(response, 200, 'text/html')
+})
+
+await probe('登录页', '/login', (response, body) => {
+  if (!body.includes('data-login-form="phone"') || !body.includes('data-block="auth/AuthPanel"')) {
+    return '页面里没有填手机号的表单'
+  }
+  if (response.headers.get('set-cookie') !== null) {
+    return '只是打开登录页，不应当写入任何 Cookie'
+  }
+  return expectResponse(response, 200, 'text/html')
+})
+
+await probe('需要登录的页面', '/me/account', (response) => {
+  const location = response.headers.get('location') ?? ''
+  return response.status === 302 && location === '/login?next=%2Fme%2Faccount'
+    ? null
+    : `没登录时应被带去登录并记下原处，实际 ${response.status} ${location}`
 })
 
 const stylesheet = /href="(\/static\/app\.css[^"]*)"/.exec(overview)?.[1]
