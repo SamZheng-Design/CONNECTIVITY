@@ -2,7 +2,7 @@
  * 哪个动作需要哪个认证级别。对应 docs/PRE-SETTING.md 第 3.3 节的级别表，全站只有这一份。
  *
  * 负责：动作的清单、每个动作要求的最低级别、够不够的判断。
- * 不负责：不够的时候怎么办（认证功能把人带去认证，见 src/features/verification/gate.ts）；
+ * 不负责：不够的时候怎么办（把人带去登录或认证，见 src/platform/gate.ts）；
  *         在项目里是什么身份（权限的第三层，积木 B05）。
  */
 import { meetsLevel } from './levels'

@@ -4,10 +4,12 @@
  * 对应 docs/PRE-SETTING.md 第 3.3 节。全站只有这一处，各功能在自己的入口调用它。
  *
  * 负责：按判定结果带人走，或者放行。
- * 不负责：判定本身（见 src/domain/permissions/access.ts）；某件事要求哪个级别（由各功能在入口处写明）。
+ * 不负责：判定本身（见 src/domain/permissions/access.ts）；哪个动作要求哪个级别（见 src/domain/permissions/actions.ts）。
  */
 import type { Context } from 'hono'
 import { decideAccess } from '../domain/permissions/access'
+import { requiredLevelFor } from '../domain/permissions/actions'
+import type { GatedAction } from '../domain/permissions/actions'
 import { ACCESS_LEVEL_LABELS } from '../domain/permissions/levels'
 import type { AccessLevel } from '../domain/permissions/levels'
 import type { AppEnv } from './env'
@@ -60,4 +62,19 @@ export function requireLevel(
         '电子签和支付开户随合约功能开放，届时可以办理。'
       )
   }
+}
+
+/**
+ * 要求当前身份可以做某个动作。动作要求的级别取自动作清单，不在各功能里另写一份。
+ * 其余与 requireLevel 相同。
+ *
+ * @param action 受级别约束的动作，例如 project.create
+ * @param returnTo 办完之后回到哪里，含义同 requireLevel
+ */
+export function requireAction(
+  context: Context<AppEnv>,
+  action: GatedAction,
+  returnTo?: string
+): Response | null {
+  return requireLevel(context, requiredLevelFor(action), returnTo)
 }

@@ -10,8 +10,6 @@ import type { Viewer } from './viewer'
 export type Bindings = {
   /** Cloudflare D1 数据库。 */
   DB: D1Database
-  /** 运营人员的手机号名单，逗号分隔。没有配置时谁都不是运营人员。见 src/domain/permissions/staff.ts。 */
-  STAFF_PHONES?: string
 }
 
 /** 每次请求期间可读写的变量。 */

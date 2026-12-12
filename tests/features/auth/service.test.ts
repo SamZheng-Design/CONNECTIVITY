@@ -745,6 +745,7 @@ describe('从登录凭证认出访问者', () => {
       sessionId: session?.id,
       phoneMasked: `${phone.slice(0, 3)}****${phone.slice(-4)}`,
       sessionExpiresAt: moment(SESSION_TTL_SECONDS).toISOString(),
+      staff: false,
       acting: person,
       subjects: [person]
     })

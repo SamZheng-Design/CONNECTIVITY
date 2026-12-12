@@ -222,6 +222,7 @@ describe('读出当前访问者、这次访问、这次操作', () => {
     sessionId: 'session-1',
     phoneMasked: '138****0000',
     sessionExpiresAt: '2027-01-11T13:30:00.000Z',
+    staff: false,
     acting: { id: 'person-1', kind: 'person', name: '测试用户', level: 'registered', scope: 'owner' },
     subjects: [{ id: 'person-1', kind: 'person', name: '测试用户', level: 'registered', scope: 'owner' }]
   }

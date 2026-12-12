@@ -1,6 +1,6 @@
 /**
  * 账户功能的数据库访问 · 登录与会话。登录验证码、账户、会话三张表的 SQL 在这里。
- * 主体和代表关系两张表见 subjects.repo.ts。
+ * 主体和代表关系两张表见 subjects.repo.ts。运营人员名单（staff）在这里只读：认访问者时顺带查一下。
  *
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 service.ts）。
@@ -35,6 +35,8 @@ export type SessionRow = {
   phone: string
   created_at: string
   expires_at: string
+  /** 这个账户的手机号在不在运营人员名单里：1 在，0 不在。 */
+  is_staff: number
 }
 
 /**
@@ -236,7 +238,8 @@ export async function findActiveSession(
     .prepare(
       `SELECT sessions.id AS session_id, sessions.account_id AS account_id,
               sessions.acting_subject_id AS acting_subject_id, accounts.phone AS phone,
-              sessions.created_at AS created_at, sessions.expires_at AS expires_at
+              sessions.created_at AS created_at, sessions.expires_at AS expires_at,
+              EXISTS (SELECT 1 FROM staff WHERE staff.phone = accounts.phone) AS is_staff
          FROM sessions
          JOIN accounts ON accounts.id = sessions.account_id
         WHERE sessions.token_hash = ? AND sessions.revoked_at IS NULL AND sessions.expires_at > ?`

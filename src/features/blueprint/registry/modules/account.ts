@@ -10,8 +10,8 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     systemId: 'account',
     name: '账户与登录',
     summary: '注册、登录、会话，以及“我现在代表谁”。',
-    bricks: ['B02'],
-    status: 'built',
+    bricks: ['B02', 'B03'],
+    status: 'building',
     directory: 'src/features/auth',
     responsibilities: [
       '手机号加验证码登录，新号码自动注册：新建账户和它的个人身份',
@@ -21,7 +21,9 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       '添加企业：新建企业主体，添加的人成为它的管理员',
       '身份切换：以个人身份，或以所代表的企业身份操作；只能切换到自己有权代表的主体',
       '“回到原处”：被带去登录后回到原来那一页；只接受站内路径',
-      '账户与身份页；每一次写入都记一条操作记录'
+      '账户与身份页；每一次写入都记一条操作记录',
+      '认出访问者是不是运营人员：名单按手机号登记，站点上没有页面可以改（B03）',
+      '个人身份实名之后，称呼以认证的姓名为准，不能自己改（B03）'
     ],
     pages: [
       { path: '/login', name: '登录与注册 · 填手机号', access: '所有人' },
@@ -61,14 +63,16 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/auth/components/IdentityList.tsx', role: '可以代表的全部身份，以及切换按钮' },
       { path: 'src/features/auth/components/AddCompanyForm.tsx', role: '添加企业的表单' },
       { path: 'src/features/auth/components/RenameForm.tsx', role: '改称呼的表单' },
-      { path: 'migrations/0002_accounts.sql', role: '迁移：账户、主体、代表关系、登录验证码、会话五张表' }
+      { path: 'migrations/0002_accounts.sql', role: '迁移：账户、主体、代表关系、登录验证码、会话五张表' },
+      { path: 'migrations/0004_staff.sql', role: '迁移：运营人员名单' }
     ],
     tests: [
       'tests/features/auth/schema.test.ts',
       'tests/features/auth/service.test.ts',
       'tests/features/auth/subjects.test.ts',
       'tests/features/auth/routes.test.ts',
-      'tests/features/auth/account-routes.test.ts'
+      'tests/features/auth/account-routes.test.ts',
+      'tests/features/auth/staff.test.ts'
     ],
     simulated: ['短信验证码不真实发送，直接显示在登录第二步的页面上，并用“示意”标出']
   }),

@@ -39,7 +39,7 @@ export type Viewer = {
   phoneMasked: string
   /** 这次登录保持到什么时候，存储格式的时间。 */
   sessionExpiresAt: string
-  /** 是不是运营人员。运营人员可以进运营后台。 */
+  /** 是不是 DeepConnect 的运营人员。运营人员可以进运营后台。名单见 migrations/0004_staff.sql。 */
   staff: boolean
   /** 现在代表的主体。签约、出资、收款都以它的名义。 */
   acting: ViewerSubject

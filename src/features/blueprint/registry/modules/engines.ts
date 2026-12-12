@@ -105,9 +105,11 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       {
         path: 'src/domain/permissions/representation.ts',
         role: '账户与主体的关系；能不能以某个主体的身份操作'
-      }
+      },
+      { path: 'src/domain/permissions/actions.ts', role: '哪个动作需要哪个认证级别，全站只有这一份' },
+      { path: 'src/domain/permissions/access.ts', role: '门槛的判定：能做，还是先登录、先认证、先开户' }
     ],
-    tests: ['tests/domain/permissions.test.ts']
+    tests: ['tests/domain/permissions.test.ts', 'tests/domain/access.test.ts']
   }),
   defineModule({
     id: 'domain-reputation',

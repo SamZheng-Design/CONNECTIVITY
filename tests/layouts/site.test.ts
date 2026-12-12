@@ -33,6 +33,7 @@ const VIEWER: Viewer = {
   sessionId: 'session-1',
   phoneMasked: '139****0001',
   sessionExpiresAt: '2027-01-11T13:30:00.000Z',
+  staff: false,
   acting: { id: 'company-1', kind: 'company', name: '测试企业甲', level: 'verified', scope: 'admin' },
   subjects: [
     { id: 'person-1', kind: 'person', name: '测试用户', level: 'registered', scope: 'owner' },

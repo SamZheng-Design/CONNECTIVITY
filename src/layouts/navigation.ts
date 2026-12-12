@@ -49,7 +49,7 @@ export const VERIFY_ENTRY: NavigationEntry<'verify'> = {
   key: 'verify',
   label: '认证',
   href: GATE_PATHS.verify,
-  available: true,
+  available: false,
   brick: 'B03'
 }
 

@@ -161,6 +161,7 @@ describe('账户页的边界情况', () => {
           sessionId: 'session-odd',
           phoneMasked: '136****0000',
           sessionExpiresAt: '2027-01-11T13:30:00.000Z',
+          staff: false,
           acting: company,
           subjects: [company]
         }

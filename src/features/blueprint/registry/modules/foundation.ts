@@ -10,8 +10,8 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     systemId: 'foundation',
     name: '请求与数据底座',
     summary: '每个请求都会经过的通用处理，以及数据库写入的统一入口。',
-    bricks: ['B00', 'B02'],
-    status: 'built',
+    bricks: ['B00', 'B02', 'B03'],
+    status: 'building',
     directory: 'src/platform',
     responsibilities: [
       '给每个请求分配编号，写进响应头和错误信息',
@@ -21,7 +21,9 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       '拦下从别的网站发来的写入请求',
       '“当前是谁在访问”的数据结构；“回到原处”的地址核对：只接受站内路径',
       '随机数、摘要、时间的存储格式',
-      '数据库里应当有哪些表的清单，供健康检查核对'
+      '数据库里应当有哪些表的清单，供健康检查核对',
+      '门槛：一件事要求某个认证级别，没达到时带去登录或认证并记下原处（B03）',
+      '表单提交的通用处理：读出各项、逐项核对；办完一件事之后页面顶部那句结果的通用做法（B03）'
     ],
     dataObjects: ['操作记录'],
     rules: ['R8'],
@@ -29,7 +31,10 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       { path: 'src/platform/env.ts', role: '运行环境的类型：数据库等绑定、每次请求携带的变量' },
       { path: 'src/platform/errors.ts', role: '统一的错误代码、状态码和返回结构' },
       { path: 'src/platform/http.ts', role: '请求编号；把所有错误收拢成统一输出' },
-      { path: 'src/platform/database.ts', role: '多条写入整体提交的唯一入口' },
+      {
+        path: 'src/platform/database.ts',
+        role: '多条写入整体提交的唯一入口；“某一行确实存在”这个条件的统一写法'
+      },
       { path: 'src/platform/build.ts', role: '本次构建的编号' },
       {
         path: 'src/platform/viewer.ts',
@@ -41,6 +46,9 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       { path: 'src/platform/crypto.ts', role: '编号、登录凭证、数字验证码的生成；摘要' },
       { path: 'src/platform/time.ts', role: '时间的存储格式和加减' },
       { path: 'src/platform/tables.ts', role: '数据库里应当有哪些表' },
+      { path: 'src/platform/gate.ts', role: '门槛：级别不够时带去登录或认证，并记下原处' },
+      { path: 'src/platform/forms.ts', role: '表单提交的通用处理：读出各项、逐项核对、编号的格式' },
+      { path: 'src/platform/notices.ts', role: '办完一件事之后页面顶部那句结果：只认表里有的名字' },
       { path: 'migrations/0001_audit_logs.sql', role: '迁移：操作记录表，以及拒绝修改和删除的触发器' }
     ],
     tests: [
@@ -50,7 +58,10 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       'tests/platform/audit.test.ts',
       'tests/platform/migrations.test.ts',
       'tests/platform/return-to.test.ts',
-      'tests/platform/crypto.test.ts'
+      'tests/platform/crypto.test.ts',
+      'tests/platform/gate.test.ts',
+      'tests/platform/notices.test.ts',
+      'tests/platform/row-proof.test.ts'
     ]
   }),
   defineModule({
@@ -71,12 +82,16 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     files: [
       { path: 'src/providers/sms/types.ts', role: '短信服务的接口' },
       { path: 'src/providers/sms/simulated.ts', role: '短信的模拟实现：不发短信' },
-      { path: 'src/providers/sms/index.ts', role: '短信服务的出口：业务代码从这里取' }
+      { path: 'src/providers/sms/index.ts', role: '短信服务的出口：业务代码从这里取' },
+      { path: 'src/providers/identity/types.ts', role: '实名核验服务的接口' },
+      { path: 'src/providers/identity/simulated.ts', role: '实名核验的模拟实现：不给结论，一律转人工审核' },
+      { path: 'src/providers/identity/index.ts', role: '实名核验服务的出口：业务代码从这里取' }
     ],
-    tests: ['tests/providers/sms.test.ts'],
+    tests: ['tests/providers/sms.test.ts', 'tests/providers/identity.test.ts'],
     simulated: [
       '短信：不发短信，验证码直接显示在登录页上（B02）',
-      '实名、电子签、支付、模型四类服务随对应的积木加入，届时同样先配模拟实现'
+      '实名核验：不联系任何外部服务，一律回答“没有结论，请人工审核”（B03）',
+      '电子签、支付、模型三类服务随对应的积木加入，届时同样先配模拟实现'
     ]
   }),
   defineModule({
@@ -145,8 +160,8 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     systemId: 'foundation',
     name: '页面外壳',
     summary: '每个页面共用的外层结构：HTML 外壳、页头、页脚、整页骨架、错误页、调试开关。',
-    bricks: ['B00', 'B01', 'B02'],
-    status: 'built',
+    bricks: ['B00', 'B01', 'B02', 'B03'],
+    status: 'building',
     directory: 'src/layouts',
     responsibilities: [
       '整页的 HTML 外壳：标题、样式和脚本的引入',
@@ -154,7 +169,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       '平台页面的整页骨架：页头、正文、页脚；键盘可以直接跳到正文',
       '全站导航的条目只在一个文件里；还没建成的入口显示为“尚未开放”，不输出链接',
       '调试开关：任何页面的网址后面加 ?debug=1，显示每个功能块的名字',
-      '登录之后页头右侧是身份菜单：显示当前身份、切换身份、去账户页、退出登录',
+      '登录之后页头右侧是身份菜单：显示当前身份、切换身份、去账户页、退出登录；运营人员多一项“运营后台”',
       '页头右侧的消息和发起项目两个入口，由后面的积木加入（B14、B05）'
     ],
     dependsOn: ['design', 'platform', 'domain-permissions'],
@@ -170,6 +185,11 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       { path: 'src/layouts/islands/debug.ts', role: '调试开关的交互块：全站共用' },
       { path: 'src/layouts/islands/menu.ts', role: '页头菜单的交互块：点外面或按 Esc 时收起' }
     ],
-    tests: ['tests/layouts/layouts.test.ts', 'tests/layouts/site.test.ts', 'tests/layouts/navigation.test.ts']
+    tests: [
+      'tests/layouts/layouts.test.ts',
+      'tests/layouts/site.test.ts',
+      'tests/layouts/navigation.test.ts',
+      'tests/layouts/staff-menu.test.ts'
+    ]
   })
 ]
