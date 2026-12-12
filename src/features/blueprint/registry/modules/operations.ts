@@ -11,17 +11,22 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
     name: '运营后台',
     summary: 'DeepConnect 运营人员的工作台。',
     bricks: ['B03', 'B04', 'B15'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/admin',
     responsibilities: [
-      '认证审核：通过或驳回个人实名、企业认证（B03 加入）',
+      '只有运营人员能进：没登录的带去登录；登录了但不是运营人员的一律返回“页面不存在”',
+      '认证审核：按状态列出申请，逐份查看，通过或写明原因驳回（B03）',
+      '后台首页列出全部栏目和各自开没开；没开放的不是链接',
       '模板管理：维护 Sector、BU、SBU 和模板版本（B04 加入）',
       '上架审核：决定项目能否进入 Marketplace（B15 加入）',
       '内容管理：广场动态、关于页（B15 加入）'
     ],
     pages: [
       { path: '/admin', name: '后台首页', access: '运营人员' },
-      { path: '/admin/verifications', name: '认证审核', access: '运营人员' },
+      { path: '/admin/verifications', name: '认证审核 · 列表', access: '运营人员' },
+      { path: '/admin/verifications/:id', name: '认证审核 · 一份申请', access: '运营人员' },
+      { path: '/admin/verifications/:id/approve', name: '通过（提交表单）', access: '运营人员' },
+      { path: '/admin/verifications/:id/reject', name: '驳回（提交表单）', access: '运营人员' },
       { path: '/admin/templates', name: '模板管理', access: '运营人员' },
       { path: '/admin/listings', name: '上架审核', access: '运营人员' },
       { path: '/admin/content', name: '内容管理', access: '运营人员' }
@@ -32,10 +37,28 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
       'library',
       'funding',
       'plaza',
+      'platform',
+      'providers',
       'domain-permissions',
       'layouts',
       'design'
-    ]
+    ],
+    files: [
+      { path: 'src/features/admin/index.ts', role: '对外出口' },
+      { path: 'src/features/admin/paths.ts', role: '本功能的网址，集中在一处' },
+      { path: 'src/features/admin/sections.ts', role: '后台有哪几个栏目，各自开没开、由哪块积木建成' },
+      { path: 'src/features/admin/routes.tsx', role: '网址：后台首页、认证审核的列表和详情、通过、驳回' },
+      { path: 'src/features/admin/service.ts', role: '业务流程：后台首页和认证审核列表需要的内容' },
+      { path: 'src/features/admin/notices.ts', role: '办完一件事之后页面顶部显示的那句结果' },
+      { path: 'src/features/admin/pages/AdminHomePage.tsx', role: '后台首页' },
+      { path: 'src/features/admin/pages/ReviewListPage.tsx', role: '认证审核 · 列表' },
+      { path: 'src/features/admin/pages/ReviewDetailPage.tsx', role: '认证审核 · 一份申请的详情' },
+      { path: 'src/features/admin/components/SectionList.tsx', role: '后台的栏目，一行一个' },
+      { path: 'src/features/admin/components/RequestFacts.tsx', role: '一份申请的全部内容，供审核的人核对' },
+      { path: 'src/features/admin/components/DecisionForms.tsx', role: '通过和驳回两张表单' }
+    ],
+    tests: ['tests/features/admin/service.test.ts', 'tests/features/admin/routes.test.ts'],
+    simulated: ['认证审核是人工点通过：演示版本里没有接入真实的认证服务']
   }),
   defineModule({
     id: 'seed',

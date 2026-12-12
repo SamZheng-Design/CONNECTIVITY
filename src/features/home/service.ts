@@ -7,12 +7,13 @@
  * 首页是平台的门面。项目流在积木 B05 建成；在那之前这里不放任何编出来的项目，
  * 只照实说平台是什么、现在开放了什么。入口开没开直接取自全站导航，不在这里另记一份。
  */
-import { ACCOUNT_PATHS, LOGIN_ENTRY, SITE_NAVIGATION } from '../../layouts/navigation'
+import { ACCESS_LEVEL_LABELS } from '../../domain/permissions/levels'
+import { ACCOUNT_PATHS, LOGIN_ENTRY, SITE_NAVIGATION, VERIFY_ENTRY } from '../../layouts/navigation'
 import type { SiteSection } from '../../layouts/navigation'
 import { SUBJECT_KIND_LABELS } from '../../platform/viewer'
 import type { Viewer } from '../../platform/viewer'
 
-/** 首页顶部的那一个主要动作。没登录是去登录；登录之后是去账户页。 */
+/** 首页顶部的那一个主要动作。没登录是去登录；登录之后是去账户页，当前身份还没实名时另给一个去认证的入口。 */
 export type HomeAction =
   | { kind: 'sign_in'; href: string }
   | {
@@ -22,6 +23,10 @@ export type HomeAction =
       actingName: string
       /** 现在代表的身份的种类：个人或企业。 */
       actingKind: string
+      /** 现在代表的身份的认证级别的名称。 */
+      actingLevel: string
+      /** 去办认证的网址。当前身份已经实名、或者认证入口还没开放时为 null。 */
+      verifyHref: string | null
     }
 
 /** 协作过程里的一步。 */
@@ -96,7 +101,10 @@ export function getHome(viewer: Viewer | null): HomeView {
           kind: 'account',
           href: ACCOUNT_PATHS.account,
           actingName: viewer.acting.name,
-          actingKind: SUBJECT_KIND_LABELS[viewer.acting.kind]
+          actingKind: SUBJECT_KIND_LABELS[viewer.acting.kind],
+          actingLevel: ACCESS_LEVEL_LABELS[viewer.acting.level],
+          verifyHref:
+            VERIFY_ENTRY.available && viewer.acting.level === 'registered' ? VERIFY_ENTRY.href : null
         }
 
   const entries: HomeEntry[] = [
@@ -114,6 +122,13 @@ export function getHome(viewer: Viewer | null): HomeView {
       href: ACCOUNT_PATHS.account,
       // 账户页与登录是同一块积木建成的，开没开跟着登录入口走。
       available: LOGIN_ENTRY.available
+    },
+    {
+      key: VERIFY_ENTRY.key,
+      label: VERIFY_ENTRY.label,
+      description: '个人实名和企业认证。通过之后才能发起项目、确认方案、认购。需要登录。',
+      href: VERIFY_ENTRY.href,
+      available: VERIFY_ENTRY.available
     },
     ...SITE_NAVIGATION.map((entry) => ({
       key: entry.key,

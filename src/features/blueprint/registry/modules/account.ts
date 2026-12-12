@@ -11,7 +11,7 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     name: '账户与登录',
     summary: '注册、登录、会话，以及“我现在代表谁”。',
     bricks: ['B02', 'B03'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/auth',
     responsibilities: [
       '手机号加验证码登录，新号码自动注册：新建账户和它的个人身份',
@@ -23,7 +23,8 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       '“回到原处”：被带去登录后回到原来那一页；只接受站内路径',
       '账户与身份页；每一次写入都记一条操作记录',
       '认出访问者是不是运营人员：名单按手机号登记，站点上没有页面可以改（B03）',
-      '个人身份实名之后，称呼以认证的姓名为准，不能自己改（B03）'
+      '个人身份实名之后，称呼以认证的姓名为准，不能自己改（B03）',
+      '企业的代表名单；授权和撤销经办人：只有管理员能做，企业要先认证，被授权的人要先实名（B03，页面在认证功能里）'
     ],
     pages: [
       { path: '/login', name: '登录与注册 · 填手机号', access: '所有人' },
@@ -72,7 +73,8 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       'tests/features/auth/subjects.test.ts',
       'tests/features/auth/routes.test.ts',
       'tests/features/auth/account-routes.test.ts',
-      'tests/features/auth/staff.test.ts'
+      'tests/features/auth/staff.test.ts',
+      'tests/features/auth/operators.test.ts'
     ],
     simulated: ['短信验证码不真实发送，直接显示在登录第二步的页面上，并用“示意”标出']
   }),
@@ -80,19 +82,78 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     id: 'verification',
     systemId: 'account',
     name: '认证',
-    summary: '个人实名、企业认证、经办人授权，以及认证级别的门槛。',
-    bricks: ['B03'],
-    status: 'planned',
+    summary: '个人实名、企业认证、经办人授权，以及申请的审核。',
+    bricks: ['B03', 'B09', 'B11'],
+    status: 'building',
     directory: 'src/features/verification',
     responsibilities: [
-      '提交个人实名、企业认证、经办人授权的资料',
-      '维护每个主体的认证级别：已注册、已实名、已开户',
-      '在需要更高级别的动作前拦下，带去认证，通过后回到原处'
+      '认证按身份办：个人办实名，每家企业各办各的企业认证；企业认证只能由管理员提交，而且他本人要先实名',
+      '提交个人实名、企业认证：核对号码的格式和校验位；同一个身份同一时间只有一份待审核的申请；一天最多提交五次',
+      '证件号码的原文不进数据库：个人的只存打了码的写法和摘要，摘要用来发现同一个证件被用了两次',
+      '审核：通过或驳回。通过时“改申请的状态、把身份升为已实名、写操作记录”在同一批里提交',
+      '自己提交的申请不能自己审；同一个证件只能认证一个身份；一份申请只能被审一次',
+      '认证页：当前身份的级别、办理入口、三个级别各自能做什么；企业的代表名单和经办人授权',
+      '提交时记下原本在哪一页；通过之后认证页给出“回到之前那一页”',
+      '“已开户”这一级（电子签和支付机构开户）随合约、到位两块积木加入（B09、B11）'
     ],
-    pages: [{ path: '/verify', name: '认证', access: '已登录' }],
+    pages: [
+      { path: '/verify', name: '认证', access: '已登录' },
+      { path: '/verify/person', name: '提交个人实名（提交表单）', access: '已登录' },
+      { path: '/verify/company', name: '提交企业认证（提交表单）', access: '企业的管理员' },
+      { path: '/verify/operators', name: '授权经办人（提交表单）', access: '企业的管理员' },
+      { path: '/verify/operators/revoke', name: '撤销经办人（提交表单）', access: '企业的管理员' }
+    ],
     dataObjects: ['认证申请'],
-    dependsOn: ['auth', 'providers', 'domain-permissions', 'layouts', 'design'],
-    simulated: ['不接真实的实名和企业认证服务，由运营后台人工点击通过']
+    dependsOn: ['auth', 'platform', 'providers', 'domain-permissions', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/verification/index.ts', role: '对外出口' },
+      { path: 'src/features/verification/paths.ts', role: '本功能的网址，集中在一处' },
+      {
+        path: 'src/features/verification/routes.tsx',
+        role: '网址：认证页、提交个人实名和企业认证、授权和撤销经办人'
+      },
+      {
+        path: 'src/features/verification/schema.ts',
+        role: '入参结构：姓名、身份证号码、统一社会信用代码（含校验位）、审核意见；证件号码打码'
+      },
+      { path: 'src/features/verification/labels.ts', role: '申请的种类、状态、核验结论的取值和中文名称' },
+      {
+        path: 'src/features/verification/samples.ts',
+        role: '示例号码：格式和校验位都对、随手编出来的，演示用'
+      },
+      { path: 'src/features/verification/notices.ts', role: '办完一件事之后页面顶部显示的那句结果' },
+      {
+        path: 'src/features/verification/service.ts',
+        role: '业务流程 · 申请人这一侧：认证状态、能不能提交、提交个人实名和企业认证'
+      },
+      {
+        path: 'src/features/verification/review.service.ts',
+        role: '业务流程 · 审核这一侧：列出申请、通过、驳回'
+      },
+      { path: 'src/features/verification/repo.ts', role: '数据库访问 · 认证申请' },
+      { path: 'src/features/verification/pages/VerifyPage.tsx', role: '认证页' },
+      { path: 'src/features/verification/components/PersonForm.tsx', role: '个人实名的表单' },
+      { path: 'src/features/verification/components/CompanyForm.tsx', role: '企业认证的表单' },
+      { path: 'src/features/verification/components/SampleNumbers.tsx', role: '示例号码，整块标“示意”' },
+      { path: 'src/features/verification/components/RequestCard.tsx', role: '一份申请的内容和状态' },
+      { path: 'src/features/verification/components/LevelGuide.tsx', role: '三个级别各自的条件和能做的事' },
+      {
+        path: 'src/features/verification/components/OperatorsPanel.tsx',
+        role: '企业的代表名单，授权和撤销经办人'
+      },
+      { path: 'migrations/0003_verification.sql', role: '迁移：认证申请表' },
+      { path: 'migrations/0005_verification_return_to.sql', role: '迁移：认证申请多记一项“提交之前在哪一页”' }
+    ],
+    tests: [
+      'tests/features/verification/schema.test.ts',
+      'tests/features/verification/service.test.ts',
+      'tests/features/verification/review.test.ts',
+      'tests/features/verification/routes.test.ts'
+    ],
+    simulated: [
+      '不接真实的实名和企业认证服务：资料不送到任何认证机构，一律由运营人员在后台人工审核',
+      '认证页上给出示例号码，供看演示的人使用，不必填真实的证件号码'
+    ]
   }),
   defineModule({
     id: 'me',

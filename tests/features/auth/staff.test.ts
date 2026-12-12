@@ -62,7 +62,7 @@ describe('运营人员', () => {
   it('不在名单里：身份菜单里没有“运营后台”', async () => {
     const page = await homePage(await signIn(env, nextPhone()))
     expect(page).toContain('data-block="layouts/IdentityMenu"')
-    expect(page).not.toContain('data-menu-admin')
+    expect(page).not.toContain('data-account-link="admin"')
     expect(page).not.toContain('href="/admin"')
   })
 
@@ -71,23 +71,23 @@ describe('运营人员', () => {
     const cookie = await signIn(env, phone)
     await addStaff(phone)
     const page = await homePage(cookie)
-    expect(page).toMatch(/<a href="\/admin"[^>]*data-menu-admin/)
+    expect(page).toMatch(/<a href="\/admin"[^>]*data-account-link="admin"/)
     expect(page).toContain('运营后台')
   })
 
   it('名单按手机号登记，所以可以先登记、后注册', async () => {
     const phone = nextPhone()
     await addStaff(phone)
-    expect(await homePage(await signIn(env, phone))).toContain('data-menu-admin')
+    expect(await homePage(await signIn(env, phone))).toContain('data-account-link="admin"')
   })
 
   it('从名单里拿掉之后，下一个请求起就不是运营人员了，不用等他重新登录', async () => {
     const phone = nextPhone()
     await addStaff(phone)
     const cookie = await signIn(env, phone)
-    expect(await homePage(cookie)).toContain('data-menu-admin')
+    expect(await homePage(cookie)).toContain('data-account-link="admin"')
     await env.DB.prepare('DELETE FROM staff WHERE phone = ?').bind(phone).run()
-    expect(await homePage(cookie)).not.toContain('data-menu-admin')
+    expect(await homePage(cookie)).not.toContain('data-account-link="admin"')
   })
 
   it('名单里只收 11 位的手机号，同一个号码不能登记两次', async () => {

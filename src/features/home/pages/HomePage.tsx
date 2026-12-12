@@ -34,11 +34,20 @@ function IntroAction(props: { action: HomeAction }) {
     <div class="flex flex-col items-start gap-3 lg:items-end">
       <p class="text-xs text-ink-mute" data-home-acting>
         当前身份：<span class="text-ink">{action.actingName}</span>
-        <span class="ml-2">{action.actingKind}</span>
+        <span class="ml-2">
+          {action.actingKind} · {action.actingLevel}
+        </span>
       </p>
-      <ButtonLink href={action.href} data-home-action="account">
-        账户与身份
-      </ButtonLink>
+      <div class="flex flex-wrap items-center gap-3">
+        {action.verifyHref !== null && (
+          <ButtonLink href={action.verifyHref} variant="primary" data-home-verify>
+            去办理认证
+          </ButtonLink>
+        )}
+        <ButtonLink href={action.href} data-home-action="account">
+          账户与身份
+        </ButtonLink>
+      </div>
     </div>
   )
 }
@@ -56,7 +65,7 @@ export function HomePage(props: HomePageProps) {
         />
         <div class="mt-8 max-w-3xl">
           <Notice title="平台正在分块建设。">
-            现在开放的是注册登录、账户与身份。项目、生意库等栏目建成一个、打开一个，开没开见本页最下面的“平台入口”。
+            现在开放的是注册登录、账户与身份、认证。项目、生意库等栏目建成一个、打开一个，开没开见本页最下面的“平台入口”。
           </Notice>
         </div>
       </div>

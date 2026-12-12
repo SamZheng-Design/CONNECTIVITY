@@ -12,10 +12,11 @@ import {
   DEVELOPMENT_ENTRIES,
   LOGIN_ENTRY,
   SITE_NAVIGATION,
-  UNAVAILABLE_TEXT
+  UNAVAILABLE_TEXT,
+  VERIFY_ENTRY
 } from '../../src/layouts/navigation'
 
-const ALL_ENTRIES = [...SITE_NAVIGATION, LOGIN_ENTRY]
+const ALL_ENTRIES = [...SITE_NAVIGATION, LOGIN_ENTRY, VERIFY_ENTRY]
 
 describe('导航条目', () => {
   it('主导航的名称和顺序与 PRE-SETTING 第 3.2 节一致', () => {
@@ -63,7 +64,8 @@ describe('入口开没开，与积木和真实页面一致', () => {
     const broken: string[] = []
     for (const entry of ALL_ENTRIES.filter((candidate) => candidate.available)) {
       const response = await app.request(entry.href)
-      if (response.status !== 200) {
+      // 认证页需要登录：没登录时被带去登录（302），也算能打开。
+      if (response.status !== 200 && response.status !== 302) {
         broken.push(`${entry.href} → ${response.status}`)
       }
     }

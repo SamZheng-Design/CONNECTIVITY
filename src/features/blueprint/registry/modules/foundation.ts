@@ -11,7 +11,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     name: '请求与数据底座',
     summary: '每个请求都会经过的通用处理，以及数据库写入的统一入口。',
     bricks: ['B00', 'B02', 'B03'],
-    status: 'building',
+    status: 'built',
     directory: 'src/platform',
     responsibilities: [
       '给每个请求分配编号，写进响应头和错误信息',
@@ -161,7 +161,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     name: '页面外壳',
     summary: '每个页面共用的外层结构：HTML 外壳、页头、页脚、整页骨架、错误页、调试开关。',
     bricks: ['B00', 'B01', 'B02', 'B03'],
-    status: 'building',
+    status: 'built',
     directory: 'src/layouts',
     responsibilities: [
       '整页的 HTML 外壳：标题、样式和脚本的引入',
@@ -169,7 +169,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       '平台页面的整页骨架：页头、正文、页脚；键盘可以直接跳到正文',
       '全站导航的条目只在一个文件里；还没建成的入口显示为“尚未开放”，不输出链接',
       '调试开关：任何页面的网址后面加 ?debug=1，显示每个功能块的名字',
-      '登录之后页头右侧是身份菜单：显示当前身份、切换身份、去账户页、退出登录；运营人员多一项“运营后台”',
+      '登录之后页头右侧是身份菜单：显示当前身份、切换身份、去账户页和认证页、退出登录；运营人员多一项“运营后台”',
       '页头右侧的消息和发起项目两个入口，由后面的积木加入（B14、B05）'
     ],
     dependsOn: ['design', 'platform', 'domain-permissions'],

@@ -34,12 +34,12 @@ describe('IdentityMenu · 运营后台入口', () => {
 
   it('运营人员：菜单里多一项“运营后台”', async () => {
     const page = await render(IdentityMenu({ viewer: viewer(true), location: '/' }))
-    expect(page).toMatch(/<a href="\/admin"[^>]*data-menu-admin[^>]*>运营后台<\/a>/)
+    expect(page).toMatch(/<a href="\/admin"[^>]*data-account-link="admin"[^>]*>运营后台<\/a>/)
   })
 
   it('不是运营人员：没有这一项，页面里也不出现后台的网址', async () => {
     const page = await render(IdentityMenu({ viewer: viewer(false), location: '/' }))
-    expect(page).not.toContain('data-menu-admin')
+    expect(page).not.toContain('data-account-link="admin"')
     expect(page).not.toContain(ADMIN_ENTRY.href)
     expect(page).not.toContain(ADMIN_ENTRY.label)
   })

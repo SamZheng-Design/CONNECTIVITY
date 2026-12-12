@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { getHome, PROJECT_FEED_ANCHOR } from '../../../src/features/home/service'
 import app from '../../../src/index'
-import { ACCOUNT_PATHS, LOGIN_ENTRY, SITE_NAVIGATION } from '../../../src/layouts/navigation'
+import { ACCOUNT_PATHS, LOGIN_ENTRY, SITE_NAVIGATION, VERIFY_ENTRY } from '../../../src/layouts/navigation'
 import type { Viewer } from '../../../src/platform/viewer'
 
 const VIEWER: Viewer = {
@@ -28,18 +28,30 @@ describe('首页顶部的主要动作', () => {
     expect(getHome(null).action).toEqual({ kind: 'sign_in', href: LOGIN_ENTRY.href })
   })
 
-  it('登录之后：去账户页，并带上现在代表的身份的名称和种类', () => {
+  it('登录之后：去账户页，并带上现在代表的身份的名称、种类、级别；还没实名时另给去认证的网址', () => {
     expect(getHome(VIEWER).action).toEqual({
       kind: 'account',
       href: ACCOUNT_PATHS.account,
       actingName: '测试企业甲',
-      actingKind: '企业'
+      actingKind: '企业',
+      actingLevel: '已注册',
+      verifyHref: VERIFY_ENTRY.href
     })
   })
 
   it('现在代表的是个人身份时，种类写的是“个人”', () => {
     const asPerson: Viewer = { ...VIEWER, acting: VIEWER.subjects[0] ?? VIEWER.acting }
     expect(getHome(asPerson).action).toMatchObject({ actingName: '测试用户', actingKind: '个人' })
+  })
+
+  it('当前身份已经实名或已开户：写出级别，不再给去认证的网址', () => {
+    for (const level of ['verified', 'onboarded'] as const) {
+      const viewer: Viewer = { ...VIEWER, acting: { ...VIEWER.acting, level } }
+      expect(getHome(viewer).action, level).toMatchObject({
+        actingLevel: level === 'verified' ? '已实名' : '已开户',
+        verifyHref: null
+      })
+    }
   })
 })
 
@@ -76,13 +88,14 @@ describe('协作怎样进行', () => {
 describe('平台入口', () => {
   const view = getHome(null)
 
-  it('登录、账户排在前面，后面是主导航的每一栏，顺序与页头一致', () => {
+  it('登录、账户、认证排在前面，后面是主导航的每一栏，顺序与页头一致', () => {
     expect(view.entries.map((entry) => entry.key)).toEqual([
       'login',
       'account',
+      'verify',
       ...SITE_NAVIGATION.map((entry) => entry.key)
     ])
-    expect(view.entries.slice(2).map((entry) => entry.label)).toEqual(
+    expect(view.entries.slice(3).map((entry) => entry.label)).toEqual(
       SITE_NAVIGATION.map((entry) => entry.label)
     )
   })
@@ -94,6 +107,10 @@ describe('平台入口', () => {
     }
     expect(view.entries.find((entry) => entry.key === 'login')?.available).toBe(LOGIN_ENTRY.available)
     expect(view.entries.find((entry) => entry.key === 'account')?.available).toBe(LOGIN_ENTRY.available)
+    expect(view.entries.find((entry) => entry.key === 'verify')).toMatchObject({
+      href: VERIFY_ENTRY.href,
+      available: VERIFY_ENTRY.available
+    })
     expect(view.openCount).toBe(view.entries.filter((entry) => entry.available).length)
   })
 

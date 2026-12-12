@@ -14,6 +14,13 @@ import { cx } from './shared'
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error'
 
+/** 一条提示的内容：轻重、标题、可选的补充说明。各功能“办完一件事之后显示的那句话”都是这个形状。 */
+export type NoticeMessage = {
+  tone: NoticeTone
+  title: string
+  text?: string
+}
+
 type NoticeProps = {
   tone?: NoticeTone
   /** 一句话说清发生了什么。 */

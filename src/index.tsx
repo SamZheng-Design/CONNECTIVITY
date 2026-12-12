@@ -5,11 +5,13 @@
  * 不负责：任何业务逻辑。每新增一个功能，在“挂载各功能”那一段加一行。
  */
 import { Hono } from 'hono'
+import { adminRoutes } from './features/admin'
 import { authRoutes, installSession } from './features/auth'
 import { blueprintRoutes } from './features/blueprint'
 import { homeRoutes } from './features/home'
 import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
+import { verificationRoutes } from './features/verification'
 import { ErrorPage } from './layouts/ErrorPage'
 import type { AppEnv } from './platform/env'
 import { installErrorHandling, installRequestId, installWriteGuard } from './platform/http'
@@ -37,6 +39,8 @@ installSession(app)
 app.route('/', systemRoutes)
 app.route('/', homeRoutes)
 app.route('/', authRoutes)
+app.route('/', verificationRoutes)
+app.route('/', adminRoutes)
 app.route('/', blueprintRoutes)
 app.route('/', showcaseRoutes)
 

@@ -4,17 +4,13 @@
  * 做法是在跳转的网址上带一个参数 notice，值是下面表里的一个名字。
  * 页面只显示表里有的话，所以别人改写这个参数也没法让页面显示任意文字。
  */
-import type { NoticeTone } from '../../design/ui/Notice'
+import type { NoticeMessage } from '../../design/ui/Notice'
 import { appendNotice, pickNotice } from '../../platform/notices'
 
 export { NOTICE_PARAMETER } from '../../platform/notices'
 
 /** 页面顶部的一条提示。 */
-export type PageNotice = {
-  tone: NoticeTone
-  title: string
-  text?: string
-}
+export type PageNotice = NoticeMessage
 
 const NOTICES = {
   signed_out: { tone: 'success', title: '已退出登录。' },

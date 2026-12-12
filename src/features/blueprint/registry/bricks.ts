@@ -32,7 +32,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '认证',
     scope: '个人实名；企业认证；经办人授权；认证级别门槛；后台审核。',
     outcome: '未实名时做受限动作会被带去认证，通过后回到原处。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B04',

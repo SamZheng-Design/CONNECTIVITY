@@ -102,7 +102,7 @@ describe('GET /me/account 账户与身份页', () => {
     expect(countOccurrences(page, '<h1')).toBe(1)
   })
 
-  it('页面上有这几块：身份列表、改称呼、添加企业、认证说明、退出登录', async () => {
+  it('页面上有这几块：身份列表、改称呼、添加企业、去认证的入口、退出登录', async () => {
     const page = await accountPage(await signIn(env, nextPhone()))
     for (const block of ['auth/IdentityList', 'auth/RenameForm', 'auth/AddCompanyForm', 'auth/SignOutForm']) {
       expect(page, block).toContain(`data-block="${block}"`)
@@ -110,7 +110,9 @@ describe('GET /me/account 账户与身份页', () => {
     expect(page).toContain('<form method="post" action="/me/account/name"')
     expect(page).toContain('<form method="post" action="/me/account/companies"')
     expect(page).toContain('<form method="post" action="/logout" data-block="auth/SignOutForm"')
-    expect(page).toContain('认证尚未开放。')
+    expect(page).toContain('data-block="auth/VerificationEntry"')
+    expect(page).toMatch(/<a href="\/verify"[^>]*data-verify-entry[^>]*>去办理认证<\/a>/)
+    expect(page).toContain('是“已注册”级别。')
     expect(page).toContain('共 1 个身份：1 个个人身份，0 家企业。')
   })
 

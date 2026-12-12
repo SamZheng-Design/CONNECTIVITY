@@ -138,6 +138,23 @@ await probe('需要登录的页面', '/me/account', (response) => {
     : `没登录时应被带去登录并记下原处，实际 ${response.status} ${location}`
 })
 
+await probe('认证页（没登录）', '/verify', (response) => {
+  const location = response.headers.get('location') ?? ''
+  return response.status === 302 && location === '/login?next=%2Fverify'
+    ? null
+    : `没登录时应被带去登录并记下原处，实际 ${response.status} ${location}`
+})
+
+await probe('运营后台（没登录）', '/admin', (response, body) => {
+  const location = response.headers.get('location') ?? ''
+  if (body.includes('data-block="admin/')) {
+    return '没登录就看到了后台的内容'
+  }
+  return response.status === 302 && location === '/login?next=%2Fadmin'
+    ? null
+    : `没登录时应被带去登录，实际 ${response.status} ${location}`
+})
+
 const stylesheet = /href="(\/static\/app\.css[^"]*)"/.exec(overview)?.[1]
 /** 两个页面引用的全部交互块，去掉重复的。 */
 const scripts = [

@@ -205,6 +205,10 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'tests/support/database.ts', role: '测试用的本地数据库：全新的空库，或执行过全部迁移文件的库' },
       { path: 'tests/support/render.ts', role: '把一个组件经由真实的响应输出成文本，供组件测试使用' },
       { path: 'tests/support/session.ts', role: '测试用的登录辅助：走一遍真实的登录流程，拿到登录凭证' },
+      {
+        path: 'tests/support/verification.ts',
+        role: '测试用的认证辅助：登记运营人员、提交认证、走后台审核，都经由真实的网址'
+      },
       { path: 'tests/walkthrough/walk.ts', role: '浏览器走查脚本：逐页打开、检查交互、截图' }
     ]
   }),
@@ -214,7 +218,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     name: '运行与同步',
     summary:
       '运维把关：产物有没有异常变大、站点跑起来后是否正常、进程和日志是否干净、代码是否同步到两个仓库。',
-    bricks: ['B00'],
+    bricks: ['B00', 'B03'],
     status: 'built',
     directory: 'ops',
     responsibilities: [
@@ -230,6 +234,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'ops/smoke.ts', role: '冒烟检查' },
       { path: 'ops/verify.ts', role: '运行验收：重启、冒烟、走查、核对进程和日志' },
       { path: 'ops/sync.ts', role: '推送到两个仓库并核对一致' },
+      { path: 'ops/staff.ts', role: '运营人员名单的维护命令：列出、登记、拿掉' },
       { path: 'ops/github-check.yml', role: 'GitHub 自动检查的模板，尚未启用' }
     ]
   }),

@@ -5,6 +5,8 @@
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 subjects.service.ts）。
  */
+import { rowExistsClause } from '../../platform/database'
+import type { RowProof } from '../../platform/database'
 import type { LoginProof } from './repo'
 
 /** 账户可以代表的一个主体。scope 是账户与它的关系：owner、admin 或 operator。 */
@@ -114,4 +116,166 @@ export function renameSubjectStatement(
   return database
     .prepare('UPDATE subjects SET name = ?, updated_at = ? WHERE id = ?')
     .bind(name, nowIso, subjectId)
+}
+
+/**
+ * 把一个主体的认证级别从“已注册”升为“已实名”，可以同时把名称换成认证的名称。
+ * 只在认证审核那一批里使用：凭据确认不了“申请正是被这一次审核通过的”，就什么都不做。
+ * @param subject.name 认证的名称；为 null 时名称不变
+ */
+export function markSubjectVerifiedStatement(
+  database: D1Database,
+  subject: { id: string; name: string | null; nowIso: string },
+  proof: RowProof
+): D1PreparedStatement {
+  const exists = rowExistsClause(proof)
+  return database
+    .prepare(
+      `UPDATE subjects SET level = 'verified', name = COALESCE(?, name), updated_at = ?
+        WHERE id = ? AND level = 'registered' AND ${exists.sql}`
+    )
+    .bind(subject.name, subject.nowIso, subject.id, ...exists.values)
+}
+
+/** 一家企业的一位代表：管理员或经办人，以及他本人的称呼和认证级别。 */
+export type RepresentativeRow = {
+  representation_id: string
+  account_id: string
+  phone: string
+  scope: string
+  created_at: string
+  person_name: string
+  person_level: string
+}
+
+/** 列出一家企业的全部代表：管理员排前面，后面是经办人，按授权的先后。 */
+export async function listRepresentativesOfSubject(
+  database: D1Database,
+  subjectId: string
+): Promise<RepresentativeRow[]> {
+  const rows = await database
+    .prepare(
+      `SELECT representations.id AS representation_id, representations.account_id AS account_id,
+              accounts.phone AS phone, representations.scope AS scope, representations.created_at AS created_at,
+              subjects.name AS person_name, subjects.level AS person_level
+         FROM representations
+         JOIN accounts ON accounts.id = representations.account_id
+         JOIN subjects ON subjects.owner_account_id = accounts.id AND subjects.kind = 'person'
+        WHERE representations.subject_id = ?
+        ORDER BY CASE representations.scope WHEN 'admin' THEN 0 ELSE 1 END,
+                 representations.created_at, representations.id`
+    )
+    .bind(subjectId)
+    .all<RepresentativeRow>()
+  return rows.results
+}
+
+/** 按手机号取账户的编号。还没注册时返回 null。 */
+export async function findAccountIdByPhone(database: D1Database, phone: string): Promise<string | null> {
+  const row = await database
+    .prepare('SELECT id FROM accounts WHERE phone = ?')
+    .bind(phone)
+    .first<{ id: string }>()
+  return row?.id ?? null
+}
+
+/** 一条代表关系：属于哪个主体、哪个账户、权限范围。 */
+export type RepresentationRow = {
+  id: string
+  account_id: string
+  subject_id: string
+  scope: string
+}
+
+/** 按编号取一条代表关系。不存在时返回 null。 */
+export async function findRepresentation(
+  database: D1Database,
+  id: string
+): Promise<RepresentationRow | null> {
+  return database
+    .prepare('SELECT id, account_id, subject_id, scope FROM representations WHERE id = ?')
+    .bind(id)
+    .first<RepresentationRow>()
+}
+
+/** 这个账户是不是已经可以代表这个主体。 */
+export async function representationExists(
+  database: D1Database,
+  accountId: string,
+  subjectId: string
+): Promise<boolean> {
+  const row = await database
+    .prepare('SELECT 1 AS found FROM representations WHERE account_id = ? AND subject_id = ?')
+    .bind(accountId, subjectId)
+    .first<{ found: number }>()
+  return row !== null
+}
+
+/** 一家企业现在有几位经办人。 */
+export async function countOperators(database: D1Database, subjectId: string): Promise<number> {
+  const row = await database
+    .prepare("SELECT COUNT(*) AS total FROM representations WHERE subject_id = ? AND scope = 'operator'")
+    .bind(subjectId)
+    .first<{ total: number }>()
+  return row?.total ?? 0
+}
+
+/**
+ * 授权一位经办人：给一个账户建立对这家企业的代表关系，权限范围是经办人。
+ * 四个条件在同一条语句里核对，全部满足才写入，所以同时来的请求不可能绕过：
+ *   经办人数还没到上限；企业已经通过认证；被授权的人本人已经实名；授权的人此刻仍是这家企业的管理员。
+ * 这个账户已经是这家企业的代表时什么也不做。执行结果的 changes 为 1 表示授权了。
+ */
+export function insertOperatorStatement(
+  database: D1Database,
+  operator: {
+    id: string
+    accountId: string
+    subjectId: string
+    grantedByAccountId: string
+    createdAt: string
+  },
+  maxOperators: number
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT OR IGNORE INTO representations (id, account_id, subject_id, scope, created_at)
+       SELECT ?, ?, ?, 'operator', ?
+        WHERE (SELECT COUNT(*) FROM representations WHERE subject_id = ? AND scope = 'operator') < ?
+          AND EXISTS (SELECT 1 FROM subjects WHERE id = ? AND kind = 'company' AND level <> 'registered')
+          AND EXISTS (SELECT 1 FROM subjects
+                       WHERE owner_account_id = ? AND kind = 'person' AND level <> 'registered')
+          AND EXISTS (SELECT 1 FROM representations
+                       WHERE account_id = ? AND subject_id = ? AND scope = 'admin')`
+    )
+    .bind(
+      operator.id,
+      operator.accountId,
+      operator.subjectId,
+      operator.createdAt,
+      operator.subjectId,
+      maxOperators,
+      operator.subjectId,
+      operator.accountId,
+      operator.grantedByAccountId,
+      operator.subjectId
+    )
+}
+
+/**
+ * 撤销一位经办人。只删经办人，删不掉管理员；撤销的人此刻必须仍是这家企业的管理员。
+ * 执行结果的 changes 为 1 表示撤销了。
+ */
+export function deleteOperatorStatement(
+  database: D1Database,
+  target: { representationId: string; subjectId: string; revokedByAccountId: string }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `DELETE FROM representations
+        WHERE id = ? AND subject_id = ? AND scope = 'operator'
+          AND EXISTS (SELECT 1 FROM representations AS mine
+                       WHERE mine.account_id = ? AND mine.subject_id = ? AND mine.scope = 'admin')`
+    )
+    .bind(target.representationId, target.subjectId, target.revokedByAccountId, target.subjectId)
 }
