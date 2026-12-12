@@ -162,3 +162,26 @@ describe('代码位置的显示', () => {
     expect(page).not.toContain('>.</dd>')
   })
 })
+
+describe('当前位置的显示', () => {
+  it('总览页和积木页都标出上一步、这一步、下一步', async () => {
+    const firstUnfinished = REGISTRY.bricks.findIndex((brick) => brick.status !== 'built')
+    const current = REGISTRY.bricks[firstUnfinished]
+    const previous = REGISTRY.bricks[firstUnfinished - 1]
+    expect(current).toBeDefined()
+    expect(previous).toBeDefined()
+    for (const path of ['/blueprint', '/blueprint/bricks']) {
+      const page = await getPage(path)
+      expect(count(page, 'data-block="blueprint/PositionStrip"'), path).toBe(1)
+      const strip = page.slice(page.indexOf('data-block="blueprint/PositionStrip"'))
+      const currentSlot = strip.slice(
+        strip.indexOf('data-position-slot="这一步"'),
+        strip.indexOf('data-position-slot="下一步"')
+      )
+      const previousSlot = strip.slice(0, strip.indexOf('data-position-slot="这一步"'))
+      expect(currentSlot, path).toContain(`>${current?.id}<`)
+      expect(currentSlot, path).toContain(current?.name)
+      expect(previousSlot, path).toContain(`>${previous?.id}<`)
+    }
+  })
+})

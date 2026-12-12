@@ -35,19 +35,19 @@ export const GATES: GateDefinition[] = [
   {
     id: 'G4',
     name: '自检',
-    question: '格式、类型、测试、构建是否全部通过？',
+    question: '格式、类型、测试与覆盖率、构建、产物体积是否全部通过？',
     evidence: 'npm run check 的实际输出'
   },
   {
     id: 'G5',
     name: '走查',
-    question: '在真实浏览器里逐条路径走一遍，功能和观感是否过关？',
-    evidence: '请求结果、截图、控制台记录'
+    question: '站点真实跑起来之后，冒烟检查、浏览器走查、进程和日志是否都正常？观感是否过关？',
+    evidence: 'npm run verify 的实际输出、截图'
   },
   {
     id: 'G6',
     name: '记录',
-    question: '工程图、文档是否与代码一致？哪些是模拟的、哪些没做？',
-    evidence: '更新后的工程图登记表、积木记录、提交'
+    question: '工程图、文档是否与代码一致？哪些是模拟的、哪些没做？代码是否已同步到 GitHub？',
+    evidence: '更新后的工程图登记表、积木记录、提交、npm run sync 的实际输出'
   }
 ]

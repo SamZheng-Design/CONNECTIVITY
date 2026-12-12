@@ -41,8 +41,19 @@ export type FlowView = {
   steps: FlowStepView[]
 }
 
+/** 当前位置：按积木清单的顺序，做到了哪里。 */
+export type PositionView = {
+  /** 上一步：最近完成的一块。一块都没完成时为 null。 */
+  previous: BrickDefinition | null
+  /** 这一步：正在做或马上要做的一块。全部完成时为 null。 */
+  current: BrickDefinition | null
+  /** 下一步：这一步之后的一块。没有时为 null。 */
+  next: BrickDefinition | null
+}
+
 /** 总览页需要的数据。 */
 export type OverviewView = {
+  position: PositionView
   systems: SystemView[]
   flows: FlowView[]
   moduleCount: number
@@ -121,9 +132,32 @@ export function listFlows(): FlowView[] {
   return REGISTRY.flows.map(toFlowView)
 }
 
+/**
+ * 在一份积木清单里找出当前位置。
+ * 积木按清单顺序完成，所以“这一步”就是第一块还没完成的积木。
+ * @param bricks 按先后排列的积木清单
+ */
+export function locatePosition(bricks: BrickDefinition[]): PositionView {
+  const index = bricks.findIndex((brick) => brick.status !== 'built')
+  if (index === -1) {
+    return { previous: bricks.at(-1) ?? null, current: null, next: null }
+  }
+  return {
+    previous: index === 0 ? null : (bricks[index - 1] ?? null),
+    current: bricks[index] ?? null,
+    next: bricks[index + 1] ?? null
+  }
+}
+
+/** 本项目的当前位置。 */
+export function getPosition(): PositionView {
+  return locatePosition(REGISTRY.bricks)
+}
+
 /** 总览页的数据。 */
 export function getOverview(): OverviewView {
   return {
+    position: getPosition(),
     systems: listSystems(),
     flows: listFlows(),
     moduleCount: REGISTRY.modules.length,

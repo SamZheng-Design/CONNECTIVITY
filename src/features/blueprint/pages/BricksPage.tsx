@@ -3,13 +3,15 @@
  */
 import { BlueprintShell } from '../components/BlueprintShell'
 import { ModuleChipList } from '../components/ModuleChip'
+import { PositionStrip } from '../components/PositionStrip'
 import { StatusMark } from '../components/StatusMark'
 import type { GateDefinition } from '../registry'
-import type { BrickView } from '../service'
+import type { BrickView, PositionView } from '../service'
 
 type BricksPageProps = {
   bricks: BrickView[]
   gates: GateDefinition[]
+  position: PositionView
 }
 
 export function BricksPage(props: BricksPageProps) {
@@ -22,6 +24,10 @@ export function BricksPage(props: BricksPageProps) {
           产品按积木一块一块搭。前一块是后一块的地基。已完成 {builtCount} 块，共 {props.bricks.length} 块。
         </p>
       </section>
+
+      <div class="mt-8">
+        <PositionStrip position={props.position} />
+      </div>
 
       <section class="mt-8 border border-line bg-surface p-5" data-block="blueprint/Gates">
         <h2 class="text-xs tracking-[0.14em] text-ink-mute">每块积木要过的六道工序</h2>

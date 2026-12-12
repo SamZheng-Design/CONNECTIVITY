@@ -36,3 +36,6 @@ node_modules
 
 # 浏览器走查的截图
 .walkthrough/
+
+# 测试覆盖率报告
+coverage/

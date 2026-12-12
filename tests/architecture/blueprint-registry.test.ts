@@ -85,6 +85,16 @@ describe('登记表内部自洽', () => {
     expect(problems).toEqual([])
   })
 
+  it('积木按清单顺序完成：已完成的排在最前面，同一时间最多只有一块在进行', () => {
+    const firstUnfinished = bricks.findIndex((brick) => brick.status !== 'built')
+    const afterFirstUnfinished = firstUnfinished === -1 ? [] : bricks.slice(firstUnfinished)
+    expect(afterFirstUnfinished.filter((brick) => brick.status === 'built').map((brick) => brick.id)).toEqual(
+      []
+    )
+    expect(bricks.filter((brick) => brick.status === 'building').length).toBeLessThanOrEqual(1)
+    expect(afterFirstUnfinished.slice(1).filter((brick) => brick.status === 'building')).toEqual([])
+  })
+
   it('模块的状态与它所属积木的完成情况一致', () => {
     const problems = modules
       .filter((module) => module.status !== expectedStatus(module))
@@ -122,12 +132,12 @@ describe('登记表与代码一致', () => {
     expect(problems).toEqual([])
   })
 
-  it('src 和 tests 下的每个文件都登记在且只登记在一个模块里', () => {
+  it('src、tests、ops、.github 下的每个文件都登记在且只登记在一个模块里', () => {
     const registered = modules.flatMap((module) => [
       ...module.files.map((file) => file.path),
       ...module.tests
     ])
-    const actual = [...listFiles('src'), ...listFiles('tests')]
+    const actual = [...listFiles('src'), ...listFiles('tests'), ...listFiles('ops'), ...listFiles('.github')]
     expect(duplicates(registered)).toEqual([])
     expect(actual.filter((path) => !registered.includes(path))).toEqual([])
   })

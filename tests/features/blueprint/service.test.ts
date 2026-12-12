@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { REGISTRY } from '../../../src/features/blueprint/registry'
+import type { BrickDefinition, BuildStatus } from '../../../src/features/blueprint/registry'
 import {
   getFlow,
   getModule,
   getOverview,
+  getPosition,
   getRegistry,
   getSystem,
   listBricks,
   listFlows,
   listRules,
-  listSystems
+  listSystems,
+  locatePosition
 } from '../../../src/features/blueprint/service'
 import { AppError } from '../../../src/platform/errors'
 
@@ -158,5 +161,67 @@ describe('完整登记表', () => {
       'rules',
       'systems'
     ])
+  })
+})
+
+describe('当前位置', () => {
+  const position = getPosition()
+  const bricks = REGISTRY.bricks
+
+  it('“这一步”是第一块还没完成的积木，“上一步”和“下一步”紧挨着它', () => {
+    const index = bricks.findIndex((brick) => brick.status !== 'built')
+    expect(index).toBeGreaterThan(0)
+    expect(position.current).toBe(bricks[index])
+    expect(position.previous).toBe(bricks[index - 1])
+    expect(position.next).toBe(bricks[index + 1])
+  })
+
+  it('“上一步”已完成，“这一步”未完成', () => {
+    expect(position.previous?.status).toBe('built')
+    expect(position.current?.status).not.toBe('built')
+  })
+
+  it('总览带着同一份位置', () => {
+    expect(getOverview().position).toEqual(position)
+  })
+})
+
+describe('在任意一份积木清单里定位', () => {
+  /** 按给定的状态造一份清单，编号依次是 X0、X1…… */
+  function bricksWith(statuses: BuildStatus[]): BrickDefinition[] {
+    return statuses.map((status, index) => ({
+      id: `X${index}`,
+      name: `第 ${index} 块`,
+      scope: '',
+      outcome: '',
+      status
+    }))
+  }
+
+  /** 把位置写成三个编号，便于断言。 */
+  function ids(statuses: BuildStatus[]): (string | null)[] {
+    const position = locatePosition(bricksWith(statuses))
+    return [position.previous?.id ?? null, position.current?.id ?? null, position.next?.id ?? null]
+  }
+
+  it('做到一半：三格都有', () => {
+    expect(ids(['built', 'building', 'planned'])).toEqual(['X0', 'X1', 'X2'])
+    expect(ids(['built', 'built', 'planned', 'planned'])).toEqual(['X1', 'X2', 'X3'])
+  })
+
+  it('一块都没完成：没有“上一步”', () => {
+    expect(ids(['planned', 'planned'])).toEqual([null, 'X0', 'X1'])
+  })
+
+  it('做到最后一块：没有“下一步”', () => {
+    expect(ids(['built', 'built', 'building'])).toEqual(['X1', 'X2', null])
+  })
+
+  it('全部完成：“上一步”是最后一块，没有“这一步”和“下一步”', () => {
+    expect(ids(['built', 'built'])).toEqual(['X1', null, null])
+  })
+
+  it('清单是空的：三格都没有', () => {
+    expect(ids([])).toEqual([null, null, null])
   })
 })

@@ -55,6 +55,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       '登记表：系统、模块、流程、规则、积木',
       '总览、系统、模块、流程、规则、积木六类页面',
       '在总览上选一条流程，高亮它经过的模块',
+      '在总览和积木页上标出当前位置：上一步、这一步、下一步',
       '每做完一块积木，更新登记表；自动测试核对登记表与代码目录一致'
     ],
     pages: [
@@ -98,6 +99,10 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'src/features/blueprint/components/ModuleChip.tsx', role: '指向某个模块的小标签' },
       { path: 'src/features/blueprint/components/Panel.tsx', role: '带标题的内容区块' },
       { path: 'src/features/blueprint/components/format.ts', role: '序号等通用文字格式' },
+      {
+        path: 'src/features/blueprint/components/PositionStrip.tsx',
+        role: '当前位置：上一步、这一步、下一步'
+      },
       { path: 'src/features/blueprint/pages/OverviewPage.tsx', role: '总览页' },
       { path: 'src/features/blueprint/pages/SystemPage.tsx', role: '系统页' },
       { path: 'src/features/blueprint/pages/ModulePage.tsx', role: '模块页' },
@@ -110,7 +115,8 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     tests: [
       'tests/features/blueprint/service.test.ts',
       'tests/features/blueprint/routes.test.ts',
-      'tests/features/blueprint/schema.test.ts'
+      'tests/features/blueprint/schema.test.ts',
+      'tests/features/blueprint/components.test.ts'
     ]
   }),
   defineModule({
@@ -142,6 +148,31 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     ]
   }),
   defineModule({
+    id: 'ops',
+    systemId: 'engineering',
+    name: '运行与同步',
+    summary:
+      '运维把关：产物有没有异常变大、站点跑起来后是否正常、进程和日志是否干净、代码是否同步到两个仓库。',
+    bricks: ['B00'],
+    status: 'built',
+    directory: 'ops',
+    responsibilities: [
+      '体积预算：服务端、样式、每个交互块各有上限，超出则自检失败',
+      '冒烟检查：站点起来后用几秒钟确认健康检查、页面、静态文件、错误输出都通；换个地址就能检查线上',
+      '运行验收：重启服务、冒烟检查、浏览器走查，最后核对进程没有自行重启、错误日志没有新增',
+      '代码同步：把提交推到 GitHub 和平台仓库，并核对三处是同一个提交；只做快进推送，从不强推',
+      'GitHub 上的自动检查：每次推送后在一台干净的机器上重新执行自检'
+    ],
+    dependsOn: ['build', 'quality', 'system'],
+    files: [
+      { path: 'ops/budget.ts', role: '构建产物的体积预算' },
+      { path: 'ops/smoke.ts', role: '冒烟检查' },
+      { path: 'ops/verify.ts', role: '运行验收：重启、冒烟、走查、核对进程和日志' },
+      { path: 'ops/sync.ts', role: '推送到两个仓库并核对一致' },
+      { path: '.github/workflows/check.yml', role: 'GitHub 上的自动检查' }
+    ]
+  }),
+  defineModule({
     id: 'build',
     systemId: 'engineering',
     name: '构建与配置',
@@ -152,8 +183,8 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     responsibilities: [
       '两步构建：先打包浏览器交互块和样式，再打包服务端',
       '三套类型检查：服务端、浏览器、工具与测试',
-      '一条命令 npm run check 依次执行格式检查、类型检查、测试、构建',
-      '一条命令 npm run walk 对正在运行的本地站点做浏览器走查'
+      '一条命令 npm run check 依次执行格式检查、类型检查、测试与覆盖率、构建、体积预算',
+      '覆盖率门槛：语句、函数、行不低于 95%，分支不低于 90%；交互块由浏览器走查覆盖，不计入'
     ],
     files: [
       { path: 'package.json', role: '依赖和命令' },

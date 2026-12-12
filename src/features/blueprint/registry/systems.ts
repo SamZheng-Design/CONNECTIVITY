@@ -43,6 +43,6 @@ export const SYSTEMS: SystemDefinition[] = [
   {
     id: 'engineering',
     name: '工程支撑',
-    summary: '保证工程质量和可定位性的部分：应用入口、健康检查、工程图、质量闸门、构建与配置。'
+    summary: '保证工程质量和可定位性的部分：应用入口、健康检查、工程图、质量闸门、运行与同步、构建与配置。'
   }
 ]

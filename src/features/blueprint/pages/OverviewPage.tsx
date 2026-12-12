@@ -7,6 +7,7 @@
 import { BlueprintShell } from '../components/BlueprintShell'
 import { formatOrdinal } from '../components/format'
 import { ModuleTile } from '../components/ModuleTile'
+import { PositionStrip } from '../components/PositionStrip'
 import { StatusMark } from '../components/StatusMark'
 import { formatModuleIds } from '../schema'
 import type { FlowView, OverviewView, SystemView } from '../service'
@@ -141,6 +142,9 @@ export function OverviewPage(props: OverviewPageProps) {
   return (
     <BlueprintShell title="工程图" section="overview" scripts={['islands/blueprint/flow-highlight.js']}>
       <Summary view={props.view} />
+      <div class="mt-10">
+        <PositionStrip position={props.view.position} />
+      </div>
       <FlowSelector flows={props.view.flows} />
       <div class="mt-10">
         {props.view.systems.map((systemView) => (

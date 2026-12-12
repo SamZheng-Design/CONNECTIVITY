@@ -1,0 +1,26 @@
+# 每次推送到 main、每个合并请求，都在 GitHub 的一台干净机器上重新执行一遍自检。
+# 用处：确认代码不依赖开发沙盒里碰巧存在的东西。
+# 这里不做浏览器走查（需要启动站点和浏览器），走查在开发环境里用 npm run verify 执行。
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安装依赖
+        run: npm ci
+      - name: 自检：格式、类型、测试与覆盖率、构建、体积预算
+        run: npm run check
+      - name: 线上依赖的安全审计
+        run: npm audit --omit=dev --audit-level=high

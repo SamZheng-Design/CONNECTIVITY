@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppEnv } from '../../src/platform/env'
-import { notFoundError } from '../../src/platform/errors'
+import { AppError, internalError, notFoundError } from '../../src/platform/errors'
 import type { ErrorBody } from '../../src/platform/errors'
 import { installErrorHandling, installRequestId, isApiPath } from '../../src/platform/http'
 
@@ -119,5 +119,63 @@ describe('统一的错误输出', () => {
     await buildApp().request('/api/known')
     await buildApp().request('/nothing-here')
     expect(logged).not.toHaveBeenCalled()
+  })
+})
+
+describe('边界情况', () => {
+  it('业务代码自己包装成“系统问题”抛出时：照样写日志，日志里是被包装的原始错误', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const original = new Error('第三方服务超时')
+    const app = buildApp()
+    app.get('/api/wrapped', () => {
+      throw internalError(original)
+    })
+
+    const response = await app.request('/api/wrapped')
+    expect(response.status).toBe(500)
+    expect(await response.text()).not.toContain('第三方服务超时')
+    expect(logged).toHaveBeenCalledOnce()
+    expect(logged.mock.calls[0]?.[1]).toBe(original)
+  })
+
+  it('系统问题没有带原始错误时：日志里记的是这个错误本身', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const bare = new AppError('internal', '对外的说明', '下一步')
+    const app = buildApp()
+    app.get('/api/bare', () => {
+      throw bare
+    })
+
+    const response = await app.request('/api/bare')
+    expect(response.status).toBe(500)
+    expect(logged).toHaveBeenCalledOnce()
+    expect(logged.mock.calls[0]?.[1]).toBe(bare)
+  })
+
+  it('没有安装请求编号时，错误输出里的编号写成 unknown，而不是崩溃', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const app = new Hono<AppEnv>()
+    installErrorHandling(app, (context, error, requestId) =>
+      context.text(`page|${error.code}|${requestId}`, error.status)
+    )
+    app.get('/api/boom', () => {
+      throw new Error('出错了')
+    })
+    app.get('/api/wrapped', () => {
+      throw internalError(new Error('出错了'))
+    })
+
+    const missing = await app.request('/api/nothing')
+    expect(((await missing.json()) as ErrorBody).error.requestId).toBe('unknown')
+
+    const page = await app.request('/nothing')
+    expect(await page.text()).toBe('page|not_found|unknown')
+
+    const unexpected = await app.request('/api/boom')
+    expect(((await unexpected.json()) as ErrorBody).error.requestId).toBe('unknown')
+
+    const wrapped = await app.request('/api/wrapped')
+    expect(((await wrapped.json()) as ErrorBody).error.requestId).toBe('unknown')
+    expect(logged.mock.calls.every((call) => call[0] === '[unknown]')).toBe(true)
   })
 })

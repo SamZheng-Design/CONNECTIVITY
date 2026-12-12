@@ -23,6 +23,7 @@ import {
   getFlow,
   getModule,
   getOverview,
+  getPosition,
   getRegistry,
   getSystem,
   listBricks,
@@ -57,7 +58,7 @@ blueprintRoutes.get('/blueprint/flows/:flowId', (context) =>
 blueprintRoutes.get('/blueprint/rules', (context) => context.html(<RulesPage rules={listRules()} />))
 
 blueprintRoutes.get('/blueprint/bricks', (context) =>
-  context.html(<BricksPage bricks={listBricks()} gates={getRegistry().gates} />)
+  context.html(<BricksPage bricks={listBricks()} gates={getRegistry().gates} position={getPosition()} />)
 )
 
 blueprintRoutes.get('/api/blueprint', (context) => context.json(getRegistry()))

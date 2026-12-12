@@ -211,5 +211,41 @@ export const FLOWS: FlowDefinition[] = [
         moduleIds: ['layouts', 'design']
       }
     ]
+  },
+  {
+    id: 'delivery',
+    name: '一块积木怎样交付',
+    summary:
+      '每块积木从写完代码到交到 Sam 手上经过的把关。测试和运维各管一段，任何一步不过就停下来，不往后走。',
+    steps: [
+      {
+        name: '实现并登记',
+        description: '写代码和测试；每新增一个文件，在工程图登记表里登记它属于哪个模块。',
+        moduleIds: ['blueprint']
+      },
+      {
+        name: '自检',
+        description:
+          'npm run check：格式、三套类型检查、全部自动测试与覆盖率门槛、模块边界、工程图一致性、构建、体积预算。',
+        moduleIds: ['quality', 'build', 'ops']
+      },
+      {
+        name: '运行验收',
+        description:
+          'npm run verify：把刚构建的站点真实跑起来，冒烟检查、浏览器走查，再核对进程没有自行重启、错误日志没有新增。',
+        moduleIds: ['ops', 'quality', 'system']
+      },
+      {
+        name: '记录',
+        description: '更新工程图登记表、积木记录、受影响的文档。写明哪些是模拟的、哪些没做、哪些没验证。',
+        moduleIds: ['blueprint']
+      },
+      {
+        name: '提交并同步',
+        description:
+          'npm run sync：推送到 GitHub 和平台仓库，核对三处是同一个提交。GitHub 上再自动重跑一遍自检。',
+        moduleIds: ['ops']
+      }
+    ]
   }
 ]
