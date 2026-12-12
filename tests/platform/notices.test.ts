@@ -19,6 +19,10 @@ describe('pickNotice', () => {
     expect(pickNotice(TABLE, '<script>alert(1)</script>')).toBeNull()
   })
 
+  it('名字在表里、但那一条是空的：返回 null', () => {
+    expect(pickNotice<string | undefined>({ empty: undefined }, 'empty')).toBeNull()
+  })
+
   it('对象自带的那些名字不算表里的名字', () => {
     for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
       expect(pickNotice(TABLE, key), key).toBeNull()

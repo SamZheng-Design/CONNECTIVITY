@@ -248,6 +248,18 @@ describe('getVerificationState 当前身份的认证状态', () => {
     expect(state.samples).not.toBeNull()
   })
 
+  it('账户下找不到个人身份（数据坏了才会这样）：不报错，个人身份的编号为空；办企业认证仍然要求先实名', async () => {
+    const owner = await newPerson()
+    const asCompany = await asNewCompany(owner)
+    const broken = {
+      ...asCompany,
+      subjects: asCompany.subjects.filter((subject) => subject.scope !== 'owner')
+    }
+    const state = await getVerificationState(database, broken, provider)
+    expect(state.personSubjectId).toBeNull()
+    expect(state.block).toBe('person_first')
+  })
+
   it('当前身份是企业、访问者只是经办人：不能替它提交', async () => {
     const owner = await newPerson()
     const company = (await asNewCompany(owner)).acting
@@ -479,6 +491,43 @@ describe('submitPersonVerification 提交个人实名', () => {
     expect((await submitPersonVerification(database, provider, person.viewer, input, nextDay)).status).toBe(
       'submitted'
     )
+  })
+
+  it('核对的时候这个号码还没人用、存的那一刻刚被别人认证掉：不收，告知证件已经被用过', async () => {
+    const first = await newPerson()
+    const second = await newPerson()
+    const idNumber = sampleIdNumber()
+    const submitted = await submitPersonVerification(
+      database,
+      provider,
+      first.viewer,
+      { legalName: '张三', idNumber, returnTo: null },
+      at()
+    )
+    const firstId = submitted.status === 'submitted' ? submitted.requestId : ''
+    // 用一个数据库外壳：第二个人的申请整批提交之前，先把第一个人的申请通过。
+    const racing = new Proxy(database, {
+      get(target, property) {
+        if (property === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            expect(await approveRequest(target, staff, firstId, null, at())).toEqual({ status: 'done' })
+            return target.batch(statements)
+          }
+        }
+        const value: unknown = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+    })
+    expect(
+      await submitPersonVerification(
+        racing,
+        provider,
+        second.viewer,
+        { legalName: '李四', idNumber, returnTo: null },
+        at()
+      )
+    ).toEqual({ status: 'document_taken' })
+    expect(await countRequests(second.viewer.acting.id)).toBe(0)
   })
 
   it('同时来 6 个提交：只收下 1 份，其余的被告知已经有一份在审核', async () => {

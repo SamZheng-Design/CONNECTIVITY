@@ -101,7 +101,9 @@ async function seedVerifiedAccount(): Promise<string> {
   const accountId = crypto.randomUUID()
   const stamp = new Date(BASE).toISOString()
   await database.batch([
-    database.prepare('INSERT INTO accounts (id, phone, created_at) VALUES (?, ?, ?)').bind(accountId, phone, stamp),
+    database
+      .prepare('INSERT INTO accounts (id, phone, created_at) VALUES (?, ?, ?)')
+      .bind(accountId, phone, stamp),
     database
       .prepare(
         `INSERT INTO subjects (id, kind, name, level, owner_account_id, created_by_account_id, created_at, updated_at)
@@ -216,9 +218,13 @@ describe('listRepresentatives 一家企业的代表名单', () => {
       // 正常情况下数据库的约束不让这样的值写进去。这里临时放开约束，模拟数据坏了。
       await broken.database.batch([
         broken.database.prepare('PRAGMA ignore_check_constraints = ON'),
-        broken.database.prepare("UPDATE representations SET scope = 'root' WHERE subject_id = ?").bind(companyId)
+        broken.database
+          .prepare("UPDATE representations SET scope = 'root' WHERE subject_id = ?")
+          .bind(companyId)
       ])
-      await expect(listRepresentatives(broken.database, viewer)).rejects.toThrow(/代表关系 .+ 的数据不合约定：root、registered/)
+      await expect(listRepresentatives(broken.database, viewer)).rejects.toThrow(
+        /代表关系 .+ 的数据不合约定：root、registered/
+      )
     } finally {
       await broken.dispose()
     }
@@ -330,7 +336,10 @@ describe('authorizeOperator 授权经办人', () => {
     expect(await authorizeOperator(database, company.viewer, company.admin.phone, at())).toEqual({
       status: 'already_representative'
     })
-    expect((await representationsOf(company.id)).map((row) => row.scope).sort()).toEqual(['admin', 'operator'])
+    expect((await representationsOf(company.id)).map((row) => row.scope).sort()).toEqual([
+      'admin',
+      'operator'
+    ])
     expect(await auditCount('representation.created')).toBe(before)
   })
 
@@ -416,8 +425,9 @@ describe('authorizeOperator 授权经办人', () => {
       .bind(company.id)
       .run()
 
-    const result = await authorizeOperator(database, company.viewer, grantee.phone, at())
-    expect(result.status).not.toBe('authorized')
+    expect(await authorizeOperator(database, company.viewer, grantee.phone, at())).toEqual({
+      status: 'not_admin'
+    })
     expect(await representationsOf(company.id)).toEqual([])
     expect(await auditCount('representation.created')).toBe(before)
   })
@@ -545,8 +555,43 @@ describe('revokeOperator 撤销经办人', () => {
       .run()
 
     expect(await revokeOperator(database, company.viewer, representationId, at())).toEqual({
+      status: 'not_admin'
+    })
+    expect(await operatorCount(company.id)).toBe(1)
+    expect(await auditCount('representation.revoked')).toBe(before)
+  })
+
+  it('读的时候还是管理员、提交的那一刻已经不是了：删不掉，也不留操作记录', async () => {
+    const company = await verifiedCompany()
+    const operator = await verifiedPerson()
+    const representationId = await authorize(company, operator.phone)
+    const before = await auditCount('representation.revoked')
+    const adminRow = (await representationsOf(company.id)).find((row) => row.scope === 'admin')
+    // 用一个只在“读过管理员那一行之后”才动手的数据库外壳，模拟两步之间管理员被撤掉。
+    let reads = 0
+    const racing = new Proxy(database, {
+      get(target, property) {
+        if (property === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare("DELETE FROM representations WHERE id = ? AND scope = 'admin'")
+              .bind(adminRow?.id ?? '')
+              .run()
+            return target.batch(statements)
+          }
+        }
+        if (property === 'prepare') {
+          reads += 1
+        }
+        const value: unknown = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+    })
+
+    expect(await revokeOperator(racing, company.viewer, representationId, at())).toEqual({
       status: 'not_found'
     })
+    expect(reads).toBeGreaterThan(0)
     expect(await operatorCount(company.id)).toBe(1)
     // 这一条是要紧的：操作记录排在删除前面，删除没成时它也不该留下。
     expect(await auditCount('representation.revoked')).toBe(before)

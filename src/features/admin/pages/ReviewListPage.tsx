@@ -27,7 +27,16 @@ const COLUMNS: TableColumn<ReviewItem>[] = [
     cell: (item) => <span class="font-mono text-xs">{formatDateTime(item.submittedAt)}</span>
   },
   { key: 'kind', header: '认证', cell: (item) => REQUEST_KIND_LABELS[item.kind] },
-  { key: 'name', header: '申请认证的名称', cell: (item) => <span class="text-ink">{item.legalName}</span> },
+  {
+    key: 'name',
+    header: '申请认证的名称',
+    // 名称也是链接：手机上“查看”在最右边，要横向滑动才看得到，名称在第一屏。
+    cell: (item) => (
+      <a href={ADMIN_PATHS.verification(item.id)} class="text-ink underline-offset-4 hover:underline">
+        {item.legalName}
+      </a>
+    )
+  },
   {
     key: 'document',
     header: '证件号码',

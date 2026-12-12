@@ -21,13 +21,13 @@ import {
   deleteOperatorStatement,
   findAccountIdByPhone,
   findRepresentation,
+  findRepresentationOf,
   insertCompanySubjectStatement,
   insertOperatorStatement,
   insertRepresentationStatement,
   listRepresentativesOfSubject,
   listSubjectsForAccount,
-  renameSubjectStatement,
-  representationExists
+  renameSubjectStatement
 } from './subjects.repo'
 import type { SubjectRow } from './subjects.repo'
 
@@ -293,9 +293,12 @@ export async function authorizeOperator(
   if (results[0]?.meta.changes === 1) {
     return { status: 'authorized', representationId }
   }
-  // 没写进去。原因要现查：已经是代表了，到了上限，或者那个人还没有实名。
-  if (await representationExists(database, accountId, company.id)) {
+  // 没写进去。原因要现查：已经是代表了，授权的人此刻已经不是管理员，到了上限，或者那个人还没有实名。
+  if ((await findRepresentationOf(database, accountId, company.id)) !== null) {
     return { status: 'already_representative' }
+  }
+  if ((await findRepresentationOf(database, viewer.accountId, company.id))?.scope !== 'admin') {
+    return { status: 'not_admin' }
   }
   if ((await countOperators(database, company.id)) >= MAX_OPERATORS_PER_COMPANY) {
     return { status: 'limit_reached' }
@@ -330,6 +333,11 @@ export async function revokeOperator(
   if (company.scope !== 'admin') {
     return { status: 'not_admin' }
   }
+  // 访问者手里的身份信息可能已经过时，所以他此刻是不是管理员要现查。
+  const mine = await findRepresentationOf(database, viewer.accountId, company.id)
+  if (mine === null || mine.scope !== 'admin') {
+    return { status: 'not_admin' }
+  }
   const representation = await findRepresentation(database, representationId)
   if (
     representation === null ||
@@ -338,8 +346,9 @@ export async function revokeOperator(
   ) {
     return { status: 'not_found' }
   }
-  // 操作记录排在删除前面：同一批里它先核对这条关系还在，在才记；紧接着删掉。
-  // 同时来的第二个请求到这里时关系已经不在了，既不记，也删不到。
+  // 操作记录排在删除前面：删掉之后这条关系就不在了，没法再拿它当凭据。
+  // 所以删除语句核对的三件事，这里各带一份凭据：这条关系属于这家企业、它是经办人、撤销的人此刻仍是管理员。
+  // 三份都成立才记，紧接着删掉；同时来的第二个请求到这里时关系已经不在了，既不记，也删不到。
   const results = await runAtomically(database, [
     auditStatementWhenRowExists(
       database,
@@ -353,7 +362,9 @@ export async function revokeOperator(
         requestId: operation.requestId,
         occurredAt: operation.now
       },
-      { table: 'representations', id: representationId, where: { column: 'subject_id', equals: company.id } }
+      { table: 'representations', id: representationId, where: { column: 'subject_id', equals: company.id } },
+      { table: 'representations', id: representationId, where: { column: 'scope', equals: 'operator' } },
+      { table: 'representations', id: mine.id, where: { column: 'scope', equals: 'admin' } }
     ),
     deleteOperatorStatement(database, {
       representationId,

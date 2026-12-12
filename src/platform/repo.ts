@@ -86,15 +86,22 @@ export function auditStatement(database: D1Database, entry: AuditEntry): D1Prepa
  * 这一行是本次新建的，记录才会写入；这一行早就有了（本次没有新建），就不记。
  * 凭据里还可以再多核对一列，见 src/platform/database.ts 的 RowProof。
  *
- * @param row 要核对的那一行
+ * 也用在“先记、紧接着删”的写入前面（删掉之后那一行就不在了，没法再拿它当凭据）：
+ * 这时删除语句核对的每一个条件，都要有一份凭据对应，否则会出现“没删成、却记了”。
+ *
+ * @param rows 要核对的那几行。至少一份；有几份时全部成立才记
  * @throws RangeError 表名或列名不合规时。它们是写在代码里的，不合规只可能是程序写错了
  */
 export function auditStatementWhenRowExists(
   database: D1Database,
   entry: AuditEntry,
-  row: RowProof
+  ...rows: [RowProof, ...RowProof[]]
 ): D1PreparedStatement {
-  const exists = rowExistsClause(row)
+  const clauses = rows.map(rowExistsClause)
+  const exists = {
+    sql: clauses.map((clause) => clause.sql).join(' AND '),
+    values: clauses.flatMap((clause) => clause.values)
+  }
   return database
     .prepare(
       `INSERT INTO audit_logs

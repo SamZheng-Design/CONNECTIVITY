@@ -198,17 +198,18 @@ export async function findRepresentation(
     .first<RepresentationRow>()
 }
 
-/** 这个账户是不是已经可以代表这个主体。 */
-export async function representationExists(
+/** 取这个账户对这个主体的代表关系。这个账户不能代表这个主体时返回 null。 */
+export async function findRepresentationOf(
   database: D1Database,
   accountId: string,
   subjectId: string
-): Promise<boolean> {
-  const row = await database
-    .prepare('SELECT 1 AS found FROM representations WHERE account_id = ? AND subject_id = ?')
+): Promise<RepresentationRow | null> {
+  return database
+    .prepare(
+      'SELECT id, account_id, subject_id, scope FROM representations WHERE account_id = ? AND subject_id = ?'
+    )
     .bind(accountId, subjectId)
-    .first<{ found: number }>()
-  return row !== null
+    .first<RepresentationRow>()
 }
 
 /** 一家企业现在有几位经办人。 */

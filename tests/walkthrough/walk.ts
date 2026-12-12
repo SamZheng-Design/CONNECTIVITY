@@ -1,17 +1,24 @@
 /**
  * 浏览器走查脚本。工序 G5 用它在真实浏览器里把站点走一遍。
  *
- * 做六件事：
+ * 做七件事：
  *   1. 逐页打开全部页面，记录控制台报错、脚本异常、失败的请求、横向溢出。
  *   2. 在工程图总览页上把“选流程、选步骤、清除、带 # 打开”这几个交互实际点一遍。
  *   3. 在组件陈列页上检查：颜色数值填上了、目录能跳、页签能切、键盘能跳到正文；并给每个分区单独截图。
  *   4. 检查调试开关：默认关着、?debug=1 打开、标签对得上功能块、能复制、带到下一页、能关掉、不改变排版。
  *   5. 把账户走一遍：注册、填错再填对验证码、添加企业、页头菜单的展开和收起、切换身份、改称呼、
  *      退出、老用户再登录并回到原处；并给登录两步、账户页、展开的菜单截图。
- *   6. 给有代表性的页面截图，供人工做观感检查。
- * 第 3、4、5 件在桌面和手机两种宽度下各做一遍。
+ *   6. 把认证和运营后台走一遍：三个人各用一个浏览器会话。申请人提交个人实名（先填错再填对）→
+ *      运营人员在后台审核（先驳回时不写够原因，再通过）→ 申请人回到提交之前那一页 → 添加企业并办企业认证 →
+ *      授权经办人（对方没实名时授权不了）→ 经办人看到的认证页 → 撤销经办人；
+ *      再以登录之后的身份把需要登录的页面逐个打开一遍；最后把运营人员从名单里拿掉，确认后台立刻进不去。
+ *   7. 给有代表性的页面截图，供人工做观感检查。
+ * 第 3、4、5、6 件在桌面和手机两种宽度下各做一遍。
  *
- * 第 5 件会在本地数据库里留下走查用的账户（每次用新的随机手机号）。本地数据库可以用 npm run db:reset 清空。
+ * 第 5、6 件会在本地数据库里留下走查用的账户和认证申请（每次用新的随机手机号）。
+ * 本地数据库可以用 npm run db:reset 清空。
+ * 第 6 件要登记运营人员，用的是 npm run staff 那条命令（ops/staff.ts），它只能改本机的数据库；
+ * 所以站点地址不在本机时，第 6 件不走，并在结果里照实写明。
  *
  * 用法：先在本地把站点跑起来，再执行 npm run walk。
  *       站点地址默认是 http://localhost:3000，可用环境变量 WALK_BASE_URL 改。
@@ -19,12 +26,15 @@
  *
  * 本文件不引用 src 里的代码：它只通过网址和接口与站点打交道，和真实用户一样。
  */
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 import { chromium } from 'playwright'
-import type { Browser, Page } from 'playwright'
+import type { Browser, BrowserContext, Page } from 'playwright'
 
 const BASE_URL = process.env['WALK_BASE_URL'] ?? 'http://localhost:3000'
 const OUTPUT_DIRECTORY = '.walkthrough'
+/** 站点是不是在本机。登记运营人员的命令只能改本机的数据库。 */
+const IS_LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(BASE_URL)
 /** 单个动作最多等多久。页面都在本机，正常情况下几十毫秒就有结果。 */
 const ACTION_TIMEOUT_MILLISECONDS = 5000
 
@@ -801,7 +811,458 @@ async function walkAccount(browser: Browser): Promise<void> {
   }
 }
 
-/** 第六件事：截图。 */
+/** 打了码的手机号，与站点显示的写法一致。 */
+function maskPhone(phone: string): string {
+  return `${phone.slice(0, 3)}****${phone.slice(-4)}`
+}
+
+/** 编一个走查用的手机号。不同的人用不同的号段，打了码之后也分得开。 */
+function randomPhone(prefix: '17' | '18' | '19'): string {
+  return `${prefix}${String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, '0')}`
+}
+
+/** 登记或拿掉一位走查用的运营人员。用的就是 npm run staff 那条命令。 */
+function staffCommand(action: 'add' | 'remove', phone: string): void {
+  const args = action === 'add' ? ['add', phone, '走查用运营人员'] : ['remove', phone]
+  execFileSync('node', ['ops/staff.ts', ...args], { stdio: 'ignore' })
+}
+
+/** 点了链接或者提交了表单之后，核对当前页面有没有横向溢出。 */
+async function checkOverflow(page: Page, label: string, what: string): Promise<void> {
+  const overflow = await read<number>(
+    page,
+    'document.documentElement.scrollWidth - document.documentElement.clientWidth'
+  )
+  if (overflow > 0) {
+    report(label, `${what} 横向溢出 ${overflow} 像素`)
+  }
+}
+
+/** 认证页上“办理”那一段现在是什么状态。 */
+function verifyStateOf(page: Page): Promise<string | null> {
+  return page.locator('[data-verify-state]').getAttribute('data-verify-state')
+}
+
+/** 正文里的全部文字。 */
+async function mainText(page: Page): Promise<string> {
+  return (await page.locator('main').textContent()) ?? ''
+}
+
+/**
+ * 运营人员在后台找到某个人提交的那份待审核的申请，通过它。
+ * @param submitterMasked 提交人打了码的手机号，用来在列表里认出那一行
+ */
+async function approveFromAdmin(page: Page, label: string, submitterMasked: string): Promise<void> {
+  await visit(page, '/admin/verifications', label)
+  const row = page.locator('[data-block="admin/ReviewList"] tbody tr', { hasText: submitterMasked })
+  if ((await row.count()) !== 1) {
+    report(label, `待审核的列表里应当正好有一份 ${submitterMasked} 提交的申请，实际 ${await row.count()} 份`)
+  }
+  await row.first().locator('[data-review-open]').click()
+  await page.waitForURL((url) => /^\/admin\/verifications\/[0-9a-f-]{36}$/.test(url.pathname))
+  await page.locator('[data-review-form="approve"] button[type="submit"]').click()
+  await page.waitForURL((url) => url.searchParams.get('notice') === 'approved')
+}
+
+/**
+ * 第六件事：认证和运营后台。两种宽度各走一遍，每次三个新的手机号。
+ * @returns 登录之后逐个打开的页面数；站点不在本机、这一件没有走时返回 null
+ */
+async function walkVerification(browser: Browser): Promise<number | null> {
+  if (!IS_LOCAL) {
+    return null
+  }
+  let signedInPages = 0
+  for (const viewport of VIEWPORTS) {
+    const label = `认证与后台/${viewport.name}`
+    const staffPhone = randomPhone('19')
+    const applicantPhone = randomPhone('17')
+    const operatorPhone = randomPhone('18')
+    const companyName = `走查认证企业 ${applicantPhone.slice(-4)}`
+    const contexts: BrowserContext[] = []
+    /** 给一个人开一个浏览器会话：各有各的登录凭证。 */
+    const openPage = async (who: string, expectedStatuses: number[]): Promise<Page> => {
+      const context = await browser.newContext({
+        viewport: { width: viewport.width, height: viewport.height },
+        deviceScaleFactor: viewport.name === 'mobile' ? 2 : 1
+      })
+      context.setDefaultTimeout(ACTION_TIMEOUT_MILLISECONDS)
+      contexts.push(context)
+      const page = await context.newPage()
+      watch(page, `${label}/${who}`, expectedStatuses)
+      return page
+    }
+
+    staffCommand('add', staffPhone)
+    let staffListed = true
+    try {
+      // 表单填错是 422；不是运营人员打开后台是 404。这两种在这个环节里是预期的。
+      const applicant = await openPage('申请人', [422, 404])
+      const staff = await openPage('运营人员', [422, 404])
+      const operator = await openPage('经办人', [422])
+      const applicantMenu = applicant.locator('details[data-menu] summary')
+
+      // 一、没登录：认证页和后台都把人带去登录，并记下原处。
+      await visit(applicant, '/verify', label)
+      if (!applicant.url().endsWith('/login?next=%2Fverify')) {
+        report(label, `没登录打开认证页，应被带去登录并记下原处，实际在 ${applicant.url()}`)
+      }
+      await visit(applicant, '/admin', label)
+      if (!applicant.url().endsWith('/login?next=%2Fadmin')) {
+        report(label, `没登录打开后台，应被带去登录并记下原处，实际在 ${applicant.url()}`)
+      }
+
+      // 二、申请人注册。账户页和首页上都有去认证的入口；从首页点过去。
+      await visit(applicant, '/login', label)
+      await signInThroughPages(applicant, label, applicantPhone, false)
+      if (!((await applicant.locator('[data-verify-entry]').textContent()) ?? '').includes('去办理认证')) {
+        report(label, '刚注册的账户，账户页上的认证入口应写着“去办理认证”')
+      }
+      if ((await applicant.locator('details[data-menu] [data-account-link="verify"]').count()) !== 1) {
+        report(label, '身份菜单里应当有“认证”')
+      }
+      if ((await applicant.locator('details[data-menu] [data-account-link="admin"]').count()) !== 0) {
+        report(label, '不是运营人员，身份菜单里不应有“运营后台”')
+      }
+      await visit(applicant, '/', label)
+      if (!((await applicant.locator('[data-home-acting]').textContent()) ?? '').includes('已注册')) {
+        report(label, '刚注册的账户，首页上应写着“已注册”')
+      }
+      await applicant.locator('[data-home-verify]').click()
+      await applicant.waitForURL((url) => url.pathname === '/verify')
+      await checkOverflow(applicant, label, '认证页')
+      if ((await verifyStateOf(applicant)) !== 'open') {
+        report(label, '刚注册的人打开认证页，应当可以提交个人实名')
+      }
+      if ((await applicant.locator('[data-level]').count()) !== 3) {
+        report(label, '认证页上应当列出三个级别')
+      }
+      await screenshot(applicant, `${viewport.name}-verify-open`)
+
+      // 三、登录了但不是运营人员：后台是“页面不存在”。
+      await visit(applicant, '/admin', label, 404)
+      if ((await applicant.locator('[data-block="layouts/ErrorPage"]').count()) !== 1) {
+        report(label, '不是运营人员打开后台，应当是通用的错误页')
+      }
+
+      // 四、提交个人实名：带着“办完回到哪里”；先填一个校验位不对的号码，再填对。
+      await visit(applicant, '/verify?next=%2Fme%2Faccount', label)
+      const personForm = applicant.locator('[data-verify-form="person"]')
+      if ((await personForm.locator('input[name="next"]').inputValue()) !== '/me/account') {
+        report(label, '被带来认证时，表单里应带着办完之后回到哪里')
+      }
+      if ((await applicant.locator('[data-simulated="region"]').count()) === 0) {
+        report(label, '实名核验是模拟的，给出示例号码的那一块应标出“示意”')
+      }
+      const idNumber = ((await applicant.locator('[data-sample-number]').textContent()) ?? '').trim()
+      if (!/^\d{17}[\dX]$/.test(idNumber)) {
+        report(label, `认证页上没有给出 18 位的示例身份证号码，实际是“${idNumber}”`)
+      }
+      await personForm.locator('input[name="legalName"]').fill('走查实名')
+      await personForm
+        .locator('input[name="idNumber"]')
+        .fill(`${idNumber.slice(0, 17)}${idNumber.endsWith('0') ? '1' : '0'}`)
+      await personForm.locator('button[type="submit"]').click()
+      await personForm.locator('[data-field="invalid"]').waitFor()
+      if (!((await personForm.textContent()) ?? '').includes('校验位不对')) {
+        report(label, '身份证号码的校验位不对时，没有说明原因')
+      }
+      if ((await personForm.locator('input[name="legalName"]').inputValue()) !== '走查实名') {
+        report(label, '填错之后，填过的姓名应当还在')
+      }
+      await personForm.locator('input[name="idNumber"]').fill(idNumber)
+      await personForm.locator('button[type="submit"]').click()
+      await applicant.waitForURL((url) => url.searchParams.get('notice') === 'submitted')
+      await checkOverflow(applicant, label, '提交之后的认证页')
+      if ((await verifyStateOf(applicant)) !== 'pending') {
+        report(label, '提交之后，认证页应显示申请正在审核')
+      }
+      if (!((await applicant.locator('[data-page-notice]').textContent()) ?? '').includes('认证申请已提交')) {
+        report(label, '提交之后，认证页顶部没有“认证申请已提交”的提示')
+      }
+      const pendingText = await mainText(applicant)
+      if (
+        pendingText.includes(idNumber) ||
+        !pendingText.includes(`${idNumber.slice(0, 6)}********${idNumber.slice(-4)}`)
+      ) {
+        report(label, '审核中的申请上，身份证号码应当是打了码的')
+      }
+      if ((await applicant.locator('[data-verify-form]').count()) !== 0) {
+        report(label, '审核期间认证页上不应再有表单')
+      }
+      await screenshot(applicant, `${viewport.name}-verify-pending`)
+
+      // 五、运营人员登录，从身份菜单进后台。
+      await visit(staff, '/login', label)
+      await signInThroughPages(staff, label, staffPhone, false)
+      await staff.locator('details[data-menu] summary').click()
+      await staff.locator('details[data-menu] [data-account-link="admin"]').click()
+      await staff.waitForURL((url) => url.pathname === '/admin')
+      await checkOverflow(staff, label, '后台首页')
+      if ((await staff.locator('[data-admin-section]').count()) !== 4) {
+        report(label, '后台首页应当列出 4 个栏目')
+      }
+      if ((await staff.locator('[data-admin-section][data-available="false"] a').count()) !== 0) {
+        report(label, '后台首页上有尚未开放的栏目仍然是链接')
+      }
+      const waiting = /待处理 (\d+) 件/.exec(
+        (await staff.locator('[data-admin-section="verifications"]').textContent()) ?? ''
+      )?.[1]
+      if (waiting === undefined || Number(waiting) < 1) {
+        report(label, '有一份申请等着审核，后台首页上的待处理件数应当至少是 1')
+      }
+      await screenshot(staff, `${viewport.name}-admin-home`)
+
+      // 六、认证审核的列表：三个页签；申请人的那一份在里面，手机号是打了码的。
+      await staff.locator('[data-admin-section="verifications"] a').click()
+      await staff.waitForURL((url) => url.pathname === '/admin/verifications')
+      await checkOverflow(staff, label, '认证审核列表')
+      if ((await staff.locator('[data-tabs] a').count()) !== 3) {
+        report(label, '认证审核列表应当有 3 个页签')
+      }
+      if (
+        !((await staff.locator('[data-tabs] a[aria-current="page"]').textContent()) ?? '').includes('待审核')
+      ) {
+        report(label, '认证审核列表默认应当看“待审核”')
+      }
+      const row = staff.locator('[data-block="admin/ReviewList"] tbody tr', {
+        hasText: maskPhone(applicantPhone)
+      })
+      if ((await row.count()) !== 1) {
+        report(label, `待审核的列表里应当正好有一份申请人的申请，实际 ${await row.count()} 份`)
+      }
+      if ((await mainText(staff)).includes(applicantPhone)) {
+        report(label, '认证审核列表上出现了完整的手机号，应当是打了码的')
+      }
+      await screenshot(staff, `${viewport.name}-admin-review-list`)
+
+      // 七、一份申请：内容齐全、号码打了码；驳回的原因写得不够时不执行；然后通过。
+      await row.first().locator('[data-review-open]').click()
+      await staff.waitForURL((url) => /^\/admin\/verifications\/[0-9a-f-]{36}$/.test(url.pathname))
+      await checkOverflow(staff, label, '认证申请详情')
+      const detailPath = new URL(staff.url()).pathname
+      if ((await staff.locator('[data-review-form]').count()) !== 2) {
+        report(label, '待审核的申请上应当有“通过”和“驳回”两张表单')
+      }
+      const detailText = await mainText(staff)
+      if (detailText.includes(idNumber) || detailText.includes(applicantPhone)) {
+        report(label, '审核的人也不应看到身份证号码和手机号的原文')
+      }
+      if ((await staff.locator('main [data-simulated]').count()) === 0) {
+        report(label, '核验服务的结论是模拟的，应标出“示意”')
+      }
+      await screenshot(staff, `${viewport.name}-admin-review-detail`)
+      await staff.locator('#reject-note').fill('差')
+      await staff.locator('[data-review-form="reject"] button[type="submit"]').click()
+      await staff.locator('[data-review-form="reject"] [data-field="invalid"]').waitFor()
+      if (
+        !((await staff.locator('[data-review-form="reject"]').textContent()) ?? '').includes('至少 2 个字')
+      ) {
+        report(label, '驳回的原因写得不够时，没有说明原因')
+      }
+      await staff.locator('#approve-note').fill('走查：核对无误')
+      await staff.locator('[data-review-form="approve"] button[type="submit"]').click()
+      await staff.waitForURL((url) => url.searchParams.get('notice') === 'approved')
+      await checkOverflow(staff, label, '通过之后的认证申请详情')
+      if (
+        (await staff.locator('[data-review-closed]').count()) !== 1 ||
+        (await staff.locator('[data-review-form]').count()) !== 0 ||
+        (await staff.locator('[data-request-status="approved"]').count()) !== 1
+      ) {
+        report(label, '通过之后，这份申请应当只显示结果，不再有表单')
+      }
+      await screenshot(staff, `${viewport.name}-admin-review-approved`)
+
+      // 八、申请人这边：已经实名，被带来认证时直接回到原处；认证页上能回到提交之前那一页；称呼锁定。
+      await visit(applicant, '/verify?next=%2Fme%2Faccount', label)
+      if (new URL(applicant.url()).pathname !== '/me/account') {
+        report(label, `已经实名、又被带来认证，应直接回到原处，实际在 ${applicant.url()}`)
+      }
+      await visit(applicant, '/verify', label)
+      if (
+        (await verifyStateOf(applicant)) !== 'verified' ||
+        (await applicant.locator('[data-verify-level]').getAttribute('data-verify-level')) !== 'verified'
+      ) {
+        report(label, '通过之后，认证页应显示已经通过、级别是已实名')
+      }
+      if ((await applicant.locator('[data-verify-resume]').getAttribute('href')) !== '/me/account') {
+        report(label, '通过之后，认证页上应当能回到提交之前那一页')
+      }
+      await screenshot(applicant, `${viewport.name}-verify-verified`)
+      await applicant.locator('[data-verify-resume]').click()
+      await applicant.waitForURL((url) => url.pathname === '/me/account')
+      if ((await applicant.locator('[data-block="auth/NameLocked"]').count()) !== 1) {
+        report(label, '实名之后，账户页上的称呼应当不能再改')
+      }
+      if (!((await applicantMenu.textContent()) ?? '').includes('走查实名')) {
+        report(label, '实名之后，页头上的称呼应换成认证的姓名')
+      }
+      if (!((await applicant.locator('[data-verify-entry]').textContent()) ?? '').includes('查看认证')) {
+        report(label, '实名之后，账户页上的认证入口应写着“查看认证”')
+      }
+      await visit(applicant, '/', label)
+      if (
+        (await applicant.locator('[data-home-verify]').count()) !== 0 ||
+        !((await applicant.locator('[data-home-acting]').textContent()) ?? '').includes('已实名')
+      ) {
+        report(label, '实名之后，首页上应写着“已实名”，不再有“去办理认证”')
+      }
+
+      // 九、添加企业、切换过去、办企业认证。认证之前不能授权经办人。
+      await visit(applicant, '/me/account', label)
+      await applicant.locator('#company-name').fill(companyName)
+      await applicant.locator('[data-block="auth/AddCompanyForm"] button[type="submit"]').click()
+      await applicant.waitForURL((url) => url.searchParams.get('notice') === 'company_added')
+      await applicantMenu.click()
+      await applicant.locator('details[data-menu] [data-identity-option]').nth(1).click()
+      await applicant.locator('[data-acting-name]', { hasText: companyName }).waitFor()
+      await visit(applicant, '/verify', label)
+      const companyForm = applicant.locator('[data-verify-form="company"]')
+      if ((await verifyStateOf(applicant)) !== 'open' || (await companyForm.count()) !== 1) {
+        report(label, '本人已实名、是管理员，打开认证页应当可以提交企业认证')
+      }
+      if (
+        (await applicant.locator('[data-block="verification/OperatorsPanel"]').count()) !== 1 ||
+        (await applicant.locator('[data-representative]').count()) !== 1 ||
+        (await applicant.locator('[data-verify-form="operator"]').count()) !== 0
+      ) {
+        report(label, '企业认证之前：代表名单里只有管理员，而且不能授权经办人')
+      }
+      const creditCode = ((await applicant.locator('[data-sample-number]').textContent()) ?? '').trim()
+      if (!/^[0-9A-Z]{18}$/.test(creditCode)) {
+        report(label, `认证页上没有给出 18 位的示例统一社会信用代码，实际是“${creditCode}”`)
+      }
+      await screenshot(applicant, `${viewport.name}-verify-company`)
+      await companyForm.locator('input[name="creditCode"]').fill(creditCode)
+      await companyForm.locator('input[name="legalRepresentative"]').fill('走查法人')
+      await companyForm.locator('button[type="submit"]').click()
+      await applicant.waitForURL((url) => url.searchParams.get('notice') === 'submitted')
+      if (
+        (await verifyStateOf(applicant)) !== 'pending' ||
+        !(await mainText(applicant)).includes(creditCode)
+      ) {
+        report(label, '提交企业认证之后，应显示申请正在审核，信用代码完整显示')
+      }
+      await approveFromAdmin(staff, label, maskPhone(applicantPhone))
+      await visit(applicant, '/verify', label)
+      const operatorForm = applicant.locator('[data-verify-form="operator"]')
+      if ((await verifyStateOf(applicant)) !== 'verified' || (await operatorForm.count()) !== 1) {
+        report(label, '企业认证通过之后，认证页上应当可以授权经办人')
+      }
+
+      // 十、授权经办人：对方注册了但还没实名时授权不了；对方实名之后可以。
+      await visit(operator, '/login', label)
+      await signInThroughPages(operator, label, operatorPhone, false)
+      await operatorForm.locator('input[name="phone"]').fill(operatorPhone)
+      await operatorForm.locator('button[type="submit"]').click()
+      await operatorForm.locator('[data-field="invalid"]').waitFor()
+      if (!((await operatorForm.textContent()) ?? '').includes('还没有完成个人实名')) {
+        report(label, '对方还没实名时授权经办人，没有说明原因')
+      }
+      await visit(operator, '/verify', label)
+      const operatorIdNumber = ((await operator.locator('[data-sample-number]').textContent()) ?? '').trim()
+      await operator.locator('[data-verify-form="person"] input[name="legalName"]').fill('走查经办')
+      await operator.locator('[data-verify-form="person"] input[name="idNumber"]').fill(operatorIdNumber)
+      await operator.locator('[data-verify-form="person"] button[type="submit"]').click()
+      await operator.waitForURL((url) => url.searchParams.get('notice') === 'submitted')
+      await approveFromAdmin(staff, label, maskPhone(operatorPhone))
+
+      await visit(applicant, '/verify', label)
+      await operatorForm.locator('input[name="phone"]').fill(operatorPhone)
+      await operatorForm.locator('button[type="submit"]').click()
+      await applicant.waitForURL((url) => url.searchParams.get('notice') === 'operator_added')
+      await checkOverflow(applicant, label, '授权经办人之后的认证页')
+      if (!((await applicant.locator('[data-page-notice]').textContent()) ?? '').includes('经办人已授权')) {
+        report(label, '授权之后，认证页顶部没有“经办人已授权”的提示')
+      }
+      if (
+        (await applicant.locator('[data-representative]').count()) !== 2 ||
+        (await applicant.locator('form[action="/verify/operators/revoke"]').count()) !== 1
+      ) {
+        report(label, '授权之后，代表名单里应有 2 位，经办人那一行带着“撤销”')
+      }
+      const panelText =
+        (await applicant.locator('[data-block="verification/OperatorsPanel"]').textContent()) ?? ''
+      if (panelText.includes(operatorPhone) || !panelText.includes(maskPhone(operatorPhone))) {
+        report(label, '代表名单里的手机号应当是打了码的')
+      }
+      await screenshot(applicant, `${viewport.name}-verify-operators`)
+
+      // 十一、经办人这边：身份菜单里多了这家企业；切换过去之后看得到名单，但不能授权也不能撤销。
+      await visit(operator, '/', label)
+      const operatorMenu = operator.locator('details[data-menu] summary')
+      if ((await operator.locator('details[data-menu] [data-identity-option]').count()) !== 2) {
+        report(label, '被授权之后，经办人的身份菜单里应有 2 个身份')
+      }
+      await operatorMenu.click()
+      await operator.locator('details[data-menu] [data-identity-option]').nth(1).click()
+      await operator
+        .locator('details[data-menu] summary', { hasText: companyName })
+        .waitFor()
+        .catch(() => report(label, '经办人切换到企业身份之后，页头没有变'))
+      await visit(operator, '/verify', label)
+      if (
+        (await verifyStateOf(operator)) !== 'verified' ||
+        !(await mainText(operator)).includes('只有管理员可以授权和撤销经办人') ||
+        (await operator.locator('[data-verify-form="operator"]').count()) !== 0 ||
+        (await operator.locator('form[action="/verify/operators/revoke"]').count()) !== 0
+      ) {
+        report(label, '经办人看到的认证页：看得到名单，但不应有授权表单和“撤销”')
+      }
+
+      // 十二、撤销经办人：名单里少一位；对方下一次打开页面就退回个人身份。
+      await applicant.locator('form[action="/verify/operators/revoke"] button[type="submit"]').click()
+      await applicant.waitForURL((url) => url.searchParams.get('notice') === 'operator_removed')
+      if ((await applicant.locator('[data-representative]').count()) !== 1) {
+        report(label, '撤销之后，代表名单里应只剩管理员')
+      }
+      await visit(operator, '/', label)
+      if (
+        !((await operatorMenu.textContent()) ?? '').includes('走查经办') ||
+        (await operator.locator('details[data-menu] [data-identity-option]').count()) !== 1
+      ) {
+        report(label, '被撤销之后，经办人应退回个人身份，身份菜单里只剩 1 个身份')
+      }
+
+      // 十三、登录之后才能看的页面，逐个打开：状态码、控制台、横向溢出。
+      const staffPaths = [
+        '/',
+        '/me/account',
+        '/verify',
+        '/admin',
+        '/admin/verifications',
+        '/admin/verifications?status=approved',
+        '/admin/verifications?status=rejected',
+        detailPath
+      ]
+      for (const path of staffPaths) {
+        await visit(staff, path, label)
+      }
+      // 申请人此刻代表着一家已认证的企业：账户页和认证页是另一副样子。
+      const companyPaths = ['/', '/me/account', '/verify']
+      for (const path of companyPaths) {
+        await visit(applicant, path, label)
+      }
+      signedInPages = staffPaths.length + companyPaths.length
+
+      // 十四、把运营人员从名单里拿掉：不用等他重新登录，后台立刻进不去。
+      staffCommand('remove', staffPhone)
+      staffListed = false
+      await visit(staff, '/admin', label, 404)
+      await visit(staff, detailPath, label, 404)
+    } finally {
+      if (staffListed) {
+        staffCommand('remove', staffPhone)
+      }
+      for (const context of contexts) {
+        await context.close()
+      }
+    }
+  }
+  return signedInPages
+}
+
+/** 第七件事：截图。 */
 async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Promise<number> {
   const builtModule = registry.modules.find((module) => module.status === 'built')
   const buildingModule = registry.modules.find((module) => module.status === 'building')
@@ -883,12 +1344,14 @@ async function main(): Promise<void> {
   const browser = await chromium.launch()
   let pageCount: number | null = null
   let shotCount: number | null = null
+  let signedInCount: number | null = null
   try {
     pageCount = await runPhase('逐页', () => walkAllPages(browser, registry))
     await runPhase('交互/总览', () => walkInteractions(browser, registry))
     await runPhase('陈列页', () => walkShowcase(browser))
     await runPhase('调试开关', () => walkDebug(browser))
     await runPhase('账户', () => walkAccount(browser))
+    signedInCount = await runPhase('认证与后台', () => walkVerification(browser))
     shotCount = await runPhase('截图', () => takeScreenshots(browser, registry))
   } finally {
     await browser.close()
@@ -896,6 +1359,11 @@ async function main(): Promise<void> {
 
   console.log(`走查地址：${BASE_URL}`)
   console.log(`逐页打开：${pageCount ?? '未完成'} 个页面 × ${VIEWPORTS.length} 种宽度`)
+  console.log(
+    IS_LOCAL
+      ? `登录之后逐页打开：${signedInCount ?? '未完成'} 个页面 × ${VIEWPORTS.length} 种宽度`
+      : '认证与后台：没有走。站点不在本机，登记运营人员的命令改不了它的数据库'
+  )
   const unfinished = shotCount === null ? '（截图环节没有走完）' : ''
   console.log(`截图：${savedScreenshots.size} 张${unfinished}，在 ${OUTPUT_DIRECTORY}/`)
 

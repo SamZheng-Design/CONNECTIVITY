@@ -132,6 +132,36 @@ describe('带着凭据写操作记录', () => {
     expect(await recorded('injected')).toBe(0)
   })
 
+  it('带几份凭据：全部成立才记；有一份不成立就不记', async () => {
+    const phone = {
+      table: 'accounts',
+      id: 'account-proof',
+      where: { column: 'phone', equals: '13900000001' }
+    }
+    const present = { table: 'accounts', id: 'account-proof' }
+    const absent = { table: 'accounts', id: 'no-such-account' }
+    const wrongPhone = { ...phone, where: { column: 'phone', equals: '13900000002' } }
+    await runAtomically(database, [
+      auditStatementWhenRowExists(database, entry('all-hold'), present, phone),
+      auditStatementWhenRowExists(database, entry('first-fails'), absent, phone),
+      auditStatementWhenRowExists(database, entry('last-fails'), present, phone, wrongPhone)
+    ])
+    expect(await recorded('all-hold')).toBe(1)
+    expect(await recorded('first-fails')).toBe(0)
+    expect(await recorded('last-fails')).toBe(0)
+  })
+
+  it('几份凭据里有一份的名字不合规：在生成语句这一步就报错', () => {
+    expect(() =>
+      auditStatementWhenRowExists(
+        database,
+        entry('bad-second'),
+        { table: 'accounts', id: 'account-proof' },
+        { table: 'accounts; --', id: 'x' }
+      )
+    ).toThrow('表名不合规')
+  })
+
   it('列名不合规时在生成语句这一步就报错', () => {
     expect(() =>
       auditStatementWhenRowExists(database, entry('bad'), {

@@ -6,11 +6,8 @@ import type { NoticeMessage } from '../../design/ui/Notice'
 import { pickNotice } from '../../platform/notices'
 
 const NOTICES = {
-  submitted: {
-    tone: 'success',
-    title: '认证申请已提交。',
-    text: '运营人员审核之后，结果会显示在这一页上。审核期间不需要再做什么。'
-  },
+  // 下面“办理”那一段紧接着会说明审核怎么进行，这里只说一句结果，不重复。
+  submitted: { tone: 'success', title: '认证申请已提交。' },
   operator_added: {
     tone: 'success',
     title: '经办人已授权。',

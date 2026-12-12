@@ -66,7 +66,9 @@ export function ReviewDetailPage(props: ReviewDetailPageProps) {
         >
           {item.status !== 'pending' ? (
             <div class="max-w-3xl" data-review-closed>
-              <Notice title="这份申请已经审过了。">结果见上面的“状态”和“审核意见”。</Notice>
+              <Notice title="这份申请已经审过了。">
+                {item.reviewNote === null ? '结果见上面的“状态”。' : '结果见上面的“状态”和“审核意见”。'}
+              </Notice>
             </div>
           ) : item.ownSubmission ? (
             <div class="max-w-3xl" data-review-own>

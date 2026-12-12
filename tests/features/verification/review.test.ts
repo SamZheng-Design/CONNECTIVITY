@@ -218,7 +218,9 @@ describe('待审核和审过的申请', () => {
       expect(await rejectRequest(fresh.database, reviewer, first, '姓名对不上', at(200))).toEqual({
         status: 'done'
       })
-      expect(await approveRequest(fresh.database, reviewer, second, null, at(300))).toEqual({ status: 'done' })
+      expect(await approveRequest(fresh.database, reviewer, second, null, at(300))).toEqual({
+        status: 'done'
+      })
 
       expect(await countReviewQueue(fresh.database)).toEqual({ pending: 0, approved: 1, rejected: 2 })
       expect(await listReviewQueue(fresh.database, 'pending', reviewer)).toEqual([])
@@ -407,9 +409,15 @@ describe('approveRequest 通过', () => {
 
     expect(await approveRequest(database, staff, company.requestId, null, at())).toEqual({ status: 'done' })
 
-    expect(await subjectRow(company.viewer.acting.id)).toMatchObject({ level: 'verified', name: company.name })
+    expect(await subjectRow(company.viewer.acting.id)).toMatchObject({
+      level: 'verified',
+      name: company.name
+    })
     expect(await subjectRow(personSubjectId)).toMatchObject({ level: 'verified', name: '赵六' })
-    expect(await requestActions(company.requestId)).toEqual(['verification.submitted', 'verification.approved'])
+    expect(await requestActions(company.requestId)).toEqual([
+      'verification.submitted',
+      'verification.approved'
+    ])
     const changes = await levelChanges(company.viewer.acting.id)
     expect(changes).toHaveLength(1)
     expect(changes[0]?.detail).toMatchObject({ verificationRequestId: company.requestId })
@@ -504,7 +512,10 @@ describe('approveRequest 通过', () => {
       'verification.submitted',
       'verification.approved'
     ])
-    expect(onRequest[1]).toMatchObject({ accountId: winner.accountId, detail: { reviewId: request.review_id } })
+    expect(onRequest[1]).toMatchObject({
+      accountId: winner.accountId,
+      detail: { reviewId: request.review_id }
+    })
     const changes = await levelChanges(person.viewer.acting.id)
     expect(changes).toHaveLength(1)
     expect(changes[0]?.accountId).toBe(winner.accountId)
@@ -543,7 +554,9 @@ describe('rejectRequest 驳回', () => {
     const id = await submitPerson(person.viewer, '王小明')
     const operation = at(60)
 
-    expect(await rejectRequest(database, staff, id, '姓名与证件不一致', operation)).toEqual({ status: 'done' })
+    expect(await rejectRequest(database, staff, id, '姓名与证件不一致', operation)).toEqual({
+      status: 'done'
+    })
 
     const request = await requestRow(id)
     expect(request).toMatchObject({
@@ -555,7 +568,10 @@ describe('rejectRequest 驳回', () => {
     expect(await subjectRow(person.viewer.acting.id)).toEqual(before)
 
     const records = await listAuditRecords(database, 'verification_request', id)
-    expect(records.map((record) => record.action)).toEqual(['verification.submitted', 'verification.rejected'])
+    expect(records.map((record) => record.action)).toEqual([
+      'verification.submitted',
+      'verification.rejected'
+    ])
     expect(records[1]).toMatchObject({
       accountId: staff.accountId,
       subjectId: person.viewer.acting.id,
@@ -580,7 +596,9 @@ describe('rejectRequest 驳回', () => {
   it('不是运营人员、没有这份申请、已经审过、是自己提交的：各说各的，什么都不变', async () => {
     const person = await newPerson()
     const id = await submitPerson(person.viewer)
-    expect(await rejectRequest(database, person.viewer, id, '随便写写', at())).toEqual({ status: 'not_staff' })
+    expect(await rejectRequest(database, person.viewer, id, '随便写写', at())).toEqual({
+      status: 'not_staff'
+    })
     expect(await rejectRequest(database, staff, crypto.randomUUID(), '随便写写', at())).toEqual({
       status: 'not_found'
     })

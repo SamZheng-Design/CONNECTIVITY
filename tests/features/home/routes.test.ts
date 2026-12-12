@@ -9,6 +9,7 @@ import type { TestDatabase } from '../../support/database'
 import { countOccurrences } from '../../support/render'
 import { getPage, postForm, signIn } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { latestRequestIdOf, approve, signInStaff, submitPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
 let env: TestEnv
@@ -136,6 +137,54 @@ describe('GET / 平台首页（登录之后）', () => {
     const acting = page.slice(page.indexOf('data-home-acting'), page.indexOf('data-home-action'))
     expect(acting).toContain('首页测试企业')
     expect(acting).toContain('企业')
+  })
+
+  it('还没实名：写着“已注册”，多一个主按钮“去办理认证”指向认证页；实名之后这个按钮就没有了', async () => {
+    const phone = '13500000004'
+    const cookie = await signIn(env, phone)
+    const before = await (await getPage(env, '/', cookie)).text()
+    const actingBefore = before.slice(before.indexOf('data-home-acting'), before.indexOf('data-home-action'))
+    expect(actingBefore).toContain('已注册')
+    expect(countOccurrences(before, 'data-home-verify')).toBe(1)
+    expect(before).toMatch(/<a href="\/verify"[^>]*data-home-verify/)
+    // “账户与身份”还在，只是不再是唯一的按钮。
+    expect(countOccurrences(before, 'data-home-action=')).toBe(1)
+
+    const staffCookie = await signInStaff(env, '13500000099')
+    expect(
+      (await submitPerson(env, cookie, { legalName: '王小明', idNumber: '11010519491231002X' })).status
+    ).toBe(303)
+    await approve(env, staffCookie, await latestRequestIdOf(env, phone))
+
+    const after = await (await getPage(env, '/', cookie)).text()
+    const actingAfter = after.slice(after.indexOf('data-home-acting'), after.indexOf('data-home-action'))
+    expect(actingAfter).toContain('王小明')
+    expect(actingAfter).toContain('已实名')
+    expect(after).not.toContain('data-home-verify')
+    expect(after).toMatch(/<a href="\/me\/account"[^>]*data-home-action="account"/)
+  })
+
+  it('当前身份是没认证的企业：同样有“去办理认证”；认证是按当前身份看的', async () => {
+    const cookie = await signIn(env, '13500000005')
+    await postForm(env, '/me/account/companies', { name: '首页认证测试企业' }, cookie)
+    const account = await (await getPage(env, '/me/account', cookie)).text()
+    const companyId = /data-identity="([^"]+)" data-identity-current="false"/.exec(account)?.[1] ?? ''
+    await postForm(env, '/identity', { subject: companyId }, cookie)
+    const page = await (await getPage(env, '/', cookie)).text()
+    expect(page.slice(page.indexOf('data-home-acting'), page.indexOf('data-home-action'))).toContain('企业')
+    expect(countOccurrences(page, 'data-home-verify')).toBe(1)
+  })
+
+  it('入口清单里的“认证”是开放的，指向认证页；没登录时点它会被带去登录', async () => {
+    const page = await anonymousHome()
+    const start = page.indexOf('data-home-entry="verify"')
+    expect(start).toBeGreaterThan(-1)
+    const item = page.slice(start, page.indexOf('</li>', start))
+    expect(item).toContain('data-available="true"')
+    expect(item).toContain('<a href="/verify"')
+    const response = await getPage(env, '/verify')
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('/login?next=%2Fverify')
   })
 
   it('退出之后回到没登录的样子', async () => {
