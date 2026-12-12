@@ -10,7 +10,7 @@
  *   npm run sync:check    只核对，不推送
  *
  * 只做快进推送，从不强推。远端有本地没有的提交时推送会失败，这时停下来查原因，不覆盖。
- * 平台仓库的访问凭证来自环境变量，本脚本不输出任何可能带有凭证的内容。
+ * 平台仓库的访问凭证来自环境变量。推送失败时会输出远端给出的原因，输出前先把凭证遮掉。
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 
@@ -50,12 +50,29 @@ function remoteHead(target: string, extraArgs: string[]): string | null {
   return result.stdout.split(/\s+/)[0] || null
 }
 
-/** 快进推送。输出被丢弃，只返回是否成功。 */
-function push(target: string, extraArgs: string[]): boolean {
+/** 把文字里的访问凭证遮掉：环境变量里的凭证本身，以及网址里 :// 和 @ 之间的部分。 */
+function redact(text: string): string {
+  const token = process.env['GSK_TOKEN']
+  const withoutToken = token === undefined || token === '' ? text : text.split(token).join('***')
+  return withoutToken.replace(/:\/\/[^@/\s]*@/g, '://***@')
+}
+
+/**
+ * 快进推送。
+ * @returns 成功时返回 null；失败时返回远端给出的原因（已遮掉凭证）
+ */
+function push(target: string, extraArgs: string[]): string | null {
   const result = spawnSync('git', [...extraArgs, 'push', target, `HEAD:refs/heads/${BRANCH}`], {
-    stdio: 'ignore'
+    encoding: 'utf8'
   })
-  return result.status === 0
+  if (result.status === 0) {
+    return null
+  }
+  const reasons = redact(result.stderr)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /rejected|denied|error|fatal/i.test(line))
+  return reasons[0] ?? '远端没有给出原因'
 }
 
 const NO_CREDENTIAL_HELPER = ['-c', 'credential.helper=']
@@ -69,11 +86,13 @@ if (uncommitted !== '') {
 }
 
 if (!checkOnly && uncommitted === '') {
-  if (!push(GITHUB_REMOTE, [])) {
-    problems.push('推送到 GitHub 失败')
+  const githubFailure = push(GITHUB_REMOTE, [])
+  if (githubFailure !== null) {
+    problems.push(`推送到 GitHub 失败：${githubFailure}`)
   }
-  if (platformUrl !== null && !push(platformUrl, NO_CREDENTIAL_HELPER)) {
-    problems.push('推送到平台仓库失败')
+  const platformFailure = platformUrl === null ? null : push(platformUrl, NO_CREDENTIAL_HELPER)
+  if (platformFailure !== null) {
+    problems.push(`推送到平台仓库失败：${platformFailure}`)
   }
 }
 

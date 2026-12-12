@@ -36,7 +36,7 @@
    - `npm run verify`：重启站点，冒烟检查，浏览器走查，核对进程没有自行重启、错误日志没有新增。
    - `npm run smoke`：几秒钟的冒烟检查，换个地址就能检查线上。
    - `npm run sync`：推送到 GitHub 和平台仓库，核对三处是同一个提交。
-   - GitHub 上每次推送后自动重跑一遍自检和线上依赖的安全审计。
+   - GitHub 上的自动检查：模板已备好（`ops/github-check.yml`），**尚未启用**。接入 GitHub 的授权没有创建工作流的权限，启用需要 Sam 操作。
 
 ## 当前可访问的网址
 
@@ -115,7 +115,7 @@ npm run walk        # 只做浏览器走查；截图输出到 .walkthrough/
 
 要改某个地方：先打开 `/blueprint` 找到对应模块，模块页写着它的文件。完整的做法见 `docs/WORKFLOW.md` 第 7 节。
 
-新增、删除或移动了 `src`、`tests`、`ops`、`.github` 下的文件，要同步更新工程图登记表，否则 `npm run check` 不通过。
+新增、删除或移动了 `src`、`tests`、`ops` 下的文件，要同步更新工程图登记表，否则 `npm run check` 不通过。
 
 ## 部署
 

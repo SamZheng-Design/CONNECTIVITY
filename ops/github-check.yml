@@ -1,0 +1,35 @@
+# GitHub 自动检查的模板。尚未启用。
+#
+# 原因：平台接入 GitHub 用的授权没有 workflows 权限，GitHub 不允许由它创建或修改工作流文件。
+# 所以这份文件放在 ops/ 下，只是模板，不会被 GitHub 执行。
+#
+# 启用方法（二选一，都需要 Sam 操作）：
+#   1. 在 GitHub 网页上新建 .github/workflows/check.yml，把 name: 那一行往下的内容贴进去。
+#      加完请告诉我，我先把那次提交拉回本地，否则下一次同步会因为两边不一致而停下。
+#   2. 给 Genspark 的 GitHub 应用加上 Workflows 的读写权限，再告诉我，由我来放。
+#
+# 启用后的效果：每次推送到 main、每个合并请求，都在 GitHub 的一台干净机器上重新执行一遍自检，
+# 用来确认代码不依赖开发沙盒里碰巧存在的东西。浏览器走查不在这里做，留在开发环境（npm run verify）。
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安装依赖
+        run: npm ci
+      - name: 自检：格式、类型、测试与覆盖率、构建、体积预算
+        run: npm run check
+      - name: 线上依赖的安全审计
+        run: npm audit --omit=dev --audit-level=high

@@ -243,7 +243,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '提交并同步',
         description:
-          'npm run sync：推送到 GitHub 和平台仓库，核对三处是同一个提交。GitHub 上再自动重跑一遍自检。',
+          'npm run sync：推送到 GitHub 和平台仓库，核对本地与两个仓库是同一个提交。推送被拒绝时停下来查原因，不强推。',
         moduleIds: ['ops']
       }
     ]

@@ -137,7 +137,12 @@ describe('登记表与代码一致', () => {
       ...module.files.map((file) => file.path),
       ...module.tests
     ])
-    const actual = [...listFiles('src'), ...listFiles('tests'), ...listFiles('ops'), ...listFiles('.github')]
+    const actual = [
+      ...listFiles('src'),
+      ...listFiles('tests'),
+      ...listFiles('ops'),
+      ...(existsSync('.github') ? listFiles('.github') : [])
+    ]
     expect(duplicates(registered)).toEqual([])
     expect(actual.filter((path) => !registered.includes(path))).toEqual([])
   })

@@ -161,7 +161,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       '冒烟检查：站点起来后用几秒钟确认健康检查、页面、静态文件、错误输出都通；换个地址就能检查线上',
       '运行验收：重启服务、冒烟检查、浏览器走查，最后核对进程没有自行重启、错误日志没有新增',
       '代码同步：把提交推到 GitHub 和平台仓库，并核对三处是同一个提交；只做快进推送，从不强推',
-      'GitHub 上的自动检查：每次推送后在一台干净的机器上重新执行自检'
+      'GitHub 上的自动检查：模板已备好，尚未启用。平台接入 GitHub 的授权没有创建工作流的权限，需要 Sam 开启'
     ],
     dependsOn: ['build', 'quality', 'system'],
     files: [
@@ -169,7 +169,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'ops/smoke.ts', role: '冒烟检查' },
       { path: 'ops/verify.ts', role: '运行验收：重启、冒烟、走查、核对进程和日志' },
       { path: 'ops/sync.ts', role: '推送到两个仓库并核对一致' },
-      { path: '.github/workflows/check.yml', role: 'GitHub 上的自动检查' }
+      { path: 'ops/github-check.yml', role: 'GitHub 自动检查的模板，尚未启用' }
     ]
   }),
   defineModule({
