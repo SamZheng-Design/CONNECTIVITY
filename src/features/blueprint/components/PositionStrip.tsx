@@ -24,7 +24,7 @@ function Slot(props: SlotProps) {
   const frame = props.emphasized === true ? 'border-ink bg-surface' : 'border-line'
   return (
     <div class={`border p-4 ${frame}`} data-position-slot={props.label}>
-      <p class="text-xs tracking-[0.14em] text-ink-mute">{props.label}</p>
+      <p class="text-xs tracking-label text-ink-mute">{props.label}</p>
       {props.brick === null ? (
         <p class="mt-2 text-sm text-ink-faint">{props.emptyText}</p>
       ) : (

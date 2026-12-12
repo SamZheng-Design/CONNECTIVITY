@@ -1,10 +1,13 @@
 /**
  * 浏览器走查脚本。工序 G5 用它在真实浏览器里把站点走一遍。
  *
- * 做三件事：
- *   1. 逐页打开工程图的全部页面，记录控制台报错、脚本异常、失败的请求、横向溢出。
- *   2. 在总览页上把“选流程、选步骤、清除、带 # 打开”这几个交互实际点一遍。
- *   3. 给有代表性的页面截图（桌面和手机两种宽度），供人工做观感检查。
+ * 做五件事：
+ *   1. 逐页打开全部页面，记录控制台报错、脚本异常、失败的请求、横向溢出。
+ *   2. 在工程图总览页上把“选流程、选步骤、清除、带 # 打开”这几个交互实际点一遍。
+ *   3. 在组件陈列页上检查：颜色数值填上了、目录能跳、页签能切、键盘能跳到正文；并给每个分区单独截图。
+ *   4. 检查调试开关：默认关着、?debug=1 打开、标签对得上功能块、能复制、带到下一页、能关掉、不改变排版。
+ *   5. 给有代表性的页面截图，供人工做观感检查。
+ * 第 3、4 件在桌面和手机两种宽度下各做一遍。
  *
  * 用法：先在本地把站点跑起来，再执行 npm run walk。
  *       站点地址默认是 http://localhost:3000，可用环境变量 WALK_BASE_URL 改。
@@ -100,6 +103,7 @@ async function screenshot(page: Page, name: string): Promise<void> {
 /** 第一件事：逐页打开。 */
 async function walkAllPages(browser: Browser, registry: RegistrySnapshot): Promise<number> {
   const paths = [
+    '/showcase',
     '/blueprint',
     '/blueprint/flows',
     '/blueprint/rules',
@@ -277,7 +281,244 @@ async function walkInteractions(browser: Browser, registry: RegistrySnapshot): P
   await context.close()
 }
 
-/** 第三件事：截图。 */
+/** 取页面上某个表达式的值。表达式写成字符串，在浏览器里执行。 */
+async function read<Value>(page: Page, expression: string): Promise<Value> {
+  return page.evaluate<Value>(expression)
+}
+
+/** 第三件事：组件陈列页。两种宽度各走一遍。 */
+async function walkShowcase(browser: Browser): Promise<void> {
+  for (const viewport of VIEWPORTS) {
+    const label = `陈列页/${viewport.name}`
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      deviceScaleFactor: viewport.name === 'mobile' ? 2 : 1
+    })
+    context.setDefaultTimeout(ACTION_TIMEOUT_MILLISECONDS)
+    const page = await context.newPage()
+    watch(page, label)
+    await visit(page, '/showcase', label)
+
+    // 颜色的数值由交互块在浏览器里填上。
+    const tokenValues = await page.locator('[data-token-value]').allTextContents()
+    const unfilled = tokenValues.filter((value) => value.trim() === '' || value.includes('未定义')).length
+    if (tokenValues.length === 0 || unfilled > 0) {
+      report(label, `颜色变量 ${tokenValues.length} 个，其中 ${unfilled} 个没有读到数值`)
+    }
+
+    // 没开放的入口不能是链接。
+    const deadLinks = await page.locator('a[data-nav-available="false"]').count()
+    if (deadLinks > 0) {
+      report(label, `页头里有 ${deadLinks} 个尚未开放的入口仍然是链接`)
+    }
+
+    // 页头和页脚与正文用同一个版心：三者的左边缘对齐。
+    const edges = await read<number[]>(
+      page,
+      `['[data-block="layouts/SiteHeader"] a', 'main h1', '[data-block="layouts/SiteFooter"] p'].map(
+        (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().left)
+      )`
+    )
+    if (new Set(edges).size !== 1) {
+      report(label, `页头、正文、页脚的左边缘没有对齐：${edges.join('、')}`)
+    }
+
+    // 内容不满一屏时页脚也在底部；这一页很长，只检查页脚确实在最下面。
+    // 页面高度可以带小数（例如 8345.5），而浏览器报的总高是取整后的数（8346），
+    // 两者相减会有不到 1 像素的零头，那不是空白。差距达到 1 像素才算。
+    const footerGap = await read<number>(
+      page,
+      `document.documentElement.scrollHeight - (document.querySelector('[data-block="layouts/SiteFooter"]').getBoundingClientRect().bottom + window.scrollY)`
+    )
+    if (footerGap >= 1 || footerGap <= -1) {
+      report(label, `页脚下面还有 ${footerGap.toFixed(1)} 像素的空白`)
+    }
+
+    // 目录：点一项，跳到对应的分区。
+    const tocLink = page.locator('nav[aria-label="本页目录"] a').nth(3)
+    const target = (await tocLink.getAttribute('href')) ?? ''
+    await tocLink.click()
+    await page.waitForTimeout(200)
+    const sectionTop = await read<number>(
+      page,
+      `Math.round(document.querySelector('${target}').getBoundingClientRect().top)`
+    )
+    if (!page.url().endsWith(target) || sectionTop < 0 || sectionTop > 60) {
+      report(label, `点目录里的 ${target} 没有跳到那个分区（它距窗口顶部 ${sectionTop} 像素）`)
+    }
+
+    // 页签：点一项，网址记住它，重新打开后仍停在这一项。
+    await page.locator('[data-tabs] a', { hasText: '合约' }).click()
+    await page.waitForURL((url) => url.searchParams.get('tab') === 'contracts')
+    const currentTab = (await page.locator('[data-tabs] a[aria-current="page"]').textContent()) ?? ''
+    const activeNote = (await page.locator('[data-active-tab]').textContent()) ?? ''
+    if (!currentTab.includes('合约') || !activeNote.includes('合约')) {
+      report(label, `点了“合约”页签，当前项是“${currentTab.trim()}”`)
+    }
+    if (!page.url().endsWith('#navigation')) {
+      report(label, `切换页签后没有停在页签所在的分区：${page.url()}`)
+    }
+
+    // 表格太宽时在自己内部滚动，页面本身不溢出（页面溢出由 visit 检查）。
+    const tableOverflow = await read<number>(
+      page,
+      `(() => { const table = document.querySelector('[data-table]'); return table.scrollWidth - table.clientWidth })()`
+    )
+    if (viewport.name === 'mobile' && tableOverflow <= 0) {
+      report(label, '手机宽度下表格应当在自己内部横向滚动，实际没有可滚动的宽度')
+    }
+
+    // 键盘：第一下 Tab 落在“跳到正文”上，它此时看得见；回车后到正文。
+    await visit(page, '/showcase', label)
+    await page.keyboard.press('Tab')
+    const focusedText = await read<string>(page, 'document.activeElement?.textContent ?? ""')
+    const skipBox = await page.locator('a[href="#main"]').boundingBox()
+    if (focusedText.trim() !== '跳到正文') {
+      report(label, `按第一下 Tab，焦点应在“跳到正文”上，实际在“${focusedText.trim().slice(0, 20)}”`)
+    }
+    if (skipBox === null || skipBox.width < 40 || skipBox.height < 20) {
+      report(label, '“跳到正文”获得焦点后应当看得见')
+    }
+    await page.keyboard.press('Enter')
+    if (!page.url().endsWith('#main')) {
+      report(label, '在“跳到正文”上按回车，没有跳到正文')
+    }
+
+    // 给每个分区单独截图：整页太长，缩小后看不清。
+    await visit(page, '/showcase', label)
+    await page.waitForTimeout(300)
+    const sectionIds = await read<string[]>(
+      page,
+      'Array.from(document.querySelectorAll("main section[id]")).map((section) => section.id)'
+    )
+    await page.locator('[data-block="layouts/SiteHeader"]').screenshot({
+      path: `${OUTPUT_DIRECTORY}/${viewport.name}-showcase-00-header.png`
+    })
+    savedScreenshots.add(`${viewport.name}-showcase-00-header`)
+    await page.locator('[data-block="showcase/Intro"]').screenshot({
+      path: `${OUTPUT_DIRECTORY}/${viewport.name}-showcase-00-intro.png`
+    })
+    savedScreenshots.add(`${viewport.name}-showcase-00-intro`)
+    for (const [index, sectionId] of sectionIds.entries()) {
+      const name = `${viewport.name}-showcase-${String(index + 1).padStart(2, '0')}-${sectionId}`
+      await page.locator(`#${sectionId}`).screenshot({ path: `${OUTPUT_DIRECTORY}/${name}.png` })
+      savedScreenshots.add(name)
+    }
+    await page.locator('[data-block="layouts/SiteFooter"]').screenshot({
+      path: `${OUTPUT_DIRECTORY}/${viewport.name}-showcase-99-footer.png`
+    })
+    savedScreenshots.add(`${viewport.name}-showcase-99-footer`)
+
+    await context.close()
+  }
+}
+
+/** 第四件事：调试开关。两种宽度各走一遍。 */
+async function walkDebug(browser: Browser): Promise<void> {
+  /** 数一数有多少个标签没有摆在它那个功能块的左上角。 */
+  const misplacedExpression = `(() => {
+    const blocks = Array.from(document.querySelectorAll('[data-block]'))
+    const labels = Array.from(document.querySelectorAll('.debug-label'))
+    const pageWidth = document.documentElement.clientWidth
+    return blocks.filter((block, index) => {
+      const label = labels[index]
+      const blockBox = block.getBoundingClientRect()
+      if (blockBox.width === 0 && blockBox.height === 0) {
+        return !label.hidden
+      }
+      const labelBox = label.getBoundingClientRect()
+      const clampedToRightEdge = labelBox.right > pageWidth - 2
+      const leftOff = Math.abs(labelBox.left - Math.max(0, blockBox.left)) > 1 && !clampedToRightEdge
+      const topOff = labelBox.top < blockBox.top - labelBox.height - 1 || labelBox.top - blockBox.top > 160
+      return leftOff || topOff || label.textContent !== block.getAttribute('data-block')
+    }).length
+  })()`
+
+  for (const viewport of VIEWPORTS) {
+    const label = `调试开关/${viewport.name}`
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      permissions: ['clipboard-read', 'clipboard-write']
+    })
+    context.setDefaultTimeout(ACTION_TIMEOUT_MILLISECONDS)
+    const page = await context.newPage()
+    watch(page, label)
+    const labels = page.locator('.debug-label')
+    const blocks = page.locator('[data-block]')
+
+    // 默认关着。
+    await visit(page, '/showcase', label)
+    const plainHeight = await read<number>(page, 'document.documentElement.scrollHeight')
+    if ((await labels.count()) !== 0 || (await page.getAttribute('html', 'data-debug')) !== null) {
+      report(label, '没有加 ?debug=1 时，调试开关不应打开')
+    }
+
+    // 打开。
+    await visit(page, '/showcase?debug=1', label)
+    const blockCount = await blocks.count()
+    if ((await page.getAttribute('html', 'data-debug')) !== 'on') {
+      report(label, '加了 ?debug=1，页面没有进入调试状态')
+    }
+    if (blockCount === 0 || (await labels.count()) !== blockCount) {
+      report(label, `功能块 ${blockCount} 个，标签 ${await labels.count()} 个，应当一一对应`)
+    }
+    const misplaced = await read<number>(page, misplacedExpression)
+    if (misplaced > 0) {
+      report(label, `有 ${misplaced} 个标签没有摆在它那个功能块的左上角，或者名字对不上`)
+    }
+    const bar = page.locator('[data-debug-bar]')
+    if (!(await bar.isVisible()) || !((await bar.textContent()) ?? '').includes(`共 ${blockCount} 个`)) {
+      report(label, '左下角的提示条没有出现，或者数目不对')
+    }
+    const debugHeight = await read<number>(page, 'document.documentElement.scrollHeight')
+    if (debugHeight !== plainHeight) {
+      report(label, `打开调试开关改变了页面的排版：页面高度从 ${plainHeight} 变成 ${debugHeight}`)
+    }
+
+    // 点标签：复制名字，不触发下面的链接。
+    const firstLabel = labels.first()
+    const firstName = (await firstLabel.textContent()) ?? ''
+    const urlBeforeClick = page.url()
+    await firstLabel.click()
+    await page
+      .waitForFunction(`document.querySelector('.debug-label').textContent.includes('已复制')`, undefined, {
+        timeout: 3000
+      })
+      .catch(() => report(label, '点了标签，没有显示“已复制”'))
+    const copied = await read<string>(page, 'navigator.clipboard.readText()')
+    if (copied !== firstName) {
+      report(label, `点了标签“${firstName}”，剪贴板里是“${copied}”`)
+    }
+    if (page.url() !== urlBeforeClick) {
+      report(label, '点标签不应离开当前页面')
+    }
+
+    // 不带参数点到别的页面，开关还开着。
+    await visit(page, '/blueprint', label)
+    const carriedBlocks = await blocks.count()
+    if (carriedBlocks === 0 || (await labels.count()) !== carriedBlocks) {
+      report(label, '打开之后换到别的页面，调试开关没有保持')
+    }
+    if ((await read<number>(page, misplacedExpression)) > 0) {
+      report(label, '工程图总览页上有标签没有摆对位置')
+    }
+
+    // 关闭，并且关掉之后不再回来。
+    await page.locator('[data-debug-close]').click()
+    await page.waitForURL((url) => url.searchParams.get('debug') === '0')
+    if ((await labels.count()) !== 0 || (await page.getAttribute('html', 'data-debug')) !== null) {
+      report(label, '点了“关闭”，调试开关没有关掉')
+    }
+    await visit(page, '/showcase', label)
+    if ((await labels.count()) !== 0) {
+      report(label, '关掉之后换到别的页面，调试开关又打开了')
+    }
+
+    await context.close()
+  }
+}
+
+/** 第五件事：截图。 */
 async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Promise<number> {
   const builtModule = registry.modules.find((module) => module.status === 'built')
   const buildingModule = registry.modules.find((module) => module.status === 'building')
@@ -286,6 +527,7 @@ async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Pr
   const longestFlow = [...registry.flows].sort((a, b) => b.steps.length - a.steps.length)[0]
 
   const shots: { name: string; path: string }[] = [
+    { name: 'showcase', path: '/showcase' },
     { name: 'overview', path: '/blueprint' },
     { name: 'system-project', path: '/blueprint/systems/project' },
     { name: 'system-engineering', path: '/blueprint/systems/engineering' },
@@ -310,6 +552,9 @@ async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Pr
     shots.push({ name: 'flow', path: `/blueprint/flows/${longestFlow.id}` })
     shots.push({ name: 'overview-flow', path: `/blueprint#flow=${longestFlow.id}` })
   }
+  // 调试开关在同一个标签页里会一直开着，所以这两张放在最后。
+  shots.push({ name: 'showcase-debug', path: '/showcase?debug=1' })
+  shots.push({ name: 'overview-debug', path: '/blueprint?debug=1' })
 
   let taken = 0
   for (const viewport of VIEWPORTS) {
@@ -357,6 +602,8 @@ async function main(): Promise<void> {
   try {
     pageCount = await runPhase('逐页', () => walkAllPages(browser, registry))
     await runPhase('交互/总览', () => walkInteractions(browser, registry))
+    await runPhase('陈列页', () => walkShowcase(browser))
+    await runPhase('调试开关', () => walkDebug(browser))
     shotCount = await runPhase('截图', () => takeScreenshots(browser, registry))
   } finally {
     await browser.close()

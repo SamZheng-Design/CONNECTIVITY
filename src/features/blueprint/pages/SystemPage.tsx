@@ -25,7 +25,7 @@ export function SystemPage(props: SystemPageProps) {
     >
       <section data-block="blueprint/SystemPage">
         <p class="font-mono text-xs text-ink-mute">系统 {formatOrdinal(view.number)}</p>
-        <h1 class="mt-1 text-[28px] font-medium leading-tight tracking-tight">{view.system.name}</h1>
+        <h1 class="mt-1 text-title font-medium tracking-tight">{view.system.name}</h1>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">{view.system.summary}</p>
         <p class="mt-4 font-mono text-xs text-ink-mute">
           {view.modules.length} 个模块 · {STATUS_LABEL.built} {view.counts.built} · {STATUS_LABEL.building}{' '}

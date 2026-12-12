@@ -18,7 +18,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '设计底座',
     scope: '黑白灰通用组件；整页骨架、页头、页脚；空状态和加载状态；调试开关。',
     outcome: '一个陈列页，能看到全部通用组件。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B02',

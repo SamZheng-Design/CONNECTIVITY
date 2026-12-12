@@ -30,7 +30,7 @@ export function ModulePage(props: ModulePageProps) {
     >
       <section data-block="blueprint/ModulePage">
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h1 class="text-[28px] font-medium leading-tight tracking-tight">{module.name}</h1>
+          <h1 class="text-title font-medium tracking-tight">{module.name}</h1>
           <StatusMark status={module.status} withLabel />
         </div>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">{module.summary}</p>

@@ -28,6 +28,16 @@
   /* 实心墨色之上的文字 */
   --color-inverse: #ffffff;
 
+  /* 版心：页面内容的最大宽度。写成 max-w-page 使用 */
+  --container-page: 82.5rem;
+
+  /* 页面主标题的字号。写成 text-title 使用。一个页面只有一个 */
+  --text-title: 1.75rem;
+  --text-title--line-height: 1.25;
+
+  /* 小标题（栏目名、分区名）的字距。写成 tracking-label 使用 */
+  --tracking-label: 0.14em;
+
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
     'Noto Sans CJK SC', 'Segoe UI', sans-serif;

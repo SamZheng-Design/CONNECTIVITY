@@ -198,7 +198,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '功能的 routes',
         description: '解析请求、校验入参，调用本功能的 service，决定返回页面还是数据。',
-        moduleIds: ['system', 'blueprint']
+        moduleIds: ['system', 'blueprint', 'showcase']
       },
       {
         name: '功能的 service',

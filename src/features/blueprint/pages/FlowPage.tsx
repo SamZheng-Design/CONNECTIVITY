@@ -19,7 +19,7 @@ export function FlowPage(props: FlowPageProps) {
       trail={[{ label: '流程', href: '/blueprint/flows' }, { label: view.flow.name }]}
     >
       <section data-block="blueprint/FlowPage">
-        <h1 class="text-[28px] font-medium leading-tight tracking-tight">{view.flow.name}</h1>
+        <h1 class="text-title font-medium tracking-tight">{view.flow.name}</h1>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">{view.flow.summary}</p>
         <p class="mt-4 text-xs">
           <a

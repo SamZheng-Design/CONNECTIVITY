@@ -1,8 +1,8 @@
 /**
  * 整页的 HTML 外壳。
  *
- * 负责：文档类型、<head>、样式和脚本的引入。
- * 不负责：页头、页脚、导航（积木 B01 加入）。
+ * 负责：文档类型、<head>、样式和脚本的引入；每个页面都带上调试开关（见 islands/debug.ts）。
+ * 不负责：页头、页脚、导航（见 SiteShell.tsx）。
  */
 import { html } from 'hono/html'
 import type { Child } from 'hono/jsx'
@@ -18,8 +18,11 @@ type DocumentProps = {
 
 const SITE_NAME = 'DeepConnect'
 
+/** 调试开关的交互块。每个页面都加载，所以任何页面都能用 ?debug=1。 */
+export const DEBUG_SCRIPT = 'islands/layouts/debug.js'
+
 export function Document(props: DocumentProps) {
-  const scripts = props.scripts ?? []
+  const scripts = [...(props.scripts ?? []), DEBUG_SCRIPT]
   return html`<!doctype html>${(
       <html lang="zh-CN">
         <head>

@@ -1,0 +1,52 @@
+/**
+ * 全站导航的条目。页头和页脚都从这里取，改条目、改顺序只动这一个文件。
+ *
+ * 负责：每个入口的名称、网址、是否已经开放。
+ * 不负责：入口长什么样（见 SiteHeader.tsx、SiteFooter.tsx）。
+ *
+ * 还没建成的入口也列在这里，但 available 为 false：页面上显示为“尚未开放”，不输出链接，不留死链。
+ * 对应的积木完成后，把 available 改成 true。自动测试会核对两件事：
+ * 入口是否开放，必须与它那块积木是否完成一致；开放的入口必须真的能打开。
+ */
+
+/** 页头主导航的栏目。 */
+export type SiteSection = 'projects' | 'library' | 'marketplace' | 'track-record' | 'plaza' | 'about'
+
+/** 一个入口。 */
+export type NavigationEntry<Key extends string = string> = {
+  key: Key
+  label: string
+  href: string
+  /** 是否已经开放。 */
+  available: boolean
+  /** 由哪块积木建成。 */
+  brick: string
+}
+
+/** 页头主导航，顺序与 docs/PRE-SETTING.md 第 3.2 节一致。 */
+export const SITE_NAVIGATION: NavigationEntry<SiteSection>[] = [
+  { key: 'projects', label: '项目', href: '/', available: false, brick: 'B05' },
+  { key: 'library', label: '生意库', href: '/library', available: false, brick: 'B04' },
+  { key: 'marketplace', label: 'Marketplace', href: '/marketplace', available: false, brick: 'B10' },
+  { key: 'track-record', label: 'Track record', href: '/track-record', available: false, brick: 'B13' },
+  { key: 'plaza', label: '广场', href: '/plaza', available: false, brick: 'B14' },
+  { key: 'about', label: '关于', href: '/about', available: false, brick: 'B15' }
+]
+
+/** 页头右侧的登录入口。 */
+export const LOGIN_ENTRY: NavigationEntry<'login'> = {
+  key: 'login',
+  label: '登录',
+  href: '/login',
+  available: false,
+  brick: 'B02'
+}
+
+/** 开发期间的内部入口，放在页脚。上线前是否保留见 docs/PRE-SETTING.md 第 13 节 D15。 */
+export const DEVELOPMENT_ENTRIES: { label: string; href: string }[] = [
+  { label: '工程图', href: '/blueprint' },
+  { label: '组件陈列', href: '/showcase' }
+]
+
+/** 入口尚未开放时，鼠标停留和读屏软件读到的说明。 */
+export const UNAVAILABLE_TEXT = '尚未开放'

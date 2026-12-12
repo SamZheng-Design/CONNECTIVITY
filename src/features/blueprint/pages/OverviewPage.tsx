@@ -34,7 +34,7 @@ function Summary(props: { view: OverviewView }) {
   return (
     <section class="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end" data-block="blueprint/Summary">
       <div>
-        <h1 class="text-[28px] font-medium leading-tight tracking-tight">产品结构总览</h1>
+        <h1 class="text-title font-medium tracking-tight">产品结构总览</h1>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
           这张图列出产品的全部部件。点一个模块，能看到它负责什么、有哪些页面和文件、依赖谁、建到哪一步。
           要改某个地方时，先在这里找到它。
@@ -61,7 +61,7 @@ function FlowSelector(props: { flows: FlowView[] }) {
   return (
     <section class="mt-10 border border-line bg-surface" data-block="blueprint/FlowSelector">
       <div class="flex flex-wrap items-center gap-2 px-4 py-3">
-        <span class="mr-2 text-xs tracking-[0.14em] text-ink-mute">按流程查看</span>
+        <span class="mr-2 text-xs tracking-label text-ink-mute">按流程查看</span>
         {props.flows.map((flowView) => (
           <button type="button" class={FLOW_BUTTON} data-flow-button={flowView.flow.id} aria-pressed="false">
             {flowView.flow.name}

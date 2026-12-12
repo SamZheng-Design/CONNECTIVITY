@@ -1,15 +1,8 @@
-import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
 import { staticAssetUrl } from '../../src/layouts/assets'
-import { Document } from '../../src/layouts/Document'
+import { DEBUG_SCRIPT, Document } from '../../src/layouts/Document'
 import { ErrorPage } from '../../src/layouts/ErrorPage'
-
-/** 把一个页面经由真实的响应输出成文本，与线上的输出路径一致。 */
-async function render(page: string | Promise<string>): Promise<string> {
-  const app = new Hono()
-  app.get('/', (context) => context.html(page))
-  return (await app.request('/')).text()
-}
+import { countOccurrences, render } from '../support/render'
 
 describe('staticAssetUrl', () => {
   it('指向 /static/ 下，并带上构建编号', () => {
@@ -30,12 +23,18 @@ describe('Document', () => {
     expect(page).toContain('正文内容')
   })
 
-  it('不传交互块时不输出任何脚本；传了就按模块方式加载', async () => {
+  it('每个页面都带调试开关，而且只带一份', async () => {
     const plain = await render(Document({ title: '无脚本' }))
-    expect(plain).not.toContain('<script')
+    expect(DEBUG_SCRIPT).toBe('islands/layouts/debug.js')
+    expect(countOccurrences(plain, '<script')).toBe(1)
+    expect(plain).toContain('<script type="module" src="/static/islands/layouts/debug.js?v=test"></script>')
+  })
 
+  it('页面自己的交互块按模块方式加载，排在调试开关前面', async () => {
     const withScript = await render(Document({ title: '有脚本', scripts: ['islands/a/b.js'] }))
+    expect(countOccurrences(withScript, '<script')).toBe(2)
     expect(withScript).toContain('<script type="module" src="/static/islands/a/b.js?v=test"></script>')
+    expect(withScript.indexOf('islands/a/b.js')).toBeLessThan(withScript.indexOf('islands/layouts/debug.js'))
   })
 
   it('标题里的特殊字符会被转义', async () => {
@@ -59,7 +58,8 @@ describe('ErrorPage', () => {
     expect(page).toContain('没有找到这个地址。')
     expect(page).toContain('请检查网址。')
     expect(page).toContain('request-9')
-    expect(page).toContain('href="/"')
+    expect(page).toContain('<a href="/"')
+    expect(page).toContain('>回到首页</a>')
     expect(page).toContain('data-block="layouts/ErrorPage"')
   })
 })

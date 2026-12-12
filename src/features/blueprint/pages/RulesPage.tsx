@@ -13,7 +13,7 @@ export function RulesPage(props: RulesPageProps) {
   return (
     <BlueprintShell title="核心规则" section="rules">
       <section data-block="blueprint/RulesPage">
-        <h1 class="text-[28px] font-medium leading-tight tracking-tight">核心规则</h1>
+        <h1 class="text-title font-medium tracking-tight">核心规则</h1>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
           这 {props.rules.length} 条是整个平台的硬约束。代码必须强制执行，每一条都要有对应的自动测试。
           每条规则下面列出受它约束的模块。

@@ -13,7 +13,7 @@ type PanelProps = {
 export function Panel(props: PanelProps) {
   return (
     <section class="border-t border-line pt-4" data-block="blueprint/Panel">
-      <h2 class="flex items-baseline justify-between text-xs tracking-[0.14em] text-ink-mute">
+      <h2 class="flex items-baseline justify-between text-xs tracking-label text-ink-mute">
         <span>{props.title}</span>
         {props.note !== undefined && <span class="font-mono tracking-normal">{props.note}</span>}
       </h2>

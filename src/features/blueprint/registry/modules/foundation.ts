@@ -51,39 +51,88 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     id: 'design',
     systemId: 'foundation',
     name: '设计变量与通用组件',
-    summary: '全站的颜色、字体只在这里定义；按钮、标签、表格等通用组件也在这里。',
+    summary: '全站的颜色、字体只在这里定义；按钮、表单、表格、金额、状态、提示等通用组件也在这里。',
     bricks: ['B00', 'B01'],
-    status: 'building',
+    status: 'built',
     directory: 'src/design',
     responsibilities: [
       '设计变量：现阶段只有黑白灰，按用途命名，换肤只改一个文件',
       '全站样式入口',
-      '通用组件：按钮、输入框、标签、表格、金额、“示意”标签（B01 加入）'
+      '通用组件：按钮、表单五件、标签、状态、“示意”、金额、关键数字、进度、表格、键值列表、卡片、提示、空状态、加载、页签、面包屑、页面骨架',
+      '状态一律用五种形状表示，不靠颜色；模拟的内容一律用斜纹的“示意”标出',
+      '金额的文字格式：只做整数运算，传入的不是整数“分”时直接报错',
+      '每个组件都必须摆在组件陈列页上，由自动测试核对'
     ],
     files: [
-      { path: 'src/design/tokens.css', role: '设计变量：颜色、字体' },
-      { path: 'src/design/app.css', role: '全站样式入口，构建时生成样式文件' }
+      { path: 'src/design/tokens.css', role: '设计变量：颜色、字体、版心宽度、标题字号' },
+      {
+        path: 'src/design/app.css',
+        role: '全站样式入口，构建时生成样式文件；斜纹、隐藏滚动条两个自定义样式'
+      },
+      { path: 'src/design/debug.css', role: '调试开关的样式：功能块的虚线框、名字标签、左下角的提示条' },
+      { path: 'src/design/format/money.ts', role: '金额的文字格式：¥12,345.67、¥500 万' },
+      { path: 'src/design/ui/shared.ts', role: '拼接 class；挑出允许透传的 data-* 和 aria-* 属性' },
+      { path: 'src/design/ui/Button.tsx', role: '按钮，以及外观是按钮的链接' },
+      { path: 'src/design/ui/Mark.tsx', role: '图形标记：用五种形状表示状态' },
+      { path: 'src/design/ui/StatusTag.tsx', role: '状态标签：图形标记加文字' },
+      { path: 'src/design/ui/Tag.tsx', role: '标签：分类和属性' },
+      { path: 'src/design/ui/Simulated.tsx', role: '“示意”标签和“示意”区域' },
+      { path: 'src/design/ui/Money.tsx', role: '金额显示' },
+      { path: 'src/design/ui/Stat.tsx', role: '关键数字' },
+      { path: 'src/design/ui/ProgressBar.tsx', role: '进度条' },
+      { path: 'src/design/ui/Field.tsx', role: '表单项的外框：名称、说明、出错提示' },
+      { path: 'src/design/ui/TextInput.tsx', role: '单行输入框，可带单位' },
+      { path: 'src/design/ui/Textarea.tsx', role: '多行输入框' },
+      { path: 'src/design/ui/Select.tsx', role: '下拉选择' },
+      { path: 'src/design/ui/Choice.tsx', role: '勾选框和单选组' },
+      { path: 'src/design/ui/Table.tsx', role: '表格：对齐、合计行、空状态' },
+      { path: 'src/design/ui/DescriptionList.tsx', role: '键值列表' },
+      { path: 'src/design/ui/Card.tsx', role: '卡片' },
+      { path: 'src/design/ui/Notice.tsx', role: '提示条：说明、已完成、请注意、出错了' },
+      { path: 'src/design/ui/EmptyState.tsx', role: '空状态' },
+      { path: 'src/design/ui/Loading.tsx', role: '加载状态：转圈和占位条' },
+      { path: 'src/design/ui/Tabs.tsx', role: '页签' },
+      { path: 'src/design/ui/Breadcrumbs.tsx', role: '面包屑' },
+      { path: 'src/design/ui/Page.tsx', role: '页面骨架的部件：版心、页面标题、分区' }
+    ],
+    tests: [
+      'tests/design/format/money.test.ts',
+      'tests/design/ui/shared.test.ts',
+      'tests/design/ui/button.test.ts',
+      'tests/design/ui/display.test.ts',
+      'tests/design/ui/forms.test.ts',
+      'tests/design/ui/table.test.ts',
+      'tests/design/ui/feedback.test.ts',
+      'tests/design/ui/page.test.ts'
     ]
   }),
   defineModule({
     id: 'layouts',
     systemId: 'foundation',
     name: '页面外壳',
-    summary: '每个页面共用的外层结构。',
+    summary: '每个页面共用的外层结构：HTML 外壳、页头、页脚、整页骨架、错误页、调试开关。',
     bricks: ['B00', 'B01'],
-    status: 'building',
+    status: 'built',
     directory: 'src/layouts',
     responsibilities: [
       '整页的 HTML 外壳：标题、样式和脚本的引入',
       '统一的错误页',
-      '页头、页脚、导航（B01 加入）'
+      '平台页面的整页骨架：页头、正文、页脚；键盘可以直接跳到正文',
+      '全站导航的条目只在一个文件里；还没建成的入口显示为“尚未开放”，不输出链接',
+      '调试开关：任何页面的网址后面加 ?debug=1，显示每个功能块的名字',
+      '登录之后页头右侧的身份切换、消息、发起项目、头像菜单，由后面的积木加入'
     ],
-    dependsOn: ['design'],
+    dependsOn: ['design', 'platform'],
     files: [
-      { path: 'src/layouts/Document.tsx', role: '整页的 HTML 外壳' },
+      { path: 'src/layouts/Document.tsx', role: '整页的 HTML 外壳；每个页面都带上调试开关' },
       { path: 'src/layouts/ErrorPage.tsx', role: '统一的错误页' },
-      { path: 'src/layouts/assets.ts', role: '给静态资源网址加上构建编号' }
+      { path: 'src/layouts/assets.ts', role: '给静态资源网址加上构建编号' },
+      { path: 'src/layouts/SiteShell.tsx', role: '平台页面的整页骨架：页头、正文、页脚' },
+      { path: 'src/layouts/SiteHeader.tsx', role: '全站页头：标志、主导航、账户入口' },
+      { path: 'src/layouts/SiteFooter.tsx', role: '全站页脚：介绍、开发期入口、“演示版本”说明、构建编号' },
+      { path: 'src/layouts/navigation.ts', role: '全站导航的条目：名称、网址、是否已开放、由哪块积木建成' },
+      { path: 'src/layouts/islands/debug.ts', role: '调试开关的交互块：全站共用' }
     ],
-    tests: ['tests/layouts/layouts.test.ts']
+    tests: ['tests/layouts/layouts.test.ts', 'tests/layouts/site.test.ts', 'tests/layouts/navigation.test.ts']
   })
 ]

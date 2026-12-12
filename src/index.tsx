@@ -6,6 +6,7 @@
  */
 import { Hono } from 'hono'
 import { blueprintRoutes } from './features/blueprint'
+import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
 import { ErrorPage } from './layouts/ErrorPage'
 import type { AppEnv } from './platform/env'
@@ -29,5 +30,6 @@ installErrorHandling(app, (context, error, requestId) =>
 // 挂载各功能
 app.route('/', systemRoutes)
 app.route('/', blueprintRoutes)
+app.route('/', showcaseRoutes)
 
 export default app

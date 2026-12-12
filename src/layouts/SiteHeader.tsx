@@ -1,0 +1,126 @@
+/**
+ * 全站页头。所有平台页面一致：左边是标志（回首页），中间是主导航，右边是账户入口。
+ *
+ * 负责：按 navigation.ts 的条目输出导航；标出当前所在的栏目；标出尚未开放的入口。
+ * 不负责：登录之后右侧的身份切换、消息、发起项目、头像菜单（积木 B02 起加入）。
+ *
+ * 手机宽度下分两行：第一行是标志和账户入口，第二行是可以左右滑动的主导航。
+ */
+import { ButtonLink } from '../design/ui/Button'
+import { Mark } from '../design/ui/Mark'
+import { Container } from '../design/ui/Page'
+import { cx } from '../design/ui/shared'
+import { LOGIN_ENTRY, SITE_NAVIGATION, UNAVAILABLE_TEXT } from './navigation'
+import type { NavigationEntry, SiteSection } from './navigation'
+
+type SiteHeaderProps = {
+  /** 当前页面属于哪个栏目。不属于任何栏目时不传。 */
+  current?: SiteSection
+  /** 主导航的条目。不传时用 navigation.ts 里的全站导航；页面不需要传，自动测试用它检查各种开放状态。 */
+  navigation?: NavigationEntry<SiteSection>[]
+  /** 登录入口。不传时用 navigation.ts 里的登录入口。 */
+  login?: NavigationEntry
+}
+
+/** 标志：一个 D 字和一个点，与网站图标一致。 */
+function BrandMark() {
+  return (
+    <svg class="h-6 w-6 shrink-0" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" class="fill-ink" />
+      <path d="M9 9h6.5a7 7 0 0 1 0 14H9z" class="fill-none stroke-inverse" stroke-width="2.2" />
+      <circle cx="23" cy="16" r="2.2" class="fill-inverse" />
+    </svg>
+  )
+}
+
+/**
+ * 尚未开放的入口：不是链接，前面有一个浅色空心方块。
+ * 外层必须带 relative：里面那段只读给读屏软件的文字是绝对定位的，
+ * 不加的话它会逃出可以左右滑动的导航，把整个页面撑宽。
+ */
+function UnavailableEntry(props: { entry: NavigationEntry }) {
+  return (
+    <span
+      class="relative flex items-center gap-1.5 whitespace-nowrap text-ink-faint"
+      aria-disabled="true"
+      title={UNAVAILABLE_TEXT}
+      data-nav-entry={props.entry.key}
+      data-nav-available="false"
+    >
+      <Mark shape="faint" />
+      <span>{props.entry.label}</span>
+      <span class="sr-only">（{UNAVAILABLE_TEXT}）</span>
+    </span>
+  )
+}
+
+function NavigationItem(props: { entry: NavigationEntry; current: boolean }) {
+  if (!props.entry.available) {
+    return <UnavailableEntry entry={props.entry} />
+  }
+  return (
+    <a
+      href={props.entry.href}
+      class={cx(
+        'whitespace-nowrap border-b pb-0.5 transition-colors',
+        props.current ? 'border-ink text-ink' : 'border-transparent text-ink-soft hover:text-ink'
+      )}
+      aria-current={props.current ? 'page' : undefined}
+      data-nav-entry={props.entry.key}
+      data-nav-available="true"
+    >
+      {props.entry.label}
+    </a>
+  )
+}
+
+export function SiteHeader(props: SiteHeaderProps) {
+  const navigation = props.navigation ?? SITE_NAVIGATION
+  const login = props.login ?? LOGIN_ENTRY
+  const hasUnavailable = navigation.some((entry) => !entry.available) || !login.available
+  return (
+    <header class="border-b border-ink" data-block="layouts/SiteHeader">
+      <Container>
+        <div class="flex flex-wrap items-center gap-x-10 lg:h-16 lg:flex-nowrap">
+          <a href="/" class="order-1 flex items-center gap-2.5 py-4 lg:py-0" aria-label="DeepConnect 首页">
+            <BrandMark />
+            <span class="text-[15px] font-medium tracking-tight">DeepConnect</span>
+          </a>
+
+          <nav
+            class="scrollbar-none order-3 w-full overflow-x-auto border-t border-line lg:order-2 lg:w-auto lg:flex-1 lg:border-t-0"
+            aria-label="主导航"
+          >
+            <ul class="flex items-center gap-6 py-3 text-sm lg:py-0">
+              {navigation.map((entry) => (
+                <li>
+                  <NavigationItem entry={entry} current={entry.key === props.current} />
+                </li>
+              ))}
+              {hasUnavailable && (
+                <li
+                  class="flex items-center gap-1.5 whitespace-nowrap border-l border-line pl-6 text-xs text-ink-faint"
+                  aria-hidden="true"
+                  data-nav-legend
+                >
+                  <Mark shape="faint" />
+                  <span>{UNAVAILABLE_TEXT}</span>
+                </li>
+              )}
+            </ul>
+          </nav>
+
+          <div class="order-2 ml-auto flex items-center text-sm lg:order-3">
+            {login.available ? (
+              <ButtonLink href={login.href} size="sm" data-nav-entry={login.key} data-nav-available="true">
+                {login.label}
+              </ButtonLink>
+            ) : (
+              <UnavailableEntry entry={login} />
+            )}
+          </div>
+        </div>
+      </Container>
+    </header>
+  )
+}

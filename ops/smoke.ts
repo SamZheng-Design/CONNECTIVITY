@@ -105,8 +105,20 @@ const overview = await probe('工程图总览', '/blueprint', (response, body) =
   return expectResponse(response, 200, 'text/html')
 })
 
+const showcase = await probe('组件陈列页', '/showcase', (response, body) => {
+  if (!body.includes('data-block="showcase/Intro"') || !body.includes('data-block="layouts/SiteHeader"')) {
+    return '页面里没有陈列页的内容，或者没有套上页头'
+  }
+  return expectResponse(response, 200, 'text/html')
+})
+
 const stylesheet = /href="(\/static\/app\.css[^"]*)"/.exec(overview)?.[1]
-const scripts = [...overview.matchAll(/src="(\/static\/[^"]+\.js[^"]*)"/g)].map((match) => match[1] ?? '')
+/** 两个页面引用的全部交互块，去掉重复的。 */
+const scripts = [
+  ...new Set(
+    [...`${overview}${showcase}`.matchAll(/src="(\/static\/[^"]+\.js[^"]*)"/g)].map((match) => match[1] ?? '')
+  )
+]
 if (stylesheet === undefined) {
   outcomes.push({ name: '样式文件', ok: false, detail: '总览页没有引用样式文件', milliseconds: 0 })
 } else {
@@ -115,7 +127,10 @@ if (stylesheet === undefined) {
   )
 }
 if (scripts.length === 0) {
-  outcomes.push({ name: '交互块', ok: false, detail: '总览页没有引用任何交互块', milliseconds: 0 })
+  outcomes.push({ name: '交互块', ok: false, detail: '页面没有引用任何交互块', milliseconds: 0 })
+}
+if (!scripts.some((script) => script.includes('/islands/layouts/debug.js'))) {
+  outcomes.push({ name: '调试开关', ok: false, detail: '页面没有引用调试开关的交互块', milliseconds: 0 })
 }
 for (const script of scripts) {
   await probe(`交互块 ${script.split('?')[0]}`, script, (response, body) =>

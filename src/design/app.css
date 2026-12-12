@@ -1,9 +1,10 @@
 /*
  * 全站样式入口。构建时由 Tailwind 生成 dist/static/app.css。
- * 只放三样东西：Tailwind 本体、设计变量、极少量 Tailwind 表达不了的自定义规则。
+ * 只放四样东西：Tailwind 本体、设计变量、调试开关的样式、极少量 Tailwind 表达不了的自定义规则。
  */
 @import 'tailwindcss';
 @import './tokens.css';
+@import './debug.css';
 
 @layer base {
   html {
@@ -21,7 +22,16 @@
   }
 }
 
-/* 斜纹底：表示"建设中" */
+/* 斜纹底：表示“示意”，也就是模拟的内容。全站只有这一种表示法 */
 @utility hatch {
   background-image: repeating-linear-gradient(135deg, var(--color-line-strong) 0 1px, transparent 1px 7px);
+}
+
+/* 隐藏滚动条但保留滚动：用于手机宽度下可以左右滑动的导航和页签 */
+@utility scrollbar-none {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }

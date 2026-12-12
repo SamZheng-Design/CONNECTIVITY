@@ -13,7 +13,7 @@ export function FlowListPage(props: FlowListPageProps) {
   return (
     <BlueprintShell title="流程" section="flows">
       <section data-block="blueprint/FlowListPage">
-        <h1 class="text-[28px] font-medium leading-tight tracking-tight">流程</h1>
+        <h1 class="text-title font-medium tracking-tight">流程</h1>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
           每条流程说明一件事怎样依次经过各个模块。看结构用总览，看流转用这里。
         </p>

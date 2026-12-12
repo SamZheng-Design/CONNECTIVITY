@@ -14,7 +14,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     status: 'built',
     directory: 'src/index.tsx',
     responsibilities: ['安装请求编号和统一错误处理', '挂载各功能的网址', '每新增一个功能，在这里加一行'],
-    dependsOn: ['platform', 'layouts', 'system', 'blueprint'],
+    dependsOn: ['platform', 'layouts', 'system', 'blueprint', 'showcase'],
     files: [{ path: 'src/index.tsx', role: '应用入口' }],
     tests: ['tests/app.test.ts']
   }),
@@ -56,7 +56,8 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       '总览、系统、模块、流程、规则、积木六类页面',
       '在总览上选一条流程，高亮它经过的模块',
       '在总览和积木页上标出当前位置：上一步、这一步、下一步',
-      '每做完一块积木，更新登记表；自动测试核对登记表与代码目录一致'
+      '每做完一块积木，更新登记表；自动测试核对登记表与代码目录一致',
+      '内部工具，用自己的外框，不用平台的页头页脚；状态方块、面包屑、字号和版心取自通用组件，不另画一份'
     ],
     pages: [
       { path: '/blueprint', name: '总览', access: '所有人' },
@@ -92,9 +93,12 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'src/features/blueprint/registry/modules/engineering.ts', role: '登记：工程支撑的模块' },
       {
         path: 'src/features/blueprint/components/BlueprintShell.tsx',
-        role: '工程图各页共用的页头、导航、页脚'
+        role: '工程图各页共用的外框：页头、导航、面包屑、页脚'
       },
-      { path: 'src/features/blueprint/components/StatusMark.tsx', role: '建设状态的标记和文字' },
+      {
+        path: 'src/features/blueprint/components/StatusMark.tsx',
+        role: '建设状态对应哪种形状、叫什么；形状的画法在通用组件里'
+      },
       { path: 'src/features/blueprint/components/ModuleTile.tsx', role: '总览和系统页上的模块方块' },
       { path: 'src/features/blueprint/components/ModuleChip.tsx', role: '指向某个模块的小标签' },
       { path: 'src/features/blueprint/components/Panel.tsx', role: '带标题的内容区块' },
@@ -120,6 +124,59 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     ]
   }),
   defineModule({
+    id: 'showcase',
+    systemId: 'engineering',
+    name: '组件陈列',
+    summary: '把全部通用组件按用途摆在一页上。改组件样子时在这里找到它、改完在这里看它在各种状态下是否正常。',
+    bricks: ['B01'],
+    status: 'built',
+    directory: 'src/features/showcase',
+    responsibilities: [
+      '十个分区：颜色与字体、按钮、标签与状态、金额与数字、表单、表格与列表、提示与空状态与加载、页签与面包屑、页面骨架、调试开关',
+      '每个分区写明它对应的源文件',
+      '整页骨架的第一个使用者：页头、版心、页面标题、分区、页脚都来自通用层',
+      '颜色的数值在浏览器里从实际生效的样式读出，换肤后不用改这一页',
+      '自动测试核对：src/design 下的每个文件都摆在某个分区里，每个颜色变量都列出'
+    ],
+    pages: [{ path: '/showcase', name: '组件陈列', access: '所有人（内部页面，上线前是否保留待定）' }],
+    dependsOn: ['design', 'layouts', 'platform'],
+    files: [
+      { path: 'src/features/showcase/index.ts', role: '对外出口' },
+      { path: 'src/features/showcase/routes.tsx', role: '网址' },
+      {
+        path: 'src/features/showcase/service.ts',
+        role: '把目录和样品数据整理成页面需要的样子；合计由计算得出'
+      },
+      { path: 'src/features/showcase/catalog.ts', role: '目录：有哪些分区、各陈列哪些文件；全部颜色变量' },
+      { path: 'src/features/showcase/pages/ShowcasePage.tsx', role: '陈列页' },
+      {
+        path: 'src/features/showcase/components/SectionFrame.tsx',
+        role: '一个分区的外框：序号、名称、对应文件'
+      },
+      { path: 'src/features/showcase/components/Specimen.tsx', role: '一件样品：名称、用法说明、组件本身' },
+      { path: 'src/features/showcase/components/FoundationSection.tsx', role: '分区：颜色与字体' },
+      { path: 'src/features/showcase/components/ButtonsSection.tsx', role: '分区：按钮' },
+      { path: 'src/features/showcase/components/StatusSection.tsx', role: '分区：标签与状态' },
+      { path: 'src/features/showcase/components/FiguresSection.tsx', role: '分区：金额与数字' },
+      { path: 'src/features/showcase/components/FormsSection.tsx', role: '分区：表单' },
+      { path: 'src/features/showcase/components/DataSection.tsx', role: '分区：表格与列表' },
+      { path: 'src/features/showcase/components/FeedbackSection.tsx', role: '分区：提示、空状态与加载' },
+      { path: 'src/features/showcase/components/NavigationSection.tsx', role: '分区：页签与面包屑' },
+      {
+        path: 'src/features/showcase/components/StructureSection.tsx',
+        role: '分区：页面骨架，以及平台导航各入口是否开放'
+      },
+      { path: 'src/features/showcase/components/DebugSection.tsx', role: '分区：调试开关的用法' },
+      { path: 'src/features/showcase/islands/token-values.ts', role: '在浏览器里读出每个颜色变量当前的数值' }
+    ],
+    tests: [
+      'tests/features/showcase/service.test.ts',
+      'tests/features/showcase/routes.test.ts',
+      'tests/features/showcase/catalog.test.ts'
+    ],
+    simulated: ['样品里的角色、金额、状态都是为展示版式而编的，不代表任何真实项目；页面上已标明']
+  }),
+  defineModule({
     id: 'quality',
     systemId: 'engineering',
     name: '质量闸门',
@@ -132,7 +189,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       '检查七条依赖规则：谁可以引用谁',
       '检查工程图登记表：编号是否对得上，登记的目录和文件是否真实存在，有没有漏登记的',
       '检查登记表与文档：核心规则、积木清单、六道工序三张表逐条一致',
-      '浏览器走查：在真实浏览器里逐页打开、点一遍交互、截图，供工序 G5 使用',
+      '浏览器走查：在真实浏览器里逐页打开、点一遍交互、截图，供工序 G5 使用；两种宽度下都检查调试开关',
       '各功能自己的测试放在 tests 下与 src 对应的目录里，登记在各自的模块上'
     ],
     files: [
@@ -144,6 +201,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
         role: '工程图登记表与代码、文档的一致性检查'
       },
       { path: 'tests/support/database.ts', role: '测试用的本地数据库：每个测试文件一个全新的空库' },
+      { path: 'tests/support/render.ts', role: '把一个组件经由真实的响应输出成文本，供组件测试使用' },
       { path: 'tests/walkthrough/walk.ts', role: '浏览器走查脚本：逐页打开、检查交互、截图' }
     ]
   }),
@@ -182,6 +240,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     directory: '.',
     responsibilities: [
       '两步构建：先打包浏览器交互块和样式，再打包服务端',
+      '交互块自动发现：各功能的 islands 目录，外加全站共用的 src/layouts/islands',
       '三套类型检查：服务端、浏览器、工具与测试',
       '一条命令 npm run check 依次执行格式检查、类型检查、测试与覆盖率、构建、体积预算',
       '覆盖率门槛：语句、函数、行不低于 95%，分支不低于 90%；交互块由浏览器走查覆盖，不计入'

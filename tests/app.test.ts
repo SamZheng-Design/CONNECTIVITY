@@ -17,6 +17,9 @@ const BLUEPRINT_PAGES: string[] = [
   ...REGISTRY.flows.map((flow) => `/blueprint/flows/${flow.id}`)
 ]
 
+/** 全站的全部页面地址：工程图各页，加上组件陈列页。每新增一个页面，加进这里。 */
+const ALL_PAGES: string[] = [...BLUEPRINT_PAGES, '/showcase']
+
 /** 取出页面里全部站内链接，去掉 # 后面的部分。 */
 function internalLinks(page: string): string[] {
   return [...page.matchAll(/href="(\/[^"]*)"/g)]
@@ -31,13 +34,35 @@ describe('应用入口', () => {
     expect(response.headers.get('location')).toBe('/blueprint')
   })
 
-  it('每个页面都带请求编号，并引用同一份带构建编号的样式', async () => {
-    for (const path of BLUEPRINT_PAGES) {
+  it('每个页面都带请求编号，引用同一份带构建编号的样式，并带上调试开关', async () => {
+    for (const path of ALL_PAGES) {
       const response = await app.request(path)
+      const page = await response.text()
       expect(response.status, path).toBe(200)
       expect(response.headers.get('X-Request-Id'), path).toBeTruthy()
-      expect(await response.text(), path).toContain('href="/static/app.css?v=test"')
+      expect(page, path).toContain('href="/static/app.css?v=test"')
+      expect(page, path).toContain('src="/static/islands/layouts/debug.js?v=test"')
     }
+  })
+
+  it('每个页面至少有一个带名字的功能块，供调试开关显示', async () => {
+    for (const path of ALL_PAGES) {
+      const page = await (await app.request(path)).text()
+      expect(page, path).toMatch(/data-block="[a-z]+\/[A-Za-z]+"/)
+    }
+  })
+
+  it('功能块名字里斜杠前面的部分，都是真实存在的功能目录或页面外壳', async () => {
+    const owners = new Set<string>()
+    for (const path of [...ALL_PAGES, '/no-such-page']) {
+      const page = await (await app.request(path)).text()
+      for (const match of page.matchAll(/data-block="([a-z]+)\//g)) {
+        owners.add(match[1] ?? '')
+      }
+    }
+    const known = ['layouts', ...REGISTRY.modules.map((module) => module.directory.split('/').pop() ?? '')]
+    expect([...owners].filter((owner) => !known.includes(owner))).toEqual([])
+    expect([...owners]).toEqual(expect.arrayContaining(['blueprint', 'layouts', 'showcase']))
   })
 
   it('不存在的页面：返回完整的 404 错误页，页面里的请求编号与响应头一致', async () => {
@@ -61,9 +86,9 @@ describe('应用入口', () => {
 })
 
 describe('全站链接', () => {
-  it('工程图每个页面上的每个站内链接都能打开', async () => {
+  it('每个页面上的每个站内链接都能打开', async () => {
     const targets = new Set<string>()
-    for (const path of BLUEPRINT_PAGES) {
+    for (const path of ALL_PAGES) {
       const page = await (await app.request(path)).text()
       for (const link of internalLinks(page)) {
         targets.add(link)
@@ -81,14 +106,14 @@ describe('全站链接', () => {
     expect(broken).toEqual([])
   })
 
-  it('每个模块、系统、流程的页面都至少有一个入口链接指向它', async () => {
+  it('每个页面都至少有一个入口链接指向它', async () => {
     const linked = new Set<string>()
-    for (const path of BLUEPRINT_PAGES) {
+    for (const path of ALL_PAGES) {
       const page = await (await app.request(path)).text()
       for (const link of internalLinks(page)) {
         linked.add(link)
       }
     }
-    expect(BLUEPRINT_PAGES.filter((path) => !linked.has(path))).toEqual([])
+    expect(ALL_PAGES.filter((path) => !linked.has(path))).toEqual([])
   })
 })

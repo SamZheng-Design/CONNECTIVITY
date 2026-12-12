@@ -19,7 +19,7 @@ export function BricksPage(props: BricksPageProps) {
   return (
     <BlueprintShell title="积木进度" section="bricks">
       <section data-block="blueprint/BricksPage">
-        <h1 class="text-[28px] font-medium leading-tight tracking-tight">积木进度</h1>
+        <h1 class="text-title font-medium tracking-tight">积木进度</h1>
         <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
           产品按积木一块一块搭。前一块是后一块的地基。已完成 {builtCount} 块，共 {props.bricks.length} 块。
         </p>
@@ -30,7 +30,7 @@ export function BricksPage(props: BricksPageProps) {
       </div>
 
       <section class="mt-8 border border-line bg-surface p-5" data-block="blueprint/Gates">
-        <h2 class="text-xs tracking-[0.14em] text-ink-mute">每块积木要过的六道工序</h2>
+        <h2 class="text-xs tracking-label text-ink-mute">每块积木要过的六道工序</h2>
         <ol class="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {props.gates.map((gate) => (
             <li class="border-t border-ink pt-3">

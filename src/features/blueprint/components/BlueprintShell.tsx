@@ -2,17 +2,13 @@
  * 工程图各页共用的外框：页头、导航、面包屑、页脚。
  */
 import type { Child } from 'hono/jsx'
+import { Breadcrumbs } from '../../../design/ui/Breadcrumbs'
+import type { Crumb } from '../../../design/ui/Breadcrumbs'
 import { Document } from '../../../layouts/Document'
 import { BUILD_ID } from '../../../platform/build'
 
 /** 导航里的四个入口。 */
 export type BlueprintSection = 'overview' | 'flows' | 'rules' | 'bricks'
-
-/** 面包屑里的一级。最后一级不带链接。 */
-export type Crumb = {
-  label: string
-  href?: string
-}
 
 type BlueprintShellProps = {
   /** 浏览器标签页标题。 */
@@ -37,14 +33,14 @@ export function BlueprintShell(props: BlueprintShellProps) {
   const trail = props.trail ?? []
   return (
     <Document title={props.title} scripts={props.scripts}>
-      <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-12">
+      <div class="mx-auto max-w-page px-5 sm:px-8 lg:px-12">
         <header
           class="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 border-b border-ink py-5"
           data-block="blueprint/BlueprintShell"
         >
           <a href="/blueprint" class="flex items-baseline gap-3">
             <span class="text-[15px] font-medium tracking-tight">DeepConnect Connectivity</span>
-            <span class="text-xs tracking-[0.14em] text-ink-mute">工程图</span>
+            <span class="text-xs tracking-label text-ink-mute">工程图</span>
           </a>
           <nav class="flex items-baseline gap-6 text-sm" aria-label="工程图导航">
             {NAVIGATION.map((item) => (
@@ -64,20 +60,9 @@ export function BlueprintShell(props: BlueprintShellProps) {
         </header>
 
         {trail.length > 0 && (
-          <nav class="flex flex-wrap items-center gap-2 pt-5 text-xs text-ink-mute" aria-label="当前位置">
-            {trail.map((crumb, index) => (
-              <span class="flex items-center gap-2">
-                {index > 0 && <span class="text-ink-faint">/</span>}
-                {crumb.href !== undefined ? (
-                  <a href={crumb.href} class="transition-colors hover:text-ink">
-                    {crumb.label}
-                  </a>
-                ) : (
-                  <span class="text-ink">{crumb.label}</span>
-                )}
-              </span>
-            ))}
-          </nav>
+          <div class="pt-5">
+            <Breadcrumbs items={trail} />
+          </div>
         )}
 
         <main class="pb-20 pt-8">{props.children}</main>
@@ -86,7 +71,12 @@ export function BlueprintShell(props: BlueprintShellProps) {
           <span>
             本图由代码里的登记表生成，登记表在 <span class="font-mono">src/features/blueprint/registry</span>
           </span>
-          <span class="font-mono">构建 {BUILD_ID}</span>
+          <span class="flex flex-wrap gap-x-6 gap-y-2">
+            <a href="/showcase" class="underline underline-offset-4 hover:text-ink">
+              组件陈列
+            </a>
+            <span class="font-mono">构建 {BUILD_ID}</span>
+          </span>
         </footer>
       </div>
     </Document>
