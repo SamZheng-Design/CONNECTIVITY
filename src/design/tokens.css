@@ -1,0 +1,35 @@
+/*
+ * 设计变量。全站的颜色、字体、圆角只在这里定义。
+ *
+ * 现阶段只用黑白灰。等视觉文档到位后，只改这个文件就能整体换肤，
+ * 所以变量按"用途"命名（墨色、纸面、线条），不按"颜色"命名。
+ *
+ * 第一行 --color-*: initial 清空了 Tailwind 自带的整套调色板，
+ * 这样页面里写不出这里没有定义的颜色。
+ */
+@theme {
+  --color-*: initial;
+
+  /* 纸面：从底到上三层 */
+  --color-canvas: #f5f5f3; /* 页面底色 */
+  --color-surface: #ffffff; /* 卡片、面板 */
+  --color-sunken: #ededea; /* 凹陷区：表头、代码块 */
+
+  /* 墨色：从重到轻四级 */
+  --color-ink: #0b0b0b; /* 正文、实心填充 */
+  --color-ink-soft: #3b3b3a; /* 次要文字 */
+  --color-ink-mute: #767674; /* 说明文字 */
+  --color-ink-faint: #b0b0ad; /* 占位、禁用 */
+
+  /* 线条 */
+  --color-line: #e2e2de; /* 分隔线 */
+  --color-line-strong: #c6c6c1; /* 强调的边框 */
+
+  /* 实心墨色之上的文字 */
+  --color-inverse: #ffffff;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans CJK SC', 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+}

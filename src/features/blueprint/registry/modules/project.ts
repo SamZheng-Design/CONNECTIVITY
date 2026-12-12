@@ -1,0 +1,195 @@
+/**
+ * 工程图登记表：项目层的模块。
+ */
+import { defineModule } from '../define'
+import type { ModuleDefinition } from '../types'
+
+export const PROJECT_MODULES: ModuleDefinition[] = [
+  defineModule({
+    id: 'projects',
+    systemId: 'project',
+    name: '项目骨架',
+    summary: '项目本身、成员关系，以及项目页的整体框架。',
+    bricks: ['B05'],
+    status: 'planned',
+    directory: 'src/features/projects',
+    responsibilities: [
+      '项目的创建、公开范围、所处阶段',
+      '成员：发起方、成员、申请中、关注；邀请链接与加入申请',
+      '项目页框架：阶段条、页签、右侧行动面板、讨论与动态',
+      '项目卡片：供首页、Marketplace、个人看板共用',
+      '非成员访问未公开的项目时，一律按“页面不存在”处理'
+    ],
+    pages: [
+      { path: '/p/:projectId', name: '项目页 · 概览', access: '公开项目所有人看摘要，成员看全部' },
+      { path: '/p/:projectId/join/:inviteCode', name: '邀请入口', access: '所有人' }
+    ],
+    dataObjects: ['项目', '成员', '邀请', '讨论', '动态'],
+    rules: ['R12', 'R13'],
+    dependsOn: ['auth', 'library', 'domain-lifecycle', 'domain-permissions', 'layouts', 'design']
+  }),
+  defineModule({
+    id: 'wizard',
+    systemId: 'project',
+    name: '发起向导',
+    summary: '发起方创设项目的五步：选模板、改模型、填背景、设角色、发布。',
+    bricks: ['B06', 'B07'],
+    status: 'planned',
+    directory: 'src/features/wizard',
+    responsibilities: [
+      '从生意库选一个已认证的模板版本',
+      '继承模板的经营账参数并修改，标出与模板的差异',
+      '填写项目背景',
+      '决定开放哪些角色、各开多少、条款是什么',
+      '发布前检查，选择仅邀请或公开'
+    ],
+    pages: [{ path: '/projects/new', name: '发起向导', access: '已实名' }],
+    dependsOn: ['library', 'projects', 'model', 'roles', 'verification']
+  }),
+  defineModule({
+    id: 'model',
+    systemId: 'project',
+    name: '经营账',
+    summary: '这门生意本身赚不赚钱。全体成员看同一份，可以各自试算。',
+    bricks: ['B06'],
+    status: 'planned',
+    directory: 'src/features/model',
+    responsibilities: [
+      '维护项目的经营账参数，每个参数标明来源和与模板的关系',
+      '展示收入、利润、现金、回本期等指标，以及三种情景',
+      '试算：成员在浏览器里调参数看结果，不影响正式数据',
+      '由上传的资料生成参数草稿，经发起方确认后生效'
+    ],
+    pages: [{ path: '/p/:projectId/model', name: '项目页 · 生意', access: '成员' }],
+    dataObjects: ['经营账草稿'],
+    rules: ['R4', 'R9', 'R10', 'R11'],
+    dependsOn: ['projects', 'library', 'domain-model', 'providers'],
+    simulated: ['“资料转参数”先用预置结果，模型密钥恢复后改为真实调用']
+  }),
+  defineModule({
+    id: 'roles',
+    systemId: 'project',
+    name: '角色与参与账',
+    summary: '每个角色贡献什么、得什么；谁承担了哪个角色、多少。',
+    bricks: ['B07'],
+    status: 'planned',
+    directory: 'src/features/roles',
+    responsibilities: [
+      '维护角色及其条款：贡献、责任、收益、总量、单位',
+      '维护参与：哪个主体在哪个角色上承担多少',
+      '参与账：各角色、各参与方的投入与所得并排展示',
+      '新增角色时要求写明它与现有角色在贡献或责任上的区别'
+    ],
+    pages: [{ path: '/p/:projectId/roles', name: '项目页 · 角色与分配', access: '成员' }],
+    dataObjects: ['角色', '参与'],
+    rules: ['R1', 'R2', 'R3', 'R4', 'R12', 'R13'],
+    dependsOn: ['projects', 'model', 'domain-terms', 'domain-money']
+  }),
+  defineModule({
+    id: 'proposal',
+    systemId: 'project',
+    name: '方案与确认',
+    summary: '把谈定的条件定格成一个版本，并让每个成员逐人确认。',
+    bricks: ['B08'],
+    status: 'planned',
+    directory: 'src/features/proposal',
+    responsibilities: [
+      '发布方案版本：经营账参数、全部角色条款、实施安排、支出计划的快照',
+      '双确认：成员分别确认“认可事”和“认可利”',
+      '出新版本时，旧版本的确认全部失效',
+      '项目资料的上传与查看',
+      '由线下沟通纪要生成方案草稿，经发起方确认后才能发布'
+    ],
+    dataObjects: ['方案版本', '确认记录', '资料', '支出计划'],
+    rules: ['R5', 'R11'],
+    dependsOn: ['projects', 'model', 'roles', 'domain-lifecycle', 'providers'],
+    simulated: ['“纪要转方案草稿”先用预置结果，模型密钥恢复后改为真实调用']
+  }),
+  defineModule({
+    id: 'funding',
+    systemId: 'project',
+    name: '募资与 Marketplace',
+    summary: '方案就绪、只差资金的项目，向资金方开放认购。',
+    bricks: ['B10'],
+    status: 'planned',
+    directory: 'src/features/funding',
+    responsibilities: [
+      'Marketplace：只列募资中的项目，支持对比',
+      '认购：资金方只选金额，条件就是资金角色的条款',
+      '按角色总量封顶，先到先得，超出部分拒绝',
+      '募资截止未满时，交给发起方选择延期、缩减或终止'
+    ],
+    pages: [{ path: '/marketplace', name: 'Marketplace', access: '列表所有人可见，详情需实名' }],
+    dataObjects: ['参与'],
+    rules: ['R1', 'R2'],
+    dependsOn: ['projects', 'roles', 'proposal', 'verification', 'domain-lifecycle']
+  }),
+  defineModule({
+    id: 'contracts',
+    systemId: 'project',
+    name: '合约',
+    summary: '把方案落成合约：一个参与一张，逐张确认和签署。',
+    bricks: ['B09'],
+    status: 'planned',
+    directory: 'src/features/contracts',
+    responsibilities: [
+      '按方案版本为每个参与生成一张合约',
+      '用一句话提出修改，系统改写成合约条款并标出改动',
+      '修改涉及经济条款时，回到方案出新版本并重新确认',
+      '签署前核对合约与角色条款是否一致',
+      '签署并留存签署记录'
+    ],
+    pages: [
+      { path: '/p/:projectId/contracts', name: '项目页 · 合约', access: '成员' },
+      { path: '/p/:projectId/contracts/:contractId', name: '合约详情', access: '合约当事方与发起方' }
+    ],
+    dataObjects: ['合约', '合约修改', '签署记录'],
+    rules: ['R3', 'R6', 'R11'],
+    dependsOn: ['proposal', 'roles', 'verification', 'providers', 'domain-lifecycle'],
+    simulated: [
+      '电子签不接真实服务，点击即视为签署',
+      '“一句话改合约”和“签前核对”先用预置结果，模型密钥恢复后改为真实调用'
+    ]
+  }),
+  defineModule({
+    id: 'ledger',
+    systemId: 'project',
+    name: '项目账户',
+    summary: '虚拟 SPV 和它名下的两本台账：投入款、经营收款。',
+    bricks: ['B11'],
+    status: 'planned',
+    directory: 'src/features/ledger',
+    responsibilities: [
+      '签约完成后设立虚拟 SPV 和项目账户',
+      '记录出资、支出、收入、分配的每一笔流水',
+      '非现金贡献的交付与核验',
+      '支出只能按方案里的支出计划执行',
+      '余额由流水推算，不单独存储'
+    ],
+    pages: [{ path: '/p/:projectId/account', name: '项目页 · 账户', access: '成员' }],
+    dataObjects: ['虚拟 SPV', '项目账户', '台账流水'],
+    rules: ['R7', 'R8'],
+    dependsOn: ['contracts', 'proposal', 'domain-money', 'domain-lifecycle', 'providers'],
+    simulated: ['没有真实资金流动，全部是平台内部台账的记录']
+  }),
+  defineModule({
+    id: 'settlement',
+    systemId: 'project',
+    name: '结算与分账',
+    summary: '每个结算期按合约算出每个参与应得多少，并执行分配。',
+    bricks: ['B12'],
+    status: 'planned',
+    directory: 'src/features/settlement',
+    responsibilities: [
+      '结算期五步：汇集经营数据、核对、按合约核算、各方确认、执行分配并核对到账',
+      '生成分账单，一个参与一行',
+      '各方对分账单确认或提出差异',
+      '差异的处理记录'
+    ],
+    pages: [{ path: '/p/:projectId/periods/:periodId', name: '分账单', access: '成员' }],
+    dataObjects: ['结算期', '分账明细'],
+    rules: ['R2', 'R3', 'R7', 'R9'],
+    dependsOn: ['ledger', 'contracts', 'domain-settlement', 'domain-money'],
+    simulated: ['经营数据由人工录入或一键生成示意数据，不接真实经营系统']
+  })
+]

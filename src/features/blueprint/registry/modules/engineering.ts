@@ -1,0 +1,175 @@
+/**
+ * 工程图登记表：工程支撑的模块。
+ */
+import { defineModule } from '../define'
+import type { ModuleDefinition } from '../types'
+
+export const ENGINEERING_MODULES: ModuleDefinition[] = [
+  defineModule({
+    id: 'entry',
+    systemId: 'engineering',
+    name: '应用入口',
+    summary: '把各功能的网址挂到同一个应用上。不含业务逻辑。',
+    bricks: ['B00'],
+    status: 'built',
+    directory: 'src/index.tsx',
+    responsibilities: ['安装请求编号和统一错误处理', '挂载各功能的网址', '每新增一个功能，在这里加一行'],
+    dependsOn: ['platform', 'layouts', 'system', 'blueprint'],
+    files: [{ path: 'src/index.tsx', role: '应用入口' }],
+    tests: ['tests/app.test.ts']
+  }),
+  defineModule({
+    id: 'system',
+    systemId: 'engineering',
+    name: '系统状态',
+    summary: '健康检查：站点和数据库是否正常。',
+    bricks: ['B00'],
+    status: 'built',
+    directory: 'src/features/system',
+    responsibilities: [
+      '报告站点是否正常、数据库是否连通、当前运行的是哪次构建',
+      '首页上线前，把根网址临时带到工程图'
+    ],
+    pages: [
+      { path: '/api/health', name: '健康检查', access: '所有人' },
+      { path: '/', name: '临时跳转到工程图（首页上线后移除）', access: '所有人' }
+    ],
+    dependsOn: ['platform'],
+    files: [
+      { path: 'src/features/system/index.ts', role: '对外出口' },
+      { path: 'src/features/system/routes.ts', role: '网址' },
+      { path: 'src/features/system/service.ts', role: '汇总各项健康检查的结果' },
+      { path: 'src/features/system/repo.ts', role: '向数据库发一条最简单的查询' }
+    ],
+    tests: ['tests/features/system/routes.test.ts']
+  }),
+  defineModule({
+    id: 'blueprint',
+    systemId: 'engineering',
+    name: '工程图',
+    summary: '你正在看的这张图：产品由哪些部件组成、各自在哪、怎样流转、建到哪一步。',
+    bricks: ['B00'],
+    status: 'built',
+    directory: 'src/features/blueprint',
+    responsibilities: [
+      '登记表：系统、模块、流程、规则、积木',
+      '总览、系统、模块、流程、规则、积木六类页面',
+      '在总览上选一条流程，高亮它经过的模块',
+      '每做完一块积木，更新登记表；自动测试核对登记表与代码目录一致'
+    ],
+    pages: [
+      { path: '/blueprint', name: '总览', access: '所有人' },
+      { path: '/blueprint/systems/:systemId', name: '系统', access: '所有人' },
+      { path: '/blueprint/modules/:moduleId', name: '模块', access: '所有人' },
+      { path: '/blueprint/flows', name: '流程列表', access: '所有人' },
+      { path: '/blueprint/flows/:flowId', name: '流程', access: '所有人' },
+      { path: '/blueprint/rules', name: '核心规则', access: '所有人' },
+      { path: '/blueprint/bricks', name: '积木进度', access: '所有人' },
+      { path: '/api/blueprint', name: '登记表数据', access: '所有人' }
+    ],
+    dependsOn: ['platform', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/blueprint/index.ts', role: '对外出口' },
+      { path: 'src/features/blueprint/routes.tsx', role: '网址' },
+      { path: 'src/features/blueprint/service.ts', role: '把登记表整理成各页面需要的数据' },
+      { path: 'src/features/blueprint/schema.ts', role: '服务端页面与浏览器交互块之间的约定' },
+      { path: 'src/features/blueprint/registry/index.ts', role: '登记表汇总' },
+      { path: 'src/features/blueprint/registry/types.ts', role: '登记表的数据结构' },
+      { path: 'src/features/blueprint/registry/define.ts', role: '填写模块时用的辅助函数' },
+      { path: 'src/features/blueprint/registry/systems.ts', role: '登记：系统' },
+      { path: 'src/features/blueprint/registry/flows.ts', role: '登记：流程' },
+      { path: 'src/features/blueprint/registry/rules.ts', role: '登记：核心规则' },
+      { path: 'src/features/blueprint/registry/bricks.ts', role: '登记：积木' },
+      { path: 'src/features/blueprint/registry/process.ts', role: '登记：每块积木要过的六道工序' },
+      { path: 'src/features/blueprint/registry/modules/public.ts', role: '登记：公共层的模块' },
+      { path: 'src/features/blueprint/registry/modules/account.ts', role: '登记：账户层的模块' },
+      { path: 'src/features/blueprint/registry/modules/project.ts', role: '登记：项目层的模块' },
+      { path: 'src/features/blueprint/registry/modules/trust.ts', role: '登记：声誉的模块' },
+      { path: 'src/features/blueprint/registry/modules/operations.ts', role: '登记：运营后台的模块' },
+      { path: 'src/features/blueprint/registry/modules/engines.ts', role: '登记：规则引擎的模块' },
+      { path: 'src/features/blueprint/registry/modules/foundation.ts', role: '登记：通用底座的模块' },
+      { path: 'src/features/blueprint/registry/modules/engineering.ts', role: '登记：工程支撑的模块' },
+      {
+        path: 'src/features/blueprint/components/BlueprintShell.tsx',
+        role: '工程图各页共用的页头、导航、页脚'
+      },
+      { path: 'src/features/blueprint/components/StatusMark.tsx', role: '建设状态的标记和文字' },
+      { path: 'src/features/blueprint/components/ModuleTile.tsx', role: '总览和系统页上的模块方块' },
+      { path: 'src/features/blueprint/components/ModuleChip.tsx', role: '指向某个模块的小标签' },
+      { path: 'src/features/blueprint/components/Panel.tsx', role: '带标题的内容区块' },
+      { path: 'src/features/blueprint/components/format.ts', role: '序号等通用文字格式' },
+      { path: 'src/features/blueprint/pages/OverviewPage.tsx', role: '总览页' },
+      { path: 'src/features/blueprint/pages/SystemPage.tsx', role: '系统页' },
+      { path: 'src/features/blueprint/pages/ModulePage.tsx', role: '模块页' },
+      { path: 'src/features/blueprint/pages/FlowListPage.tsx', role: '流程列表页' },
+      { path: 'src/features/blueprint/pages/FlowPage.tsx', role: '流程页' },
+      { path: 'src/features/blueprint/pages/RulesPage.tsx', role: '核心规则页' },
+      { path: 'src/features/blueprint/pages/BricksPage.tsx', role: '积木进度页' },
+      { path: 'src/features/blueprint/islands/flow-highlight.ts', role: '总览页上选流程、高亮模块的交互' }
+    ],
+    tests: [
+      'tests/features/blueprint/service.test.ts',
+      'tests/features/blueprint/routes.test.ts',
+      'tests/features/blueprint/schema.test.ts'
+    ]
+  }),
+  defineModule({
+    id: 'quality',
+    systemId: 'engineering',
+    name: '质量闸门',
+    summary:
+      '每块积木收尾时执行的检查：模块边界有没有被破坏，工程图与代码、文档是否一致，页面在真实浏览器里是否正常。',
+    bricks: ['B00'],
+    status: 'built',
+    directory: 'tests/architecture',
+    responsibilities: [
+      '检查七条依赖规则：谁可以引用谁',
+      '检查工程图登记表：编号是否对得上，登记的目录和文件是否真实存在，有没有漏登记的',
+      '检查登记表与文档：核心规则、积木清单、六道工序三张表逐条一致',
+      '浏览器走查：在真实浏览器里逐页打开、点一遍交互、截图，供工序 G5 使用',
+      '各功能自己的测试放在 tests 下与 src 对应的目录里，登记在各自的模块上'
+    ],
+    files: [
+      { path: 'tests/architecture/source-files.ts', role: '读取源码文件的辅助函数' },
+      { path: 'tests/architecture/dependency-rules.ts', role: '依赖规则的检查器' },
+      { path: 'tests/architecture/dependency-rules.test.ts', role: '检查器自身的测试，以及对真实代码的检查' },
+      {
+        path: 'tests/architecture/blueprint-registry.test.ts',
+        role: '工程图登记表与代码、文档的一致性检查'
+      },
+      { path: 'tests/support/database.ts', role: '测试用的本地数据库：每个测试文件一个全新的空库' },
+      { path: 'tests/walkthrough/walk.ts', role: '浏览器走查脚本：逐页打开、检查交互、截图' }
+    ]
+  }),
+  defineModule({
+    id: 'build',
+    systemId: 'engineering',
+    name: '构建与配置',
+    summary: '怎样检查、测试、打包和在本地运行。',
+    bricks: ['B00'],
+    status: 'built',
+    directory: '.',
+    responsibilities: [
+      '两步构建：先打包浏览器交互块和样式，再打包服务端',
+      '三套类型检查：服务端、浏览器、工具与测试',
+      '一条命令 npm run check 依次执行格式检查、类型检查、测试、构建',
+      '一条命令 npm run walk 对正在运行的本地站点做浏览器走查'
+    ],
+    files: [
+      { path: 'package.json', role: '依赖和命令' },
+      { path: 'vite.config.ts', role: '构建配置' },
+      { path: 'vitest.config.ts', role: '自动测试配置' },
+      { path: 'tsconfig.base.json', role: '类型检查的共用设置' },
+      { path: 'tsconfig.server.json', role: '服务端代码的类型检查范围' },
+      { path: 'tsconfig.web.json', role: '浏览器交互块的类型检查范围' },
+      { path: 'tsconfig.tools.json', role: '测试和配置文件的类型检查范围' },
+      { path: 'tsconfig.json', role: '供编辑器使用的总配置' },
+      { path: 'types/globals.d.ts', role: '构建时注入的全局常量的类型声明' },
+      { path: 'wrangler.jsonc', role: 'Cloudflare 配置：数据库绑定等' },
+      { path: 'ecosystem.config.cjs', role: '本地运行配置' },
+      { path: '.prettierrc.json', role: '代码格式的统一设置' },
+      { path: '.prettierignore', role: '不参与格式检查的文件' },
+      { path: 'public/favicon.svg', role: '网站图标，原样发布' }
+    ]
+  })
+]

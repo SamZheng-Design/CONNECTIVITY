@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "types": ["node", "@cloudflare/workers-types"]
+  },
+  "include": ["tests", "types", "vite.config.ts", "vitest.config.ts"]
+}

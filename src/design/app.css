@@ -1,0 +1,27 @@
+/*
+ * 全站样式入口。构建时由 Tailwind 生成 dist/static/app.css。
+ * 只放三样东西：Tailwind 本体、设计变量、极少量 Tailwind 表达不了的自定义规则。
+ */
+@import 'tailwindcss';
+@import './tokens.css';
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* 键盘操作时的焦点框，全站一种样式 */
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+/* 斜纹底：表示"建设中" */
+@utility hatch {
+  background-image: repeating-linear-gradient(135deg, var(--color-line-strong) 0 1px, transparent 1px 7px);
+}

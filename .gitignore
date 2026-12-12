@@ -31,3 +31,8 @@ lerna-debug.log*
 
 # misc
 .DS_Store
+dist
+node_modules
+
+# 浏览器走查的截图
+.walkthrough/

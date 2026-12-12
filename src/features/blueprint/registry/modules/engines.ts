@@ -1,0 +1,119 @@
+/**
+ * 工程图登记表：规则引擎的模块。
+ * 这些模块是纯计算：不碰数据库、网络和页面，服务端与浏览器共用。
+ */
+import { defineModule } from '../define'
+import type { ModuleDefinition } from '../types'
+
+export const ENGINE_MODULES: ModuleDefinition[] = [
+  defineModule({
+    id: 'domain-money',
+    systemId: 'engines',
+    name: '金额与分摊',
+    summary: '金额的表示，以及把一笔钱分给多方的算法。',
+    bricks: ['B06'],
+    status: 'planned',
+    directory: 'src/domain/money',
+    responsibilities: [
+      '金额统一用整数“分”表示',
+      '按权重分摊，保证各方之和严格等于总额',
+      '金额的格式化与解析'
+    ],
+    rules: ['R7']
+  }),
+  defineModule({
+    id: 'domain-model',
+    systemId: 'engines',
+    name: '经营账计算',
+    summary: '由参数算出收入、成本、利润、现金和回收指标。',
+    bricks: ['B06'],
+    status: 'planned',
+    directory: 'src/domain/model',
+    responsibilities: [
+      '逐期计算收入、成本、利润、现金',
+      '回本期、盈亏平衡、累计净收益等指标',
+      '悲观、基准、乐观三种情景，以及单个参数的敏感性',
+      '参数的来源标注和与模板的差异比较'
+    ],
+    rules: ['R9', 'R10'],
+    dependsOn: ['domain-money']
+  }),
+  defineModule({
+    id: 'domain-terms',
+    systemId: 'engines',
+    name: '角色条款与参与账',
+    summary: '角色条款的结构，以及由经营账算出各角色、各参与方所得的算法。',
+    bricks: ['B07'],
+    status: 'planned',
+    directory: 'src/domain/terms',
+    responsibilities: [
+      '定义四种收益形式：固定报酬、收入分成、债权（约定回报）、股权（剩余分配）',
+      '按分配顺序把每期的钱逐层分给各角色',
+      '角色内按数量线性换算到每个参与',
+      '校验角色条款是否自洽'
+    ],
+    rules: ['R1', 'R2', 'R3', 'R4', 'R13'],
+    dependsOn: ['domain-money', 'domain-model']
+  }),
+  defineModule({
+    id: 'domain-settlement',
+    systemId: 'engines',
+    name: '结算计算',
+    summary: '由一期的实际经营数据算出可分配现金和每个参与的应得。',
+    bricks: ['B12'],
+    status: 'planned',
+    directory: 'src/domain/settlement',
+    responsibilities: [
+      '由收入算到利润，再算到可分配现金',
+      '按合约条款算出每个参与本期的应得',
+      '应得与已付的差异计算'
+    ],
+    rules: ['R2', 'R3', 'R7', 'R9'],
+    dependsOn: ['domain-money', 'domain-terms']
+  }),
+  defineModule({
+    id: 'domain-lifecycle',
+    systemId: 'engines',
+    name: '阶段流转',
+    summary: '项目有哪些阶段、怎样流转，以及每个阶段各身份现在该做的那一件事。',
+    bricks: ['B05'],
+    status: 'planned',
+    directory: 'src/domain/lifecycle',
+    responsibilities: [
+      '定义阶段和允许的流转，包括回退和终止',
+      '判定进入下一阶段的条件是否满足',
+      '给出某个阶段、某种身份在行动面板上该看到的动作'
+    ],
+    rules: ['R5']
+  }),
+  defineModule({
+    id: 'domain-permissions',
+    systemId: 'engines',
+    name: '权限判定',
+    summary: '谁能看什么、谁能做什么，全站只有这一处判定。',
+    bricks: ['B02', 'B03', 'B05'],
+    status: 'planned',
+    directory: 'src/domain/permissions',
+    responsibilities: [
+      '按三层判断：账户是否登录、当前代表哪个主体、该主体在项目里是什么身份',
+      '认证级别与动作的对应关系',
+      '项目内成员全透明、项目外只见摘要'
+    ],
+    rules: ['R12']
+  }),
+  defineModule({
+    id: 'domain-reputation',
+    systemId: 'engines',
+    name: '积分计算',
+    summary: '由履约事件和互评算出各项积分。',
+    bricks: ['B13'],
+    status: 'planned',
+    directory: 'src/domain/reputation',
+    responsibilities: [
+      '信用分：只看是否守约，经营不及预期不扣分',
+      '分项能力分：按角色类别看结果',
+      '评级分：来自成员互评',
+      '总分的合成，以及每个分数的样本数'
+    ]
+  })
+]
