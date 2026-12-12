@@ -18,10 +18,10 @@ const BLUEPRINT_PAGES: string[] = [
 ]
 
 /**
- * 不登录就能打开的全部页面地址：工程图各页、组件陈列页、登录页。每新增一个页面，加进这里。
+ * 不登录就能打开的全部页面地址：平台首页、登录页、组件陈列页、工程图各页。每新增一个页面，加进这里。
  * 需要登录或需要数据库的页面（登录第二步、账户页）在各功能自己的测试里覆盖。
  */
-const ALL_PAGES: string[] = [...BLUEPRINT_PAGES, '/showcase', '/login']
+const ALL_PAGES: string[] = ['/', '/login', '/showcase', ...BLUEPRINT_PAGES]
 
 /** 去掉网址里的参数，只留路径。 */
 function pathOf(link: string): string {
@@ -36,10 +36,34 @@ function internalLinks(page: string): string[] {
 }
 
 describe('应用入口', () => {
-  it('根网址跳到工程图', async () => {
+  it('根网址打开的是平台首页，不是工程图，也不跳转', async () => {
     const response = await app.request('/')
-    expect(response.status).toBe(302)
-    expect(response.headers.get('location')).toBe('/blueprint')
+    const page = await response.text()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('location')).toBeNull()
+    expect(page).toContain('<title>首页 · DeepConnect</title>')
+    expect(page).toContain('data-block="home/Intro"')
+    expect(page).toContain('data-block="layouts/SiteHeader"')
+    expect(page).not.toContain('data-block="blueprint/')
+    expect(page).not.toContain('产品结构总览')
+  })
+
+  it('工程图是内部工具：给访问者看的页面上只有页脚的“开发期入口”指向它，页头和正文里没有', async () => {
+    // 组件陈列页不在此列：它自己也是内部页面，上面有一个指向工程图的链接样品。
+    for (const path of ['/', '/login']) {
+      const page = await (await app.request(path)).text()
+      const footerStart = page.indexOf('data-block="layouts/SiteFooter"')
+      expect(footerStart, path).toBeGreaterThan(-1)
+      expect(page.slice(0, footerStart), path).not.toContain('href="/blueprint')
+      expect(page.slice(footerStart), path).toContain('href="/blueprint"')
+    }
+  })
+
+  it('工程图自己写明是内部工具，并有回平台首页的链接', async () => {
+    const page = await (await app.request('/blueprint')).text()
+    expect(page).toContain('工程图 · 内部工具')
+    expect(page).toContain('<a href="/" ')
+    expect(page).toContain('平台首页')
   })
 
   it('每个页面都带请求编号，引用同一份带构建编号的样式，并带上调试开关', async () => {
@@ -70,12 +94,12 @@ describe('应用入口', () => {
     }
     const known = ['layouts', ...REGISTRY.modules.map((module) => module.directory.split('/').pop() ?? '')]
     expect([...owners].filter((owner) => !known.includes(owner))).toEqual([])
-    expect([...owners]).toEqual(expect.arrayContaining(['auth', 'blueprint', 'layouts', 'showcase']))
+    expect([...owners]).toEqual(expect.arrayContaining(['auth', 'blueprint', 'home', 'layouts', 'showcase']))
   })
 
   it('没带登录凭证的请求不访问数据库：没有数据库也能打开页面', async () => {
     // 这里的请求都没有传运行环境。只要有一处去读数据库，就会报错而不是返回 200。
-    for (const path of ['/showcase', '/login', '/blueprint']) {
+    for (const path of ['/', '/showcase', '/login', '/blueprint']) {
       expect((await app.request(path)).status, path).toBe(200)
     }
   })

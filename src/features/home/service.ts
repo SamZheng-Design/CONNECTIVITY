@@ -1,0 +1,133 @@
+/**
+ * 首页的业务流程。
+ *
+ * 负责：把首页需要的内容整理好：访问者现在该做的那一件事、协作怎样进行、平台有哪些入口以及各自开没开。
+ * 不负责：页面长什么样（见 pages/ 和 components/）。
+ *
+ * 首页是平台的门面。项目流在积木 B05 建成；在那之前这里不放任何编出来的项目，
+ * 只照实说平台是什么、现在开放了什么。入口开没开直接取自全站导航，不在这里另记一份。
+ */
+import { ACCOUNT_PATHS, LOGIN_ENTRY, SITE_NAVIGATION } from '../../layouts/navigation'
+import type { SiteSection } from '../../layouts/navigation'
+import { SUBJECT_KIND_LABELS } from '../../platform/viewer'
+import type { Viewer } from '../../platform/viewer'
+
+/** 首页顶部的那一个主要动作。没登录是去登录；登录之后是去账户页。 */
+export type HomeAction =
+  | { kind: 'sign_in'; href: string }
+  | {
+      kind: 'account'
+      href: string
+      /** 现在代表的身份的名称。 */
+      actingName: string
+      /** 现在代表的身份的种类：个人或企业。 */
+      actingKind: string
+    }
+
+/** 协作过程里的一步。 */
+export type HomeStep = {
+  /** 从 1 开始。 */
+  number: number
+  title: string
+  text: string
+}
+
+/** 平台的一个入口。 */
+export type HomeEntry = {
+  key: string
+  label: string
+  /** 这个入口里有什么。 */
+  description: string
+  href: string
+  /** 是否已经开放。没开放的入口在页面上不是链接。 */
+  available: boolean
+}
+
+export type HomeView = {
+  action: HomeAction
+  steps: HomeStep[]
+  entries: HomeEntry[]
+  /** 已经开放的入口数。 */
+  openCount: number
+}
+
+/** 项目流在首页上的锚点。“项目”这个入口指向它，而不是再指回首页自己。 */
+export const PROJECT_FEED_ANCHOR = 'projects'
+
+/** 协作怎样进行。内容来自 docs/PRE-SETTING.md 第 1 节的产品定义，不涉及任何具体项目。 */
+const STEPS: Omit<HomeStep, 'number'>[] = [
+  {
+    title: '发起',
+    text: '发起方从生意库里选一个经营模型，建立项目，列出这门生意需要哪些角色。发起方只是其中一个职能角色。'
+  },
+  {
+    title: '组局',
+    text: '参与方承担角色，贡献资金、人力、时间、渠道或专业技能。条款定在角色上；一个人承担多个角色时，每个角色分别计算。'
+  },
+  {
+    title: '确认与签约',
+    text: '成员共享项目信息，磋商各自的条款。条件谈定后，各方在平台上按标准合约签约。'
+  },
+  {
+    title: '到位与分账',
+    text: '签约后设立虚拟 SPV 和项目账户。钱按合约进出，按期把固定报酬、债权回报、收入分成和股权分配分给各方。'
+  }
+]
+
+/** 主导航每个栏目里有什么。每新增一个栏目，这里必须跟着加一条，否则类型检查不过。 */
+const SECTION_DESCRIPTIONS: Record<SiteSection, string> = {
+  projects: '公开项目的卡片流，每张卡片一个主数字，可以按行业和阶段筛选。',
+  library: '经营模型的模板库，按行业、业务、细分业务逐层展开，可以从模板发起项目。',
+  marketplace: '正在募资的项目，可以并排比较各方的账。',
+  'track-record': '平台的累计数据、已完成的项目和每一期的分账记录。',
+  plaza: '供需帖和平台动态：找角色、找项目。',
+  about: 'DeepConnect 是什么、怎样运作。'
+}
+
+/**
+ * 首页需要的全部数据。
+ * @param viewer 当前登录的访问者；没登录时为 null
+ */
+export function getHome(viewer: Viewer | null): HomeView {
+  const action: HomeAction =
+    viewer === null
+      ? { kind: 'sign_in', href: LOGIN_ENTRY.href }
+      : {
+          kind: 'account',
+          href: ACCOUNT_PATHS.account,
+          actingName: viewer.acting.name,
+          actingKind: SUBJECT_KIND_LABELS[viewer.acting.kind]
+        }
+
+  const entries: HomeEntry[] = [
+    {
+      key: LOGIN_ENTRY.key,
+      label: '登录与注册',
+      description: '手机号加验证码。第一次登录的手机号自动注册，不需要另外填资料。',
+      href: LOGIN_ENTRY.href,
+      available: LOGIN_ENTRY.available
+    },
+    {
+      key: 'account',
+      label: '账户与身份',
+      description: '查看和切换“我现在代表谁”：自己，或者所代表的企业。添加企业、修改称呼。需要登录。',
+      href: ACCOUNT_PATHS.account,
+      // 账户页与登录是同一块积木建成的，开没开跟着登录入口走。
+      available: LOGIN_ENTRY.available
+    },
+    ...SITE_NAVIGATION.map((entry) => ({
+      key: entry.key,
+      label: entry.label,
+      description: SECTION_DESCRIPTIONS[entry.key],
+      href: entry.key === 'projects' ? `#${PROJECT_FEED_ANCHOR}` : entry.href,
+      available: entry.available
+    }))
+  ]
+
+  return {
+    action,
+    steps: STEPS.map((step, index) => ({ ...step, number: index + 1 })),
+    entries,
+    openCount: entries.filter((entry) => entry.available).length
+  }
+}

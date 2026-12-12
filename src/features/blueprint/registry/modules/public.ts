@@ -9,18 +9,30 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
     id: 'home',
     systemId: 'public',
     name: '首页',
-    summary: '平台的门面：一进来就是项目流。',
-    bricks: ['B05'],
-    status: 'planned',
+    summary: '平台的门面：打开网站第一眼看到的页面。一进来就是项目流。',
+    bricks: ['B02', 'B05'],
+    status: 'building',
     directory: 'src/features/home',
     responsibilities: [
-      '展示公开项目的卡片流，每张卡一个主数字（成局进度）',
-      '按 Sector 和项目阶段筛选',
-      '展示广场最新供需和最近分账记录的摘要'
+      '已建成（B02）：说明平台是什么；给出访问者现在该做的那一件事（没登录是登录，登录后是账户与身份）',
+      '已建成（B02）：说明协作怎样进行；列出平台的全部入口以及各自开没开，开没开直接取自全站导航',
+      '已建成（B02）：项目流的位置留好了，现在是空状态，不放编出来的项目',
+      '待建（B05）：展示公开项目的卡片流，每张卡一个主数字（成局进度）；按 Sector 和项目阶段筛选',
+      '待建（B13、B14 之后）：展示广场最新供需和最近分账记录的摘要'
     ],
     pages: [{ path: '/', name: '首页', access: '所有人' }],
     rules: ['R12'],
-    dependsOn: ['projects', 'library', 'plaza', 'reputation', 'layouts', 'design']
+    dependsOn: ['projects', 'library', 'plaza', 'reputation', 'layouts', 'design', 'platform'],
+    files: [
+      { path: 'src/features/home/index.ts', role: '对外出口' },
+      { path: 'src/features/home/routes.tsx', role: '网址' },
+      { path: 'src/features/home/service.ts', role: '整理首页的内容：主要动作、协作的几步、入口清单' },
+      { path: 'src/features/home/pages/HomePage.tsx', role: '首页' },
+      { path: 'src/features/home/components/ProjectFeed.tsx', role: '项目流。现在只有空状态' },
+      { path: 'src/features/home/components/CollaborationSteps.tsx', role: '协作怎样进行：按先后排开的几步' },
+      { path: 'src/features/home/components/EntryList.tsx', role: '平台的入口：名称、里面有什么、开没开' }
+    ],
+    tests: ['tests/features/home/service.test.ts', 'tests/features/home/routes.test.ts']
   }),
   defineModule({
     id: 'library',

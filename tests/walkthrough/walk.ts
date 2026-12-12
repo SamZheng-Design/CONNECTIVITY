@@ -112,6 +112,7 @@ async function screenshot(page: Page, name: string): Promise<void> {
 /** 第一件事：逐页打开。 */
 async function walkAllPages(browser: Browser, registry: RegistrySnapshot): Promise<number> {
   const paths = [
+    '/',
     '/showcase',
     '/login',
     '/blueprint',
@@ -597,6 +598,24 @@ async function walkAccount(browser: Browser): Promise<void> {
     const summary = page.locator('details[data-menu] summary')
     const actingName = page.locator('[data-acting-name]')
 
+    // 零、从平台首页出发：根网址打开的是首页，不是工程图；点首页上的“登录或注册”到登录页。
+    await visit(page, '/', label)
+    if (
+      new URL(page.url()).pathname !== '/' ||
+      (await page.locator('[data-block="home/Intro"]').count()) !== 1
+    ) {
+      report(label, `根网址打开的应是平台首页，实际在 ${page.url()}`)
+    }
+    if (
+      (await page
+        .locator('main a[data-nav-available="false"], main [data-home-entry][data-available="false"] a')
+        .count()) > 0
+    ) {
+      report(label, '首页上有尚未开放的入口仍然是链接')
+    }
+    await page.locator('[data-home-action="sign_in"]').click()
+    await page.waitForURL((url) => url.pathname === '/login')
+
     // 一、注册。登录页上页头的“登录”不带回去的地址；登录凭证脚本读不到。
     await visit(page, '/login', label)
     if ((await page.locator('[data-nav-entry="login"]').getAttribute('href')) !== '/login') {
@@ -759,6 +778,17 @@ async function walkAccount(browser: Browser): Promise<void> {
       report(label, '重新登录之后，称呼应是改过的那个')
     }
 
+    // 八之二、登录之后回到首页：主要动作换成“账户与身份”，并写着当前身份；点标志回首页。
+    await page.locator('[data-block="layouts/SiteHeader"] a[aria-label="DeepConnect 首页"]').click()
+    await page.waitForURL((url) => url.pathname === '/')
+    if (!((await page.locator('[data-home-acting]').textContent()) ?? '').includes(personName)) {
+      report(label, '登录之后的首页上，没有写出当前身份')
+    }
+    if ((await page.locator('[data-home-action="sign_in"]').count()) !== 0) {
+      report(label, '登录之后的首页上，不应再有“登录或注册”')
+    }
+    await screenshot(page, `${viewport.name}-home-signed-in`)
+
     // 九、第二步的页面单独截一张：换一个号码，只走到显示验证码那一步。
     await context.clearCookies()
     await visit(page, '/login', label)
@@ -780,6 +810,7 @@ async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Pr
   const longestFlow = [...registry.flows].sort((a, b) => b.steps.length - a.steps.length)[0]
 
   const shots: { name: string; path: string }[] = [
+    { name: 'home', path: '/' },
     { name: 'showcase', path: '/showcase' },
     { name: 'overview', path: '/blueprint' },
     { name: 'system-project', path: '/blueprint/systems/project' },

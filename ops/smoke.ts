@@ -100,11 +100,11 @@ await probe('健康检查', '/api/health', (response, body) => {
   return expectResponse(response, 200, 'application/json')
 })
 
-await probe('根网址', '/', (response) => {
-  const location = response.headers.get('location') ?? ''
-  const isRedirect = response.status === 302 && location.endsWith('/blueprint')
-  const isPage = response.status === 200
-  return isRedirect || isPage ? null : `应为页面或跳转，实际 ${response.status} ${location}`
+await probe('平台首页', '/', (response, body) => {
+  if (!body.includes('data-block="home/Intro"') || !body.includes('data-block="layouts/SiteHeader"')) {
+    return '根网址打开的不是平台首页，或者没有套上页头'
+  }
+  return expectResponse(response, 200, 'text/html')
 })
 
 const overview = await probe('工程图总览', '/blueprint', (response, body) => {

@@ -7,6 +7,7 @@
 import { Hono } from 'hono'
 import { authRoutes, installSession } from './features/auth'
 import { blueprintRoutes } from './features/blueprint'
+import { homeRoutes } from './features/home'
 import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
 import { ErrorPage } from './layouts/ErrorPage'
@@ -34,6 +35,7 @@ installSession(app)
 
 // 挂载各功能
 app.route('/', systemRoutes)
+app.route('/', homeRoutes)
 app.route('/', authRoutes)
 app.route('/', blueprintRoutes)
 app.route('/', showcaseRoutes)

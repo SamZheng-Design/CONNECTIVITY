@@ -40,7 +40,7 @@ export function BlueprintShell(props: BlueprintShellProps) {
         >
           <a href="/blueprint" class="flex items-baseline gap-3">
             <span class="text-[15px] font-medium tracking-tight">DeepConnect Connectivity</span>
-            <span class="text-xs tracking-label text-ink-mute">工程图</span>
+            <span class="text-xs tracking-label text-ink-mute">工程图 · 内部工具</span>
           </a>
           <nav class="flex items-baseline gap-6 text-sm" aria-label="工程图导航">
             {NAVIGATION.map((item) => (
@@ -72,6 +72,9 @@ export function BlueprintShell(props: BlueprintShellProps) {
             本图由代码里的登记表生成，登记表在 <span class="font-mono">src/features/blueprint/registry</span>
           </span>
           <span class="flex flex-wrap gap-x-6 gap-y-2">
+            <a href="/" class="underline underline-offset-4 hover:text-ink">
+              平台首页
+            </a>
             <a href="/showcase" class="underline underline-offset-4 hover:text-ink">
               组件陈列
             </a>

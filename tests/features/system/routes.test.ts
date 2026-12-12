@@ -162,10 +162,9 @@ describe('数据库访问', () => {
   })
 })
 
-describe('GET /', () => {
-  it('首页上线前，临时跳转到工程图', async () => {
+describe('根网址', () => {
+  it('不归系统状态功能管：它是平台首页，由首页功能负责', async () => {
     const response = await systemRoutes.request('/')
-    expect(response.status).toBe(302)
-    expect(response.headers.get('location')).toBe('/blueprint')
+    expect(response.status).toBe(404)
   })
 })

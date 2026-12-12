@@ -19,7 +19,7 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       '挂载各功能的网址',
       '每新增一个功能，在这里加一行'
     ],
-    dependsOn: ['platform', 'layouts', 'system', 'auth', 'blueprint', 'showcase'],
+    dependsOn: ['platform', 'layouts', 'system', 'home', 'auth', 'blueprint', 'showcase'],
     files: [{ path: 'src/index.tsx', role: '应用入口' }],
     tests: ['tests/app.test.ts']
   }),
@@ -33,13 +33,9 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     directory: 'src/features/system',
     responsibilities: [
       '报告站点是否正常、数据库是否连通、当前运行的是哪次构建',
-      '核对数据库里应当有的表是否都在；缺表说明迁移没有执行，站点算不正常',
-      '首页上线前，把根网址临时带到工程图'
+      '核对数据库里应当有的表是否都在；缺表说明迁移没有执行，站点算不正常'
     ],
-    pages: [
-      { path: '/api/health', name: '健康检查', access: '所有人' },
-      { path: '/', name: '临时跳转到工程图（首页上线后移除）', access: '所有人' }
-    ],
+    pages: [{ path: '/api/health', name: '健康检查', access: '所有人' }],
     dependsOn: ['platform'],
     files: [
       { path: 'src/features/system/index.ts', role: '对外出口' },

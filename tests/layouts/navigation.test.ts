@@ -73,7 +73,7 @@ describe('入口开没开，与积木和真实页面一致', () => {
   it('没开放的入口，陈列页上没有任何指向它的链接', async () => {
     const page = await (await app.request('/showcase')).text()
     const linked = [...page.matchAll(/<a [^>]*href="([^"#?]*)/g)].map((match) => match[1] ?? '')
-    // 根网址例外：标志指向首页，首页上线前由 system 功能临时带到工程图。
+    // 根网址例外：标志指向首页，首页本身已经能打开。没开放的是导航里“项目”这一栏（项目流在 B05 建成）。
     const leaked = ALL_ENTRIES.filter((entry) => !entry.available && entry.href !== '/')
       .filter((entry) => linked.includes(entry.href))
       .map((entry) => entry.href)
