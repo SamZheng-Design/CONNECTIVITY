@@ -18,6 +18,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../../platform/env'
 import { forbiddenError, notFoundError } from '../../platform/errors'
+import { readForm } from '../../platform/forms'
 import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { RETURN_TO_PARAMETER, sanitizeReturnTo, withReturnTo } from '../../platform/return-to'
 import { getSmsProvider } from '../../providers/sms'
@@ -56,15 +57,6 @@ const SEND_FAILED: PageNotice = {
   tone: 'error',
   title: '验证码没有发出去。',
   text: '请稍后再试一次。'
-}
-
-/** 读出表单里的各项。文件之类不是文字的项一律当作没填。 */
-async function readForm(context: Context<AppEnv>): Promise<(name: string) => string> {
-  const body = await context.req.parseBody()
-  return (name) => {
-    const value = body[name]
-    return typeof value === 'string' ? value : ''
-  }
 }
 
 /** 需要登录的表单被没登录的人提交时：带去登录，登录之后到账户页。 */
@@ -255,6 +247,15 @@ authRoutes.post(AUTH_PATHS.personName, async (context) => {
     )
   }
   const result = await renamePerson(context.env.DB, viewer, name.value, operationOf(context))
+  if (result.status === 'locked') {
+    return context.html(
+      <AccountPage
+        viewer={viewer}
+        rename={{ value: form('name'), error: '这个身份已经实名，称呼以认证的姓名为准，不能修改。' }}
+      />,
+      UNPROCESSABLE
+    )
+  }
   return context.redirect(
     result.status === 'renamed' ? withNotice(AUTH_PATHS.account, 'renamed') : AUTH_PATHS.account,
     SEE_OTHER

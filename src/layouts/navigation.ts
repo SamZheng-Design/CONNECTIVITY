@@ -9,6 +9,8 @@
  * 入口是否开放，必须与它那块积木是否完成一致；开放的入口必须真的能打开。
  */
 
+import { GATE_PATHS } from '../platform/gate'
+
 /** 页头主导航的栏目。 */
 export type SiteSection = 'projects' | 'library' | 'marketplace' | 'track-record' | 'plaza' | 'about'
 
@@ -37,15 +39,29 @@ export const SITE_NAVIGATION: NavigationEntry<SiteSection>[] = [
 export const LOGIN_ENTRY: NavigationEntry<'login'> = {
   key: 'login',
   label: '登录',
-  href: '/login',
+  href: GATE_PATHS.signIn,
   available: true,
   brick: 'B02'
 }
+
+/** 认证的入口：个人实名、企业认证、经办人授权。需要登录，所以不在主导航里，在身份菜单和账户页上。 */
+export const VERIFY_ENTRY: NavigationEntry<'verify'> = {
+  key: 'verify',
+  label: '认证',
+  href: GATE_PATHS.verify,
+  available: true,
+  brick: 'B03'
+}
+
+/** 运营后台的入口。只有运营人员的身份菜单里才出现。 */
+export const ADMIN_ENTRY: { label: string; href: string } = { label: '运营后台', href: '/admin' }
 
 /** 登录之后页头右侧菜单用到的网址。账户功能的路由也从这里取，两边不会写岔。 */
 export const ACCOUNT_PATHS = {
   /** 账户与身份页。 */
   account: '/me/account',
+  /** 认证页。 */
+  verify: VERIFY_ENTRY.href,
   /** 切换身份（提交表单）。 */
   identity: '/identity',
   /** 退出登录（提交表单）。 */

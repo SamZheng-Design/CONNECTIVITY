@@ -91,6 +91,7 @@ const SAMPLE_VIEWER: Viewer = {
   sessionId: 'sample-session',
   phoneMasked: '138****0000',
   sessionExpiresAt: '2027-01-11T13:30:00.000Z',
+  staff: false,
   acting: {
     id: 'sample-company-a',
     kind: 'company',

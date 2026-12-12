@@ -1,7 +1,8 @@
 /**
  * 页头右侧的身份菜单。登录之后才出现。
  *
- * 负责：显示“我现在代表谁”；列出可以代表的全部身份并切换；去账户页；退出登录。
+ * 负责：显示“我现在代表谁”；列出可以代表的全部身份并切换；去账户页、认证页；退出登录。
+ *       运营人员另有一项“运营后台”。
  * 不负责：切换和退出怎样执行（见 src/features/auth）。这里只是把表单提交到 navigation.ts 里约定的网址。
  *
  * 用浏览器自带的 <details> 做展开和收起，不依赖脚本也能用。
@@ -14,7 +15,7 @@ import { cx } from '../design/ui/shared'
 import { RETURN_TO_PARAMETER } from '../platform/return-to'
 import { SUBJECT_KIND_LABELS } from '../platform/viewer'
 import type { Viewer, ViewerSubject } from '../platform/viewer'
-import { ACCOUNT_PATHS } from './navigation'
+import { ACCOUNT_PATHS, ADMIN_ENTRY, VERIFY_ENTRY } from './navigation'
 
 type IdentityMenuProps = {
   viewer: Viewer
@@ -96,6 +97,16 @@ export function IdentityMenu(props: IdentityMenuProps) {
           <a href={ACCOUNT_PATHS.account} class={ITEM}>
             账户与身份
           </a>
+          {VERIFY_ENTRY.available && (
+            <a href={VERIFY_ENTRY.href} class={ITEM} data-menu-verify>
+              {VERIFY_ENTRY.label}
+            </a>
+          )}
+          {viewer.staff && (
+            <a href={ADMIN_ENTRY.href} class={ITEM} data-menu-admin>
+              {ADMIN_ENTRY.label}
+            </a>
+          )}
           <form method="post" action={ACCOUNT_PATHS.logout}>
             <button type="submit" class={ITEM} data-sign-out>
               退出登录

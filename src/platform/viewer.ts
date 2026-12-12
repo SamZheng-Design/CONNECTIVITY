@@ -39,6 +39,8 @@ export type Viewer = {
   phoneMasked: string
   /** 这次登录保持到什么时候，存储格式的时间。 */
   sessionExpiresAt: string
+  /** 是不是运营人员。运营人员可以进运营后台。 */
+  staff: boolean
   /** 现在代表的主体。签约、出资、收款都以它的名义。 */
   acting: ViewerSubject
   /** 可以代表的全部主体：自己的个人主体排第一，后面是所代表的企业。 */

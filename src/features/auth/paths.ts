@@ -15,6 +15,8 @@ export const AUTH_PATHS = {
   identity: ACCOUNT_PATHS.identity,
   /** 账户与身份页。 */
   account: ACCOUNT_PATHS.account,
+  /** 认证页。由认证功能负责；账户页上只放一个去那里的入口。 */
+  verify: ACCOUNT_PATHS.verify,
   /** 添加企业（提交表单）。 */
   companies: `${ACCOUNT_PATHS.account}/companies`,
   /** 改个人身份的称呼（提交表单）。 */

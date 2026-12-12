@@ -2,12 +2,12 @@
  * 账户与身份页。登录之后才能看。
  *
  * 从上到下：这次登录的概况；我可以代表的全部身份（在这里切换）；改个人身份的称呼；添加企业；退出登录。
- * 认证状态的办理入口由认证功能（积木 B03）加到这一页上。
+ * 认证在认证页办理（见 src/features/verification）；这一页只写明当前身份的级别，并给出去那里的入口。
  */
 import { ACCESS_LEVEL_LABELS } from '../../../domain/permissions/levels'
 import { IDENTITY_SCOPE_LABELS } from '../../../domain/permissions/representation'
 import { formatDateTime } from '../../../design/format/datetime'
-import { Button } from '../../../design/ui/Button'
+import { Button, ButtonLink } from '../../../design/ui/Button'
 import { DescriptionList } from '../../../design/ui/DescriptionList'
 import { Notice } from '../../../design/ui/Notice'
 import { PageHeading, Section } from '../../../design/ui/Page'
@@ -96,7 +96,15 @@ export function AccountPage(props: AccountPageProps) {
         </Section>
 
         <Section id="name" eyebrow="02" title="称呼" description="你的个人身份在平台上显示的名字。">
-          <RenameForm value={props.rename?.value ?? person?.name ?? ''} error={props.rename?.error} />
+          {person !== undefined && person.level !== 'registered' && props.rename === undefined ? (
+            <div class="max-w-3xl" data-block="auth/NameLocked">
+              <Notice title={`称呼：${person.name}`}>
+                你的个人身份已经实名，称呼以认证的姓名为准，不能自己修改。
+              </Notice>
+            </div>
+          ) : (
+            <RenameForm value={props.rename?.value ?? person?.name ?? ''} error={props.rename?.error} />
+          )}
         </Section>
 
         <Section
@@ -114,10 +122,18 @@ export function AccountPage(props: AccountPageProps) {
           title="认证"
           description="实名和企业认证决定一个身份能做什么。"
         >
-          <div class="max-w-3xl">
-            <Notice title="认证尚未开放。">
-              现在每个身份都是“已注册”级别：可以登录、切换身份。发起项目、确认方案需要“已实名”，
-              签约、出资、收款需要“已开户”。个人实名和企业认证开放后，入口会出现在这里。
+          <div class="max-w-3xl" data-block="auth/VerificationEntry">
+            <Notice
+              title={`当前身份“${viewer.acting.name}”是“${ACCESS_LEVEL_LABELS[viewer.acting.level]}”级别。`}
+              action={
+                <ButtonLink href={AUTH_PATHS.verify} size="sm" data-verify-entry>
+                  {viewer.acting.level === 'registered' ? '去办理认证' : '查看认证'}
+                </ButtonLink>
+              }
+            >
+              {viewer.acting.level === 'registered'
+                ? '发起项目、确认方案需要“已实名”；签约、出资、收款需要“已开户”。个人办理实名，企业办理企业认证。'
+                : '已经可以做需要“已实名”的事。签约、出资、收款还需要“已开户”。'}
             </Notice>
           </div>
         </Section>

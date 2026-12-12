@@ -8,6 +8,8 @@
  * 所以这里没有修改和删除的函数。
  */
 import { newId } from './crypto'
+import { rowExistsClause } from './database'
+import type { RowProof } from './database'
 import { toIso } from './time'
 
 /** 一条待写入的操作记录。 */
@@ -77,32 +79,28 @@ export function auditStatement(database: D1Database, entry: AuditEntry): D1Prepa
     )
 }
 
-/** 表名只能由小写字母和下划线组成。表名要拼进 SQL，所以必须先核对。 */
-const TABLE_NAME_PATTERN = /^[a-z][a-z_]*$/
-
 /**
  * 生成“只有当某一行确实存在时，才追加一条操作记录”的语句。
  *
  * 用在“有就不动、没有才新建”的写入后面：把它和那条写入放进同一批，
  * 这一行是本次新建的，记录才会写入；这一行早就有了（本次没有新建），就不记。
+ * 凭据里还可以再多核对一列，见 src/platform/database.ts 的 RowProof。
  *
- * @param row 要核对的那一行：表名和编号
- * @throws RangeError 表名不合规时。表名是写在代码里的，不合规只可能是程序写错了
+ * @param row 要核对的那一行
+ * @throws RangeError 表名或列名不合规时。它们是写在代码里的，不合规只可能是程序写错了
  */
 export function auditStatementWhenRowExists(
   database: D1Database,
   entry: AuditEntry,
-  row: { table: string; id: string }
+  row: RowProof
 ): D1PreparedStatement {
-  if (!TABLE_NAME_PATTERN.test(row.table)) {
-    throw new RangeError(`表名不合规：${row.table}`)
-  }
+  const exists = rowExistsClause(row)
   return database
     .prepare(
       `INSERT INTO audit_logs
          (id, occurred_at, account_id, subject_id, action, target_type, target_id, detail, request_id)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM ${row.table} WHERE id = ?)`
+        WHERE ${exists.sql}`
     )
     .bind(
       newId(),
@@ -114,7 +112,7 @@ export function auditStatementWhenRowExists(
       entry.targetId,
       JSON.stringify(entry.detail),
       entry.requestId,
-      row.id
+      ...exists.values
     )
 }
 

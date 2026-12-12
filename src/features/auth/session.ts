@@ -28,7 +28,12 @@ function isSecureRequest(context: Context<AppEnv>): boolean {
 export function installSession(app: Hono<AppEnv>): void {
   app.use('*', async (context, next) => {
     const token = getCookie(context, SESSION_COOKIE)
-    context.set('viewer', token === undefined ? null : await resolveViewer(context.env.DB, token, new Date()))
+    context.set(
+      'viewer',
+      token === undefined
+        ? null
+        : await resolveViewer(context.env.DB, token, new Date(), context.env.STAFF_PHONES)
+    )
     await next()
   })
 }

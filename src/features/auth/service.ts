@@ -8,6 +8,7 @@
  * 接入真实短信后那一列恒为空。
  */
 import { canActAs } from '../../domain/permissions/representation'
+import { isStaffPhone } from '../../domain/permissions/staff'
 import { newId, randomDigits, randomToken, sha256Hex } from '../../platform/crypto'
 import { runAtomically } from '../../platform/database'
 import type { Operation } from '../../platform/operation'
@@ -309,10 +310,16 @@ export async function verifyLoginCode(
 /**
  * 从登录凭证认出访问者。
  * @param token 浏览器带来的登录凭证
+ * @param staffPhones 运营人员的手机号名单（配置的原文）。不传时谁都不是运营人员
  * @returns 凭证无效、已退出或已过期时返回 null
  * @throws Error 账户下一个身份都没有时。每个账户注册时都会建个人身份，没有说明数据坏了
  */
-export async function resolveViewer(database: D1Database, token: string, now: Date): Promise<Viewer | null> {
+export async function resolveViewer(
+  database: D1Database,
+  token: string,
+  now: Date,
+  staffPhones?: string
+): Promise<Viewer | null> {
   const session = await findActiveSession(database, await sha256Hex(token), toIso(now))
   if (session === null) {
     return null
@@ -328,6 +335,7 @@ export async function resolveViewer(database: D1Database, token: string, now: Da
     sessionId: session.session_id,
     phoneMasked: maskPhone(session.phone),
     sessionExpiresAt: session.expires_at,
+    staff: isStaffPhone(session.phone, staffPhones),
     acting,
     subjects
   }

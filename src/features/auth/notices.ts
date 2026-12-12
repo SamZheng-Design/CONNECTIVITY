@@ -5,9 +5,9 @@
  * 页面只显示表里有的话，所以别人改写这个参数也没法让页面显示任意文字。
  */
 import type { NoticeTone } from '../../design/ui/Notice'
+import { appendNotice, pickNotice } from '../../platform/notices'
 
-/** 网址参数的名字。 */
-export const NOTICE_PARAMETER = 'notice'
+export { NOTICE_PARAMETER } from '../../platform/notices'
 
 /** 页面顶部的一条提示。 */
 export type PageNotice = {
@@ -40,10 +40,10 @@ export type NoticeKey = keyof typeof NOTICES
  * @returns 表里没有这个名字时返回 null
  */
 export function resolveNotice(key: string | undefined): PageNotice | null {
-  return key !== undefined && Object.hasOwn(NOTICES, key) ? NOTICES[key as NoticeKey] : null
+  return pickNotice<PageNotice>(NOTICES, key)
 }
 
 /** 给一个网址带上提示的名字。 */
 export function withNotice(href: string, key: NoticeKey): string {
-  return `${href}${href.includes('?') ? '&' : '?'}${NOTICE_PARAMETER}=${key}`
+  return appendNotice(href, key)
 }
