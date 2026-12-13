@@ -5,9 +5,11 @@
  *   1. 入口是否开放，必须与它那块积木是否完成一致。
  *   2. 开放的入口必须真的能打开；没开放的入口，页面上不能出现指向它的链接。
  */
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { REGISTRY } from '../../src/features/blueprint/registry'
 import app from '../../src/index'
+import { createMigratedDatabase } from '../support/database'
+import type { TestDatabase } from '../support/database'
 import {
   DEVELOPMENT_ENTRIES,
   LOGIN_ENTRY,
@@ -17,6 +19,19 @@ import {
 } from '../../src/layouts/navigation'
 
 const ALL_ENTRIES = [...SITE_NAVIGATION, LOGIN_ENTRY, VERIFY_ENTRY]
+
+/** 生意库等页面要读数据库。给一个执行过迁移的空库：表都在，页面显示空状态。 */
+let testDatabase: TestDatabase
+let env: { DB: D1Database }
+
+beforeAll(async () => {
+  testDatabase = await createMigratedDatabase()
+  env = { DB: testDatabase.database }
+})
+
+afterAll(async () => {
+  await testDatabase.dispose()
+})
 
 describe('导航条目', () => {
   it('主导航的名称和顺序与 PRE-SETTING 第 3.2 节一致', () => {
@@ -63,7 +78,7 @@ describe('入口开没开，与积木和真实页面一致', () => {
   it('开放的入口都能打开', async () => {
     const broken: string[] = []
     for (const entry of ALL_ENTRIES.filter((candidate) => candidate.available)) {
-      const response = await app.request(entry.href)
+      const response = await app.request(entry.href, {}, env)
       // 认证页需要登录：没登录时被带去登录（302），也算能打开。
       if (response.status !== 200 && response.status !== 302) {
         broken.push(`${entry.href} → ${response.status}`)
@@ -73,7 +88,7 @@ describe('入口开没开，与积木和真实页面一致', () => {
   })
 
   it('没开放的入口，陈列页上没有任何指向它的链接', async () => {
-    const page = await (await app.request('/showcase')).text()
+    const page = await (await app.request('/showcase', {}, env)).text()
     const linked = [...page.matchAll(/<a [^>]*href="([^"#?]*)/g)].map((match) => match[1] ?? '')
     // 根网址例外：标志指向首页，首页本身已经能打开。没开放的是导航里“项目”这一栏（项目流在 B05 建成）。
     const leaked = ALL_ENTRIES.filter((entry) => !entry.available && entry.href !== '/')
@@ -84,7 +99,7 @@ describe('入口开没开，与积木和真实页面一致', () => {
 
   it('开发期入口都能打开', async () => {
     for (const entry of DEVELOPMENT_ENTRIES) {
-      const response = await app.request(entry.href)
+      const response = await app.request(entry.href, {}, env)
       expect(response.status, entry.href).toBe(200)
     }
   })

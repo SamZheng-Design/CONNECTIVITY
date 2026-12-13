@@ -51,7 +51,8 @@ describe('SiteHeader', () => {
     expect(page).toContain('aria-label="主导航"')
     for (const entry of SITE_NAVIGATION) {
       expect(page, entry.key).toContain(`data-nav-entry="${entry.key}"`)
-      expect(page, entry.key).toContain(`<span>${entry.label}</span>`)
+      // 开放的入口是链接，名称直接放在 <a> 里；没开放的才包一层 <span>。
+      expect(page, entry.key).toContain(entry.label)
     }
     expect(page).toContain(`data-nav-entry="${LOGIN_ENTRY.key}"`)
   })

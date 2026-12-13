@@ -4,11 +4,26 @@
  * 首页上“哪些入口开放了”直接取自全站导航。这里把两件事做成硬性检查：
  * 首页说的与导航一致；首页说开放的入口真的能打开。
  */
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getHome, PROJECT_FEED_ANCHOR } from '../../../src/features/home/service'
 import app from '../../../src/index'
 import { ACCOUNT_PATHS, LOGIN_ENTRY, SITE_NAVIGATION, VERIFY_ENTRY } from '../../../src/layouts/navigation'
 import type { Viewer } from '../../../src/platform/viewer'
+import { createMigratedDatabase } from '../../support/database'
+import type { TestDatabase } from '../../support/database'
+
+/** 首页上的入口里有要读数据库的（生意库）。给一个执行过迁移的空库。 */
+let testDatabase: TestDatabase
+let env: { DB: D1Database }
+
+beforeAll(async () => {
+  testDatabase = await createMigratedDatabase()
+  env = { DB: testDatabase.database }
+})
+
+afterAll(async () => {
+  await testDatabase.dispose()
+})
 
 const VIEWER: Viewer = {
   accountId: 'account-1',
@@ -137,7 +152,7 @@ describe('平台入口', () => {
   it('首页说开放的入口都真的能打开（需要登录的会被带去登录）', async () => {
     const broken: string[] = []
     for (const entry of view.entries.filter((candidate) => candidate.available)) {
-      const response = await app.request(entry.href.startsWith('#') ? '/' : entry.href)
+      const response = await app.request(entry.href.startsWith('#') ? '/' : entry.href, {}, env)
       if (response.status !== 200 && response.status !== 302) {
         broken.push(`${entry.href} → ${response.status}`)
       }
