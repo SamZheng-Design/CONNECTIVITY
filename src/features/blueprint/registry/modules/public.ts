@@ -78,7 +78,11 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       { path: 'src/features/library/components/RoleTable.tsx', role: '默认角色的表格' },
       { path: 'src/features/library/components/VersionHistory.tsx', role: '版本记录' }
     ],
-    tests: ['tests/features/library/repo.test.ts', 'tests/features/library/service.test.ts'],
+    tests: [
+      'tests/features/library/repo.test.ts',
+      'tests/features/library/service.test.ts',
+      'tests/features/library/routes.test.ts'
+    ],
     simulated: []
   }),
   defineModule({
