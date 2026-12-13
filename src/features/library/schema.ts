@@ -45,6 +45,16 @@ export const termSchema = z
   .transform((input) => input.trim())
   .pipe(z.string().min(1, '请填写条款。').max(200, '条款不要超过 200 个字。'))
 
+/**
+ * 这个角色的钱按什么算：一句话，最多 120 个字。例如
+ * “每月固定 129,600 元”“课时 × 课时单价 × 60%”“分成基数 × 比例，回本前 4.92%、回本后 1.45% 永续”。
+ * 可以不写：真正的计算在 B06、B07 的引擎里，这里只是模板给的默认口径。
+ */
+export const basisSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().max(120, '算法说明不要超过 120 个字。'))
+
 /** 单位：可以不写，最多 12 个字，例如“元 / 月”“人”“%”。 */
 export const unitSchema = z
   .string()

@@ -53,6 +53,7 @@ export type TemplateVersionRow = {
   sbu_id: string
   version: number
   status: string
+  settlement_mode: string
   summary: string
   note: string
   created_at: string
@@ -78,6 +79,7 @@ export type TemplateParameterRow = {
   value_text: string | null
   unit: string
   source: string
+  driver: string
 }
 
 /** 一个默认角色。 */
@@ -88,6 +90,9 @@ export type TemplateRoleRow = {
   name: string
   category: string
   reward: string
+  stage: string
+  priority: number
+  basis: string
   contribution: string
   benefit: string
 }
@@ -223,7 +228,7 @@ export async function countBySbu(database: D1Database, buId: string): Promise<Co
   return result.results
 }
 
-const VERSION_COLUMNS = `id, sbu_id, version, status, summary, note, created_at, published_at, retired_at`
+const VERSION_COLUMNS = `id, sbu_id, version, status, settlement_mode, summary, note, created_at, published_at, retired_at`
 
 /** 一个 SBU 下的模板版本，新的在前。 */
 export async function listTemplateVersions(
@@ -256,6 +261,7 @@ export async function findTemplateVersionWithPath(
   return await database
     .prepare(
       `SELECT t.id AS id, t.sbu_id AS sbu_id, t.version AS version, t.status AS status,
+              t.settlement_mode AS settlement_mode,
               t.summary AS summary, t.note AS note, t.created_at AS created_at,
               t.published_at AS published_at, t.retired_at AS retired_at,
               s.name AS sbu_name, b.name AS bu_name, c.name AS sector_name
@@ -278,6 +284,7 @@ export async function listTemplateVersionsByStatus(
   const result = await database
     .prepare(
       `SELECT t.id AS id, t.sbu_id AS sbu_id, t.version AS version, t.status AS status,
+              t.settlement_mode AS settlement_mode,
               t.summary AS summary, t.note AS note, t.created_at AS created_at,
               t.published_at AS published_at, t.retired_at AS retired_at,
               s.name AS sbu_name, b.name AS bu_name, c.name AS sector_name
@@ -313,7 +320,7 @@ export async function listParameters(
 ): Promise<TemplateParameterRow[]> {
   const result = await database
     .prepare(
-      `SELECT id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source
+      `SELECT id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, driver
          FROM template_parameters WHERE template_version_id = ? ORDER BY position, label`
     )
     .bind(versionId)
@@ -325,8 +332,9 @@ export async function listParameters(
 export async function listRoles(database: D1Database, versionId: string): Promise<TemplateRoleRow[]> {
   const result = await database
     .prepare(
-      `SELECT id, template_version_id, position, name, category, reward, contribution, benefit
-         FROM template_roles WHERE template_version_id = ? ORDER BY position, name`
+      `SELECT id, template_version_id, position, name, category, reward, stage, priority, basis,
+              contribution, benefit
+         FROM template_roles WHERE template_version_id = ? ORDER BY stage DESC, priority, position, name`
     )
     .bind(versionId)
     .all<TemplateRoleRow>()
@@ -420,6 +428,7 @@ export function insertDraftStatement(
     id: string
     sbuId: string
     version: number
+    settlementMode: string
     summary: string
     note: string
     createdByAccountId: string
@@ -429,8 +438,8 @@ export function insertDraftStatement(
   return database
     .prepare(
       `INSERT INTO template_versions
-         (id, sbu_id, version, status, summary, note, created_by_account_id, created_at)
-       SELECT ?, ?, ?, 'draft', ?, ?, ?, ?
+         (id, sbu_id, version, status, settlement_mode, summary, note, created_by_account_id, created_at)
+       SELECT ?, ?, ?, 'draft', ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM sbus WHERE id = ?)
           AND NOT EXISTS (SELECT 1 FROM template_versions WHERE sbu_id = ? AND status = 'draft')`
     )
@@ -438,6 +447,7 @@ export function insertDraftStatement(
       draft.id,
       draft.sbuId,
       draft.version,
+      draft.settlementMode,
       draft.summary,
       draft.note,
       draft.createdByAccountId,
@@ -460,13 +470,14 @@ export function insertParameterStatement(
     valueText: string | null
     unit: string
     source: string
+    driver: string
   }
 ): D1PreparedStatement {
   return database
     .prepare(
       `INSERT INTO template_parameters
-         (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+         (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, driver)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
     )
     .bind(
@@ -479,6 +490,7 @@ export function insertParameterStatement(
       parameter.valueText,
       parameter.unit,
       parameter.source,
+      parameter.driver,
       parameter.versionId
     )
 }
@@ -493,6 +505,9 @@ export function insertRoleStatement(
     name: string
     category: string
     reward: string
+    stage: string
+    priority: number
+    basis: string
     contribution: string
     benefit: string
   }
@@ -500,8 +515,9 @@ export function insertRoleStatement(
   return database
     .prepare(
       `INSERT INTO template_roles
-         (id, template_version_id, position, name, category, reward, contribution, benefit)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?
+         (id, template_version_id, position, name, category, reward, stage, priority, basis,
+          contribution, benefit)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
     )
     .bind(
@@ -511,6 +527,9 @@ export function insertRoleStatement(
       role.name,
       role.category,
       role.reward,
+      role.stage,
+      role.priority,
+      role.basis,
       role.contribution,
       role.benefit,
       role.versionId

@@ -8,14 +8,20 @@ import { Select } from '../../../design/ui/Select'
 import type { SelectOption } from '../../../design/ui/Select'
 import { TextInput } from '../../../design/ui/TextInput'
 import {
+  PARAMETER_DRIVER_LABELS,
+  PARAMETER_DRIVERS,
   PARAMETER_KIND_LABELS,
   PARAMETER_KINDS,
   PARAMETER_SOURCE_LABELS,
   PARAMETER_SOURCES,
   ROLE_CATEGORIES,
+  ROLE_CATEGORY_HINTS,
   ROLE_CATEGORY_LABELS,
   ROLE_REWARD_LABELS,
-  ROLE_REWARDS
+  ROLE_REWARDS,
+  ROLE_STAGE_HINTS,
+  ROLE_STAGE_LABELS,
+  ROLE_STAGES
 } from '../../library'
 import { TEMPLATE_PATHS } from '../templates.paths'
 import type { FormDraft } from './DirectoryForms'
@@ -44,6 +50,16 @@ const CATEGORY_OPTIONS: SelectOption[] = ROLE_CATEGORIES.map((category) => ({
 const REWARD_OPTIONS: SelectOption[] = ROLE_REWARDS.map((reward) => ({
   value: reward,
   label: ROLE_REWARD_LABELS[reward]
+}))
+
+const DRIVER_OPTIONS: SelectOption[] = PARAMETER_DRIVERS.map((driver) => ({
+  value: driver,
+  label: PARAMETER_DRIVER_LABELS[driver]
+}))
+
+const STAGE_OPTIONS: SelectOption[] = ROLE_STAGES.map((stage) => ({
+  value: stage,
+  label: ROLE_STAGE_LABELS[stage]
 }))
 
 export function DraftForms(props: DraftFormsProps) {
@@ -106,6 +122,16 @@ export function DraftForms(props: DraftFormsProps) {
           value={parameterValue('source') ?? 'assumption'}
           error={parameterError('source')}
         />
+        <Select
+          name="driver"
+          id="parameter-driver"
+          label="跟着什么变"
+          required
+          hint="改了场地数、营业时长、教练人数之后，这一项要不要跟着动。例如前台人工随营业时长，维护费随场地数，店长工资不随规模变。"
+          options={DRIVER_OPTIONS}
+          value={parameterValue('driver') ?? 'none'}
+          error={parameterError('driver')}
+        />
         <TextInput
           name="position"
           id="parameter-position"
@@ -137,10 +163,21 @@ export function DraftForms(props: DraftFormsProps) {
           error={roleError('name')}
         />
         <Select
+          name="stage"
+          id="role-stage"
+          label="在哪一段结算"
+          required
+          hint={`${ROLE_STAGE_HINTS.cost}${ROLE_STAGE_HINTS.distribution}`}
+          options={STAGE_OPTIONS}
+          value={roleValue('stage') ?? 'cost'}
+          error={roleError('stage')}
+        />
+        <Select
           name="category"
           id="role-category"
           label="类别"
           required
+          hint={ROLE_CATEGORY_HINTS.resource}
           options={CATEGORY_OPTIONS}
           value={roleValue('category') ?? 'labor'}
           error={roleError('category')}
@@ -153,6 +190,24 @@ export function DraftForms(props: DraftFormsProps) {
           options={REWARD_OPTIONS}
           value={roleValue('reward') ?? 'fixed'}
           error={roleError('reward')}
+        />
+        <TextInput
+          name="basis"
+          id="role-basis"
+          label="钱按什么算"
+          hint="一句话。例如“每月固定 129,600 元”“课时 × 课时单价 × 60%”“分成基数 × 比例，回本前 4.92%、回本后 1.45% 永续”。"
+          maxlength={120}
+          value={roleValue('basis')}
+          error={roleError('basis')}
+        />
+        <TextInput
+          name="priority"
+          id="role-priority"
+          label="分配顺序"
+          inputmode="numeric"
+          hint="小的先拿。不填按收益形式给默认值：固定报酬 10、债权 20、收入分成 30、股权 40。"
+          value={roleValue('priority')}
+          error={roleError('priority')}
         />
         <TextInput
           name="contribution"

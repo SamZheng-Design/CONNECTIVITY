@@ -24,6 +24,8 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import {
   addParameter,
   addRole,
+  basisSchema,
+  DEFAULT_PRIORITY,
   createBusinessUnit,
   createDraft,
   createSbu,
@@ -31,10 +33,13 @@ import {
   discardDraft,
   getTemplateAdmin,
   getTemplateDetail,
+  isParameterDriver,
   isParameterKind,
   isParameterSource,
   isRoleCategory,
   isRoleReward,
+  isRoleStage,
+  isSettlementMode,
   moneyYuanSchema,
   nameSchema,
   noteSchema,
@@ -50,7 +55,15 @@ import {
   unitSchema,
   valueTextSchema
 } from '../library'
-import type { LibraryWriteResult, ParameterKind, ParameterSource } from '../library'
+import type {
+  LibraryWriteResult,
+  ParameterDriver,
+  ParameterKind,
+  ParameterSource,
+  RoleReward,
+  RoleStage,
+  SettlementMode
+} from '../library'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
@@ -262,10 +275,17 @@ templateRoutes.post(TEMPLATE_PATHS.createDraft, async (context) => {
   const sbuId = parseField(idSchema, form('sbuId'))
   const summary = parseField(summarySchema, form('summary'))
   const note = parseField(noteSchema, form('note'))
+  const modeInput = form('settlementMode')
+  const settlementMode: SettlementMode = isSettlementMode(modeInput) ? modeInput : 'recurring'
   if (!sbuId.ok || !summary.ok || !note.ok) {
     return await showList(context, {
       draft: {
-        values: { sbuId: form('sbuId'), summary: form('summary'), note: form('note') },
+        values: {
+          sbuId: form('sbuId'),
+          summary: form('summary'),
+          note: form('note'),
+          settlementMode: modeInput
+        },
         errors: {
           ...(sbuId.ok ? {} : { sbuId: '请选择一个店型。' }),
           ...(summary.ok ? {} : { summary: summary.message }),
@@ -278,7 +298,7 @@ templateRoutes.post(TEMPLATE_PATHS.createDraft, async (context) => {
   const result = await createDraft(
     context.env.DB,
     staff,
-    { sbuId: sbuId.value, summary: summary.value, note: note.value },
+    { sbuId: sbuId.value, summary: summary.value, note: note.value, settlementMode },
     operationOf(context)
   )
   if (result.status === 'done') {
@@ -345,6 +365,8 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
   const position = positionSchema.safeParse(form('position'))
   const kindInput = form('kind')
   const sourceInput = form('source')
+  const driverInput = form('driver')
+  const driver: ParameterDriver = isParameterDriver(driverInput) ? driverInput : 'none'
   const kind: ParameterKind = isParameterKind(kindInput) ? kindInput : 'text'
   const source: ParameterSource = isParameterSource(sourceInput) ? sourceInput : 'assumption'
 
@@ -363,6 +385,9 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
   }
   if (!isParameterSource(sourceInput)) {
     errors['source'] = '请选择来源。'
+  }
+  if (!isParameterDriver(driverInput)) {
+    errors['driver'] = '请选择这一项跟着什么变。'
   }
 
   // 来源是“待补”时可以不填数值；其余形式必须有值。金额按元填，存的是分。
@@ -396,6 +421,7 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
           value: form('value'),
           unit: form('unit'),
           source: sourceInput,
+          driver: driverInput,
           position: form('position')
         },
         errors
@@ -414,6 +440,7 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
       valueText,
       unit: unit.ok ? unit.value : '',
       source,
+      driver,
       position: position.success ? position.data : 0
     },
     operationOf(context)
@@ -455,6 +482,13 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
   const position = positionSchema.safeParse(form('position'))
   const categoryInput = form('category')
   const rewardInput = form('reward')
+  const stageInput = form('stage')
+  const basis = parseField(basisSchema, form('basis'))
+  const stage: RoleStage = isRoleStage(stageInput) ? stageInput : 'distribution'
+  const reward: RoleReward = isRoleReward(rewardInput) ? rewardInput : 'fixed'
+  // 顺序不填时按收益形式给默认值（D8）：固定报酬、债权、收入分成、股权。
+  const priorityInput = form('priority').trim()
+  const priority = priorityInput === '' ? DEFAULT_PRIORITY[reward] : positionSchema.safeParse(priorityInput)
 
   const errors: Record<string, string> = {}
   if (!name.ok) {
@@ -475,6 +509,15 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
   if (!isRoleReward(rewardInput)) {
     errors['reward'] = '请选择收益形式。'
   }
+  if (!isRoleStage(stageInput)) {
+    errors['stage'] = '请选择在哪一段结算。'
+  }
+  if (!basis.ok) {
+    errors['basis'] = basis.message
+  }
+  if (typeof priority !== 'number' && !priority.success) {
+    errors['priority'] = priority.error.issues[0]?.message ?? '顺序填得不对。'
+  }
   if (Object.keys(errors).length > 0) {
     return await showDetail(context, {
       role: {
@@ -482,6 +525,9 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
           name: form('name'),
           category: categoryInput,
           reward: rewardInput,
+          stage: stageInput,
+          priority: form('priority'),
+          basis: form('basis'),
           contribution: form('contribution'),
           benefit: form('benefit'),
           position: form('position')
@@ -498,7 +544,10 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
     {
       name: name.ok ? name.value : '',
       category: isRoleCategory(categoryInput) ? categoryInput : 'labor',
-      reward: isRoleReward(rewardInput) ? rewardInput : 'fixed',
+      reward,
+      stage,
+      priority: typeof priority === 'number' ? priority : priority.success ? priority.data : 0,
+      basis: basis.ok ? basis.value : '',
       contribution: contribution.ok ? contribution.value : '',
       benefit: benefit.ok ? benefit.value : '',
       position: position.success ? position.data : 0

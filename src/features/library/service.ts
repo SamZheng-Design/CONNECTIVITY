@@ -22,8 +22,26 @@ import {
 } from './repo'
 import type { CountsRow } from './repo'
 import { LIBRARY_PATHS } from './paths'
-import { isParameterKind, isParameterSource, isRoleCategory, isRoleReward, isTemplateStatus } from './labels'
-import type { ParameterKind, ParameterSource, RoleCategory, RoleReward, TemplateStatus } from './labels'
+import {
+  isParameterDriver,
+  isParameterKind,
+  isParameterSource,
+  isRoleCategory,
+  isRoleReward,
+  isRoleStage,
+  isSettlementMode,
+  isTemplateStatus
+} from './labels'
+import type {
+  ParameterDriver,
+  ParameterKind,
+  ParameterSource,
+  RoleCategory,
+  RoleReward,
+  RoleStage,
+  SettlementMode,
+  TemplateStatus
+} from './labels'
 
 /** 目录页上的一行：一层目录，加上它下面有多少东西。 */
 export type DirectoryEntry = {
@@ -66,6 +84,8 @@ export type ParameterView = {
   text: string | null
   unit: string
   source: ParameterSource
+  /** 这一项跟着什么变：改了场地数、营业时长、教练人数之后要不要动。 */
+  driver: ParameterDriver
 }
 
 /** 一个默认角色。 */
@@ -74,6 +94,12 @@ export type RoleView = {
   name: string
   category: RoleCategory
   reward: RoleReward
+  /** 在哪一段结算：成本段（房东、教练、员工）还是分配段（投资人、发起方）。 */
+  stage: RoleStage
+  /** 分配顺序，小的先拿。 */
+  priority: number
+  /** 这个角色的钱按什么算，一句话。 */
+  basis: string
   contribution: string
   benefit: string
 }
@@ -83,6 +109,8 @@ export type TemplateVersionView = {
   id: string
   version: number
   status: TemplateStatus
+  /** 按月反复结算，还是一次性结清。 */
+  settlementMode: SettlementMode
   summary: string
   note: string
   createdAt: string
@@ -198,6 +226,7 @@ function toParameterView(row: {
   value_text: string | null
   unit: string
   source: string
+  driver: string
 }): ParameterView {
   const kind: ParameterKind = isParameterKind(row.value_kind) ? row.value_kind : 'text'
   return {
@@ -207,7 +236,8 @@ function toParameterView(row: {
     amountCents: kind === 'money' ? row.amount_cents : null,
     text: kind === 'money' ? null : row.value_text,
     unit: row.unit,
-    source: isParameterSource(row.source) ? row.source : 'todo'
+    source: isParameterSource(row.source) ? row.source : 'todo',
+    driver: isParameterDriver(row.driver) ? row.driver : 'none'
   }
 }
 
@@ -217,6 +247,9 @@ function toRoleView(row: {
   name: string
   category: string
   reward: string
+  stage: string
+  priority: number
+  basis: string
   contribution: string
   benefit: string
 }): RoleView {
@@ -225,6 +258,9 @@ function toRoleView(row: {
     name: row.name,
     category: isRoleCategory(row.category) ? row.category : 'labor',
     reward: isRoleReward(row.reward) ? row.reward : 'fixed',
+    stage: isRoleStage(row.stage) ? row.stage : 'distribution',
+    priority: row.priority,
+    basis: row.basis,
     contribution: row.contribution,
     benefit: row.benefit
   }
@@ -237,6 +273,7 @@ export async function getTemplateVersionContent(
     id: string
     version: number
     status: string
+    settlement_mode: string
     summary: string
     note: string
     created_at: string
@@ -251,6 +288,7 @@ export async function getTemplateVersionContent(
     id: version.id,
     version: version.version,
     status: isTemplateStatus(version.status) ? version.status : 'draft',
+    settlementMode: isSettlementMode(version.settlement_mode) ? version.settlement_mode : 'recurring',
     summary: version.summary,
     note: version.note,
     createdAt: version.created_at,

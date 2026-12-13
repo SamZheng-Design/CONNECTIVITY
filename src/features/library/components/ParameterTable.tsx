@@ -8,7 +8,7 @@ import { Money } from '../../../design/ui/Money'
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
 import { Tag } from '../../../design/ui/Tag'
-import { PARAMETER_SOURCE_LABELS } from '../labels'
+import { PARAMETER_DRIVER_LABELS, PARAMETER_SOURCE_LABELS } from '../labels'
 import type { ParameterView } from '../service'
 
 type ParameterTableProps = {
@@ -37,6 +37,11 @@ export function ParameterTable(props: ParameterTableProps) {
       cell: (row) => (
         <Tag variant={row.source === 'todo' ? 'soft' : 'outline'}>{PARAMETER_SOURCE_LABELS[row.source]}</Tag>
       )
+    },
+    {
+      key: 'driver',
+      header: '跟着什么变',
+      cell: (row) => <span class="text-xs text-ink-mute">{PARAMETER_DRIVER_LABELS[row.driver]}</span>
     }
   ]
   return (

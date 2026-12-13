@@ -40,7 +40,16 @@ import type { TemplateVersionWithPathRow } from './repo'
 import { getTemplateVersionContent } from './service'
 import type { TemplateVersionView } from './service'
 import { isTemplateStatus } from './labels'
-import type { ParameterKind, ParameterSource, RoleCategory, RoleReward, TemplateStatus } from './labels'
+import type {
+  ParameterDriver,
+  ParameterKind,
+  ParameterSource,
+  RoleCategory,
+  RoleReward,
+  RoleStage,
+  SettlementMode,
+  TemplateStatus
+} from './labels'
 
 /** 后台列表一次最多列出多少个版本。 */
 export const TEMPLATE_LIST_LIMIT = 100
@@ -248,7 +257,7 @@ export async function createSbu(
 export async function createDraft(
   database: D1Database,
   actor: Viewer,
-  input: { sbuId: string; summary: string; note: string },
+  input: { sbuId: string; summary: string; note: string; settlementMode: SettlementMode },
   operation: Operation
 ): Promise<LibraryWriteResult> {
   const sbu = await findSbuWithParents(database, input.sbuId)
@@ -263,6 +272,7 @@ export async function createDraft(
       id,
       sbuId: input.sbuId,
       version,
+      settlementMode: input.settlementMode,
       summary: input.summary,
       note: input.note,
       createdByAccountId: actor.accountId,
@@ -309,6 +319,7 @@ export async function addParameter(
     valueText: string | null
     unit: string
     source: ParameterSource
+    driver: ParameterDriver
     position: number
   },
   operation: Operation
@@ -328,7 +339,8 @@ export async function addParameter(
       amountCents: input.amountCents,
       valueText: input.valueText,
       unit: input.unit,
-      source: input.source
+      source: input.source,
+      driver: input.driver
     }),
     auditStatement(database, {
       accountId: actor.accountId,
@@ -377,6 +389,9 @@ export async function addRole(
     name: string
     category: RoleCategory
     reward: RoleReward
+    stage: RoleStage
+    priority: number
+    basis: string
     contribution: string
     benefit: string
     position: number

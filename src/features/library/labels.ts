@@ -70,8 +70,74 @@ export const ROLE_CATEGORY_LABELS: Record<RoleCategory, string> = {
   coordination: '统筹'
 }
 
+/** 每一类角色举个例子，填表的人照着对号入座。 */
+export const ROLE_CATEGORY_HINTS: Record<RoleCategory, string> = {
+  capital: '出钱的：投资人、债权人。',
+  labor: '出力的：教练、店长、前台、场务。',
+  resource: '出资源的：房东（场地）、渠道方、设备提供方。',
+  coordination: '牵头把事办成的：发起方。统筹本身也是一个角色，与其他角色并排，条款对成员公开。'
+}
+
 export function isRoleCategory(value: string): value is RoleCategory {
   return (ROLE_CATEGORIES as readonly string[]).includes(value)
+}
+
+/** 结算模式。recurring 按月反复结算（长期经营）；one_off 一次性结清（单次项目，例如一场演出）。 */
+export const SETTLEMENT_MODES = ['recurring', 'one_off'] as const
+export type SettlementMode = (typeof SETTLEMENT_MODES)[number]
+
+export const SETTLEMENT_MODE_LABELS: Record<SettlementMode, string> = {
+  recurring: '按月结算',
+  one_off: '一次性结清'
+}
+
+export function isSettlementMode(value: string): value is SettlementMode {
+  return (SETTLEMENT_MODES as readonly string[]).includes(value)
+}
+
+/**
+ * 角色在哪一段结算。
+ *   cost         在算出可分配收入之前结算：房东、教练、员工。
+ *   distribution 从可分配收入里分：投资人、发起方。
+ * 两段加起来等于营业收入，不多不少。
+ */
+export const ROLE_STAGES = ['cost', 'distribution'] as const
+export type RoleStage = (typeof ROLE_STAGES)[number]
+
+export const ROLE_STAGE_LABELS: Record<RoleStage, string> = {
+  cost: '成本段',
+  distribution: '分配段'
+}
+
+/** 这一段是怎么回事，写在页面上让人一眼看懂。 */
+export const ROLE_STAGE_HINTS: Record<RoleStage, string> = {
+  cost: '在算出可分配收入之前结算。房东、教练、员工都在这一段：他们也在平台上签约，每月从项目账户收钱。',
+  distribution: '从可分配收入里分。投资人、发起方在这一段。'
+}
+
+export function isRoleStage(value: string): value is RoleStage {
+  return (ROLE_STAGES as readonly string[]).includes(value)
+}
+
+/**
+ * 经营账参数的数量驱动：改了场地数、营业时长、教练人数之后，哪些参数跟着变。
+ * 没有它，发起项目时改一个场地数，成本不会跟着动。
+ */
+export const PARAMETER_DRIVERS = ['none', 'courts', 'hours', 'coaches', 'area', 'revenue', 'volume'] as const
+export type ParameterDriver = (typeof PARAMETER_DRIVERS)[number]
+
+export const PARAMETER_DRIVER_LABELS: Record<ParameterDriver, string> = {
+  none: '不随规模变',
+  courts: '随场地数',
+  hours: '随营业时长',
+  coaches: '随教练人数',
+  area: '随租赁面积',
+  revenue: '随营业收入',
+  volume: '随业务量'
+}
+
+export function isParameterDriver(value: string): value is ParameterDriver {
+  return (PARAMETER_DRIVERS as readonly string[]).includes(value)
 }
 
 /** 收益形式。四种，见 docs/PRE-SETTING.md 第 13 节 D7。 */
@@ -83,6 +149,17 @@ export const ROLE_REWARD_LABELS: Record<RoleReward, string> = {
   revenue_share: '收入分成',
   debt: '债权（约定回报）',
   equity: '股权（剩余分配）'
+}
+
+/**
+ * 分配顺序的模板默认值，小的先拿（docs/PRE-SETTING.md 第 13 节 D8）：
+ * 固定报酬、债权、收入分成、股权。发起方可以改。
+ */
+export const DEFAULT_PRIORITY: Record<RoleReward, number> = {
+  fixed: 10,
+  debt: 20,
+  revenue_share: 30,
+  equity: 40
 }
 
 export function isRoleReward(value: string): value is RoleReward {

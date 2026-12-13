@@ -19,9 +19,12 @@ import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import {
   LIBRARY_PATHS,
+  PARAMETER_DRIVER_LABELS,
   PARAMETER_SOURCE_LABELS,
   ROLE_CATEGORY_LABELS,
   ROLE_REWARD_LABELS,
+  ROLE_STAGE_LABELS,
+  SETTLEMENT_MODE_LABELS,
   TEMPLATE_STATUS_LABELS,
   TEMPLATE_STATUS_SHAPES
 } from '../../library'
@@ -79,6 +82,11 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
         <Tag variant={row.source === 'todo' ? 'soft' : 'outline'}>{PARAMETER_SOURCE_LABELS[row.source]}</Tag>
       )
     },
+    {
+      key: 'driver',
+      header: '跟着什么变',
+      cell: (row) => <span class="text-xs text-ink-mute">{PARAMETER_DRIVER_LABELS[row.driver]}</span>
+    },
     ...(editable
       ? [
           {
@@ -98,12 +106,26 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
   ]
 
   const roleColumns: TableColumn<RoleView>[] = [
+    {
+      key: 'stage',
+      header: '段',
+      cell: (row) => (
+        <Tag variant={row.stage === 'cost' ? 'soft' : 'outline'}>{ROLE_STAGE_LABELS[row.stage]}</Tag>
+      )
+    },
     { key: 'name', header: '角色', cell: (row) => row.name },
     { key: 'category', header: '类别', cell: (row) => <Tag>{ROLE_CATEGORY_LABELS[row.category]}</Tag> },
     {
       key: 'reward',
       header: '收益形式',
       cell: (row) => <Tag variant="soft">{ROLE_REWARD_LABELS[row.reward]}</Tag>
+    },
+    {
+      key: 'basis',
+      header: '钱按什么算',
+      cell: (row) => (
+        <span class="text-xs leading-relaxed text-ink-soft">{row.basis === '' ? '—' : row.basis}</span>
+      )
     },
     {
       key: 'contribution',
@@ -165,7 +187,7 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
           id="about"
           eyebrow="01"
           title="这一版"
-          description={`建于 ${formatDateTime(content.createdAt)}。${
+          description={`${SETTLEMENT_MODE_LABELS[content.settlementMode]}。建于 ${formatDateTime(content.createdAt)}。${
             content.publishedAt === null ? '尚未发布。' : `发布于 ${formatDateTime(content.publishedAt)}。`
           }`}
           aside={
@@ -202,7 +224,7 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
           id="roles"
           eyebrow="03"
           title="默认角色"
-          description={`${content.roles.length} 个。条款只存在于角色上。`}
+          description={`${content.roles.length} 个。条款只存在于角色上。成本段（房东、教练、员工）和分配段（投资人、发起方）的角色都在这里，他们都在平台上签约、从项目账户收钱。`}
         >
           <Table
             caption="这一版的默认角色"

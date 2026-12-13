@@ -7,6 +7,7 @@ import { Select } from '../../../design/ui/Select'
 import type { SelectOption } from '../../../design/ui/Select'
 import { TextInput } from '../../../design/ui/TextInput'
 import { Textarea } from '../../../design/ui/Textarea'
+import { SETTLEMENT_MODE_LABELS, SETTLEMENT_MODES } from '../../library'
 import type { SectorNode } from '../../library'
 import { TEMPLATE_PATHS } from '../templates.paths'
 import type { FormDraft } from './DirectoryForms'
@@ -44,6 +45,19 @@ export function DraftStartForm(props: DraftStartFormProps) {
         value={value('sbuId')}
         error={error('sbuId')}
         disabled={options.length === 0}
+      />
+      <Select
+        name="settlementMode"
+        id="draft-mode"
+        label="怎么结算"
+        required
+        hint="按月结算：长期经营的店，每月结一次（网球馆）。一次性结清：单次项目，事情办完一次分完（一场演出）。"
+        options={SETTLEMENT_MODES.map((mode) => ({
+          value: mode,
+          label: SETTLEMENT_MODE_LABELS[mode]
+        }))}
+        value={value('settlementMode') ?? 'recurring'}
+        error={error('settlementMode')}
       />
       <TextInput
         name="summary"

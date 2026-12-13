@@ -85,7 +85,12 @@ async function makeTree(suffix: string): Promise<{ sectorId: string; buId: strin
 
 /** 给一个店型建一份带一个角色的草稿，返回版本编号。 */
 async function makeDraftWithRole(sbuId: string): Promise<string> {
-  const draft = await createDraft(database, staff, { sbuId, summary: '第一版', note: '' }, operation())
+  const draft = await createDraft(
+    database,
+    staff,
+    { sbuId, summary: '第一版', note: '', settlementMode: 'recurring' },
+    operation()
+  )
   expect(draft.status).toBe('done')
   const versionId = draft.status === 'done' ? draft.id : ''
   const role = await addRole(
@@ -96,6 +101,9 @@ async function makeDraftWithRole(sbuId: string): Promise<string> {
       name: '店长',
       category: 'labor',
       reward: 'fixed',
+      stage: 'cost',
+      priority: 10,
+      basis: '每月固定 15,000 元',
       contribution: '全职驻店',
       benefit: '每月固定报酬',
       position: 0
@@ -162,9 +170,19 @@ describe('建三层目录', () => {
 describe('模板草稿', () => {
   it('同一个店型同一时间只能有一份草稿', async () => {
     const { sbuId } = await makeTree('one-draft')
-    const first = await createDraft(database, staff, { sbuId, summary: '第一版', note: '' }, operation())
+    const first = await createDraft(
+      database,
+      staff,
+      { sbuId, summary: '第一版', note: '', settlementMode: 'recurring' },
+      operation()
+    )
     expect(first.status).toBe('done')
-    const second = await createDraft(database, staff, { sbuId, summary: '又一版', note: '' }, operation())
+    const second = await createDraft(
+      database,
+      staff,
+      { sbuId, summary: '又一版', note: '', settlementMode: 'recurring' },
+      operation()
+    )
     expect(second.status).toBe('draft_exists')
   })
 
@@ -176,7 +194,12 @@ describe('模板草稿', () => {
 
     expect((await publishDraft(database, staff, first, operation())).status).toBe('done')
 
-    const second = await createDraft(database, staff, { sbuId, summary: '第二版', note: '' }, operation())
+    const second = await createDraft(
+      database,
+      staff,
+      { sbuId, summary: '第二版', note: '', settlementMode: 'recurring' },
+      operation()
+    )
     expect(second.status).toBe('done')
     const secondId = second.status === 'done' ? second.id : ''
     expect((await getTemplateDetail(database, secondId))?.content.version).toBe(2)
@@ -197,6 +220,7 @@ describe('模板草稿', () => {
         valueText: null,
         unit: '元 / 月',
         source: 'reference',
+        driver: 'area',
         position: 0
       },
       operation()
@@ -215,7 +239,12 @@ describe('模板草稿', () => {
 
   it('一个角色都没有时不能发布', async () => {
     const { sbuId } = await makeTree('no-roles')
-    const draft = await createDraft(database, staff, { sbuId, summary: '空的', note: '' }, operation())
+    const draft = await createDraft(
+      database,
+      staff,
+      { sbuId, summary: '空的', note: '', settlementMode: 'recurring' },
+      operation()
+    )
     const versionId = draft.status === 'done' ? draft.id : ''
     expect((await publishDraft(database, staff, versionId, operation())).status).toBe('no_roles')
   })
@@ -245,6 +274,7 @@ describe('发布之后', () => {
         valueText: '不该加进去',
         unit: '',
         source: 'assumption',
+        driver: 'none',
         position: 0
       },
       operation()
@@ -271,6 +301,7 @@ describe('发布之后', () => {
         valueText: null,
         unit: '元',
         source: 'assumption',
+        driver: 'none',
         position: 0
       },
       operation()
@@ -308,7 +339,12 @@ describe('前台看不到草稿', () => {
     const published = await makeDraftWithRole(sbuId)
     await publishDraft(database, staff, published, operation())
 
-    const draft = await createDraft(database, staff, { sbuId, summary: '下一版', note: '' }, operation())
+    const draft = await createDraft(
+      database,
+      staff,
+      { sbuId, summary: '下一版', note: '', settlementMode: 'recurring' },
+      operation()
+    )
     expect(draft.status).toBe('done')
 
     const view = await getSbu(database, sbuId)
