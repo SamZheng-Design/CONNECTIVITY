@@ -32,17 +32,16 @@ export function MePage(props: MePageProps) {
           eyebrow="我的"
           title="个人主页"
           lead={`你名下有 ${props.subjectCount} 个身份，现在代表「${props.actingName}」。下面列的是你全部身份参与的项目，不只是当前这一个身份的。`}
-          aside={<ButtonLink href={PROJECT_PATHS.create} variant="primary">发起项目</ButtonLink>}
+          aside={
+            <ButtonLink href={PROJECT_PATHS.create} variant="primary">
+              发起项目
+            </ButtonLink>
+          }
         />
       </div>
 
       <div class="mt-10">
-        <Section
-          id="todo"
-          eyebrow="01"
-          title="待办"
-          description="需要你处理的事。"
-        >
+        <Section id="todo" eyebrow="01" title="待办" description="需要你处理的事。">
           <EmptyState
             title="现在没有待办。"
             description="确认方案、签署合约、出资、核对分账单这些事，随对应的功能建成之后出现在这里（B08 起）。"
@@ -53,9 +52,7 @@ export function MePage(props: MePageProps) {
           id="board"
           eyebrow="02"
           title="项目看板"
-          description={
-            total === 0 ? '按参与方式分组。' : `按参与方式分组，共 ${total} 个项目。`
-          }
+          description={total === 0 ? '按参与方式分组。' : `按参与方式分组，共 ${total} 个项目。`}
         >
           {total === 0 ? (
             <EmptyState

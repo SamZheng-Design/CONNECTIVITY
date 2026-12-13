@@ -90,7 +90,10 @@ export function ProjectPage(props: ProjectPageProps) {
             title="这门生意"
             description={`发起方 ${project.initiatorName}。项目代号 ${project.code}。`}
             aside={
-              <a href={LIBRARY_PATHS.sbu(project.sbuId)} class="text-xs text-ink underline underline-offset-4">
+              <a
+                href={LIBRARY_PATHS.sbu(project.sbuId)}
+                class="text-xs text-ink underline underline-offset-4"
+              >
                 看它用的模板
               </a>
             }
@@ -137,9 +140,7 @@ export function ProjectPage(props: ProjectPageProps) {
                       <div class="min-w-0">
                         <p class="text-sm text-ink">{applicant.subjectName}</p>
                         {applicant.note !== '' && (
-                          <p class="mt-1 max-w-xl text-xs leading-relaxed text-ink-mute">
-                            {applicant.note}
-                          </p>
+                          <p class="mt-1 max-w-xl text-xs leading-relaxed text-ink-mute">{applicant.note}</p>
                         )}
                       </div>
                       <div class="flex shrink-0 gap-2">

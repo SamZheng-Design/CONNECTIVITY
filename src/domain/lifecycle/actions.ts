@@ -73,16 +73,10 @@ export function isInsider(role: ProjectRole): boolean {
  * @param stage 项目现在在哪个阶段
  * @param isPublic 项目是不是公开的。仅邀请的项目，项目外的人看不到
  */
-export function allowedActions(
-  role: ProjectRole,
-  stage: ProjectStage,
-  isPublic: boolean
-): ProjectAction[] {
+export function allowedActions(role: ProjectRole, stage: ProjectStage, isPublic: boolean): ProjectAction[] {
   // 草稿期只有发起方进得来。
   if (stage === 'draft') {
-    return role === 'initiator'
-      ? ['view_summary', 'view_detail', 'publish', 'invite', 'terminate']
-      : []
+    return role === 'initiator' ? ['view_summary', 'view_detail', 'publish', 'invite', 'terminate'] : []
   }
 
   const actions: ProjectAction[] = []

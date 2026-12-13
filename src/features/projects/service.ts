@@ -210,7 +210,6 @@ function toInvite(row: InviteRow): InviteView {
   }
 }
 
-
 /**
  * 认出一个访问者在某个项目里是什么身份。
  * 一个账户可以代表多个主体，取其中最靠里的那一个：发起方 > 成员 > 申请中 > 关注。
@@ -370,7 +369,10 @@ function changed(results: D1Result[], index = 0): boolean {
 /** 生成一个没被占用的项目代号，例如 P-7K3Q9M。 */
 async function newCode(database: D1Database): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const code = `P-${randomToken().replace(/[^0-9A-Z]/gi, '').slice(0, 6).toUpperCase()}`
+    const code = `P-${randomToken()
+      .replace(/[^0-9A-Z]/gi, '')
+      .slice(0, 6)
+      .toUpperCase()}`
     if (code.length >= 6 && !(await codeExists(database, code))) {
       return code
     }

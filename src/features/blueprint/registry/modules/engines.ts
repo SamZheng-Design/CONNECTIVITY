@@ -77,14 +77,20 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     name: '阶段流转',
     summary: '项目有哪些阶段、怎样流转，以及每个阶段各身份现在该做的那一件事。',
     bricks: ['B05'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/domain/lifecycle',
     responsibilities: [
       '定义阶段和允许的流转，包括回退和终止',
       '判定进入下一阶段的条件是否满足',
       '给出某个阶段、某种身份在行动面板上该看到的动作'
     ],
-    rules: ['R5']
+    rules: ['R5'],
+    files: [
+      { path: 'src/domain/lifecycle/index.ts', role: '对外出口' },
+      { path: 'src/domain/lifecycle/stages.ts', role: '九个阶段、允许的流转、每个阶段的叫法与主数字口径' },
+      { path: 'src/domain/lifecycle/actions.ts', role: '五种身份、十个动作，以及此刻该做的那一件事' }
+    ],
+    tests: ['tests/domain/lifecycle.test.ts']
   }),
   defineModule({
     id: 'domain-permissions',
@@ -92,7 +98,7 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     name: '权限判定',
     summary: '谁能看什么、谁能做什么，全站只有这一处判定。',
     bricks: ['B02', 'B03', 'B05'],
-    status: 'building',
+    status: 'built',
     directory: 'src/domain/permissions',
     responsibilities: [
       '按三层判断：账户是否登录、当前代表哪个主体、该主体在项目里是什么身份',

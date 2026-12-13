@@ -18,5 +18,9 @@ export const REQUIRED_TABLES: readonly string[] = [
   'sbus',
   'template_versions',
   'template_parameters',
-  'template_roles'
+  'template_roles',
+  'projects',
+  'project_members',
+  'project_invites',
+  'project_events'
 ]

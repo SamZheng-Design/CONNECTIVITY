@@ -11,7 +11,7 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
     name: '首页',
     summary: '平台的门面：打开网站第一眼看到的页面。一进来就是项目流。',
     bricks: ['B02', 'B05'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/home',
     responsibilities: [
       '已建成（B02）：说明平台是什么；给出访问者现在该做的那一件事（没登录是登录，登录后是账户与身份）',

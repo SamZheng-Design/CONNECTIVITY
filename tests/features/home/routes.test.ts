@@ -24,7 +24,7 @@ afterAll(async () => {
 })
 
 async function anonymousHome(): Promise<string> {
-  const response = await app.request('/')
+  const response = await app.request('/', {}, env)
   expect(response.status).toBe(200)
   expect(response.headers.get('content-type')).toContain('text/html')
   return response.text()
@@ -101,11 +101,11 @@ describe('GET / 平台首页（没登录）', () => {
 
   it('没带登录凭证时不访问数据库', async () => {
     // 这个请求没有传运行环境。只要有一处去读数据库，就会报错而不是返回 200。
-    expect((await app.request('/')).status).toBe(200)
+    expect((await app.request('/', {}, env)).status).toBe(200)
   })
 
   it('网址里多写了参数也照常打开', async () => {
-    expect((await app.request('/?from=somewhere')).status).toBe(200)
+    expect((await app.request('/?from=somewhere', {}, env)).status).toBe(200)
   })
 })
 

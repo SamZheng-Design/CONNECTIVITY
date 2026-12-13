@@ -11,7 +11,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '项目骨架',
     summary: '项目本身、成员关系，以及项目页的整体框架。',
     bricks: ['B05'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/features/projects',
     responsibilities: [
       '项目的创建、公开范围、所处阶段',
@@ -26,7 +26,37 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     ],
     dataObjects: ['项目', '成员', '邀请', '讨论', '动态'],
     rules: ['R12', 'R13'],
-    dependsOn: ['auth', 'library', 'domain-lifecycle', 'domain-permissions', 'layouts', 'design']
+    dependsOn: ['auth', 'library', 'domain-lifecycle', 'domain-permissions', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/projects/index.ts', role: '对外出口' },
+      { path: 'src/features/projects/paths.ts', role: '本功能的网址，集中在一处' },
+      {
+        path: 'src/features/projects/schema.ts',
+        role: '入参结构：名称、摘要、背景、申请附言、终止原因、公开范围'
+      },
+      { path: 'src/features/projects/repo.ts', role: '四张表的读写语句' },
+      {
+        path: 'src/features/projects/service.ts',
+        role: '业务流程：建、发布、申请、审批、邀请、加入、推进、终止；把页面要的内容整理成视图'
+      },
+      { path: 'src/features/projects/notices.ts', role: '每个动作成功与失败时给人看的话' },
+      {
+        path: 'src/features/projects/routes.tsx',
+        role: '网址：项目页、发起项目、邀请入口，以及各个写入动作'
+      },
+      {
+        path: 'src/features/projects/components/ProjectCard.tsx',
+        role: '项目卡片，首页、生意库、个人看板共用'
+      },
+      { path: 'src/features/projects/components/StageBar.tsx', role: '阶段条：八步主线与终止提示' },
+      { path: 'src/features/projects/components/MemberList.tsx', role: '成员名单：谁在项目里、是什么身份' },
+      { path: 'src/features/projects/components/ActionPanel.tsx', role: '行动面板：此刻该做的那一件事' },
+      { path: 'src/features/projects/pages/ProjectPage.tsx', role: '项目页 · 概览' },
+      { path: 'src/features/projects/pages/NewProjectPage.tsx', role: '发起项目：挑模板、填名称摘要背景' },
+      { path: 'src/features/projects/pages/JoinPage.tsx', role: '邀请入口：凭邀请码加入' }
+    ],
+    tests: ['tests/features/projects/service.test.ts'],
+    simulated: []
   }),
   defineModule({
     id: 'wizard',

@@ -191,7 +191,10 @@ describe('谁能做什么', () => {
     for (const stage of ['closed', 'terminated'] as ProjectStage[]) {
       for (const role of PROJECT_ROLES) {
         const actions = allowedActions(role, stage, true)
-        expect(actions.every((action) => action.startsWith('view_')), `${role}/${stage}`).toBe(true)
+        expect(
+          actions.every((action) => action.startsWith('view_')),
+          `${role}/${stage}`
+        ).toBe(true)
       }
     }
   })

@@ -344,13 +344,7 @@ projectRoutes.post(PROJECT_PATHS.terminate(':projectId'), async (context) => {
       status: UNPROCESSABLE
     })
   }
-  const result = await terminateProject(
-    context.env.DB,
-    viewer,
-    projectId,
-    reason.value,
-    operationOf(context)
-  )
+  const result = await terminateProject(context.env.DB, viewer, projectId, reason.value, operationOf(context))
   return afterWrite(context, projectId, result, 'terminated')
 })
 

@@ -46,15 +46,9 @@ function PrimaryForm(props: ActionPanelProps) {
         </form>
       )
     case 'publish':
-      return (
-        <p class="text-xs leading-relaxed text-ink-mute">
-          在下面的“发布”一段里选好公开范围再发布。
-        </p>
-      )
+      return <p class="text-xs leading-relaxed text-ink-mute">在下面的“发布”一段里选好公开范围再发布。</p>
     case 'advance':
-      return (
-        <p class="text-xs leading-relaxed text-ink-mute">在下面的“推进”一段里选下一个阶段。</p>
-      )
+      return <p class="text-xs leading-relaxed text-ink-mute">在下面的“推进”一段里选下一个阶段。</p>
     default:
       return null
   }

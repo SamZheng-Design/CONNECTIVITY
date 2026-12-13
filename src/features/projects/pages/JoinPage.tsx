@@ -62,7 +62,11 @@ export function JoinPage(props: JoinPageProps) {
           eyebrow="邀请"
           title={`加入「${project.name}」`}
           lead={project.summary}
-          badge={<StatusTag shape="half" framed>{project.stageLabel}</StatusTag>}
+          badge={
+            <StatusTag shape="half" framed>
+              {project.stageLabel}
+            </StatusTag>
+          }
         />
       </div>
 
@@ -73,9 +77,7 @@ export function JoinPage(props: JoinPageProps) {
           title="这是什么项目"
           description={`发起方 ${project.initiatorName}。生意：${project.sectorName} / ${project.buName} / ${project.sbuName}。`}
         >
-          {check.note !== '' && (
-            <p class="mb-4 text-sm text-ink-soft">发起方的说明：{check.note}</p>
-          )}
+          {check.note !== '' && <p class="mb-4 text-sm text-ink-soft">发起方的说明：{check.note}</p>}
           <Card title={props.signedIn ? '加入这个项目' : '先登录'}>
             {props.signedIn ? (
               <form method="post" action={here} class="space-y-3">

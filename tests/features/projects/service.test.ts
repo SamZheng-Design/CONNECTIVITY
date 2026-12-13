@@ -219,9 +219,7 @@ describe('发布项目', () => {
 
   it('仅邀请发布的项目不出现在首页，项目外的人当作没有它', async () => {
     const { owner, projectId } = await newProject('不公开的店')
-    expect((await publishProject(database, owner, projectId, 'invite_only', operation())).status).toBe(
-      'done'
-    )
+    expect((await publishProject(database, owner, projectId, 'invite_only', operation())).status).toBe('done')
     const feed = await getFeed(database)
     expect(feed.cards.map((card) => card.id)).not.toContain(projectId)
 
@@ -258,9 +256,9 @@ describe('申请加入与审批', () => {
     await publishProject(database, owner, projectId, 'public', operation())
 
     const applicant = await newPerson()
-    expect(
-      (await applyToJoin(database, applicant, projectId, '我想做场地方', operation())).status
-    ).toBe('done')
+    expect((await applyToJoin(database, applicant, projectId, '我想做场地方', operation())).status).toBe(
+      'done'
+    )
     expect(await roleOf(database, projectId, applicant)).toBe('applicant')
 
     const ownerView = await getProject(database, projectId, owner)
@@ -388,9 +386,7 @@ describe('推进阶段', () => {
     await publishProject(database, owner, projectId, 'public', operation())
     expect((await getProject(database, projectId, owner))?.project.stage).toBe('forming')
 
-    expect((await advanceProject(database, owner, projectId, 'confirming', operation())).status).toBe(
-      'done'
-    )
+    expect((await advanceProject(database, owner, projectId, 'confirming', operation())).status).toBe('done')
     expect((await getProject(database, projectId, owner))?.project.stage).toBe('confirming')
   })
 

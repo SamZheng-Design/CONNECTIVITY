@@ -161,7 +161,7 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     name: '个人主页',
     summary: '一个人在平台上的全部事务：待办、项目看板、权益。',
     bricks: ['B05', 'B12'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/me',
     responsibilities: [
       '待办：待我确认、签署、出资、核对的事项',
@@ -172,7 +172,14 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       { path: '/me', name: '个人主页', access: '已登录' },
       { path: '/me/holdings', name: '我的权益', access: '已登录' }
     ],
-    dependsOn: ['auth', 'verification', 'projects', 'settlement', 'layouts', 'design']
+    dependsOn: ['auth', 'verification', 'projects', 'settlement', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/me/index.ts', role: '对外出口' },
+      { path: 'src/features/me/paths.ts', role: '本功能的网址' },
+      { path: 'src/features/me/routes.tsx', role: '网址：个人主页' },
+      { path: 'src/features/me/pages/MePage.tsx', role: '个人主页：待办与项目看板' }
+    ],
+    simulated: ['待办还是占位：真正的待办要等签署（B09）、出资（B10）、对账（B12）接上来']
   }),
   defineModule({
     id: 'notifications',
