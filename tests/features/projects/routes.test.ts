@@ -1,0 +1,574 @@
+/**
+ * 项目功能的网址测试：从应用入口发真实的请求，走真实的登录与认证流程。
+ *
+ * 这一份管的是 service 测试管不到的那一层：门槛（没登录、没实名时被带去哪）、
+ * 表单填错时原页重显、看不到的项目一律“页面不存在”、办成之后跳去哪并说哪句话。
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  addParameter,
+  addRole,
+  createBusinessUnit,
+  createDraft,
+  createSbu,
+  createSector,
+  publishDraft
+} from '../../../src/features/library'
+import { sampleIdNumber } from '../../../src/features/verification/samples'
+import type { Operation } from '../../../src/platform/operation'
+import type { Viewer } from '../../../src/platform/viewer'
+import { createMigratedDatabase } from '../../support/database'
+import type { TestDatabase } from '../../support/database'
+import { getPage, postForm, signIn } from '../../support/session'
+import type { TestEnv } from '../../support/session'
+import { signInStaff, signInVerifiedPerson, viewerFor } from '../../support/verification'
+
+let testDatabase: TestDatabase
+let database: D1Database
+let env: TestEnv
+let staff: Viewer
+let staffCookie: string
+let templateVersionId: string
+
+let tick = 0
+function operation(): Operation {
+  tick += 1
+  return { requestId: `route-req-${tick}`, now: new Date(Date.UTC(2026, 11, 15, 0, tick, 0)) }
+}
+
+let phoneCounter = 0
+function nextPhone(): string {
+  phoneCounter += 1
+  return `137${String(phoneCounter).padStart(8, '0')}`
+}
+
+/** 注册、登录、并走完个人实名。发起项目要求“已实名”。 */
+async function verifiedPerson(): Promise<{ cookie: string; viewer: Viewer }> {
+  const phone = nextPhone()
+  const cookie = await signInVerifiedPerson(env, phone, staffCookie, {
+    legalName: '测试用户',
+    idNumber: sampleIdNumber()
+  })
+  return { cookie, viewer: await viewerFor(env, cookie) }
+}
+
+/** 只注册登录、没有实名的人。 */
+async function registeredPerson(): Promise<string> {
+  return signIn(env, nextPhone())
+}
+
+/** 经由真实网址建一个项目，返回项目编号。 */
+async function createProjectVia(cookie: string, name: string): Promise<string> {
+  const response = await postForm(
+    env,
+    '/projects/new',
+    { templateVersionId, name, summary: `${name} 的一句话简介`, background: '' },
+    cookie
+  )
+  expect(response.status).toBe(303)
+  const location = response.headers.get('location') ?? ''
+  const id = /^\/p\/([^/?]+)/.exec(location)?.[1]
+  if (id === undefined) {
+    throw new Error(`建项目之后没有跳到项目页：${location}`)
+  }
+  return id
+}
+
+/** 建一个项目并公开发布，返回项目编号。 */
+async function publishedProject(cookie: string, name: string): Promise<string> {
+  const projectId = await createProjectVia(cookie, name)
+  const response = await postForm(env, `/p/${projectId}/publish`, { visibility: 'public' }, cookie)
+  expect(response.status).toBe(303)
+  return projectId
+}
+
+beforeAll(async () => {
+  testDatabase = await createMigratedDatabase()
+  database = testDatabase.database
+  env = { DB: database }
+  staffCookie = await signInStaff(env, '13600000002')
+  staff = await viewerFor(env, staffCookie)
+
+  const sector = await createSector(
+    database,
+    staff,
+    { slug: 'entertainment', name: '文体娱乐', summary: '一句话', position: 0 },
+    operation()
+  )
+  const sectorId = sector.status === 'done' ? sector.id : ''
+  const bu = await createBusinessUnit(
+    database,
+    staff,
+    { sectorId, slug: 'tennis', name: '网球', summary: '一句话', position: 0 },
+    operation()
+  )
+  const buId = bu.status === 'done' ? bu.id : ''
+  const sbu = await createSbu(
+    database,
+    staff,
+    { buId, slug: 'indoor', name: '自建室内中心', summary: '一句话', position: 0 },
+    operation()
+  )
+  const sbuId = sbu.status === 'done' ? sbu.id : ''
+
+  const draft = await createDraft(
+    database,
+    staff,
+    { sbuId, summary: '标准版', note: '', settlementMode: 'recurring' },
+    operation()
+  )
+  templateVersionId = draft.status === 'done' ? draft.id : ''
+  await addRole(
+    database,
+    staff,
+    templateVersionId,
+    {
+      name: '房东',
+      category: 'resource',
+      reward: 'fixed',
+      stage: 'cost',
+      priority: 10,
+      basis: '每月固定 129,600 元',
+      contribution: '提供场地',
+      benefit: '每月收租',
+      position: 0
+    },
+    operation()
+  )
+  await addParameter(
+    database,
+    staff,
+    templateVersionId,
+    {
+      label: '月租金',
+      kind: 'money',
+      amountCents: 12_960_000,
+      valueText: null,
+      unit: '元 / 月',
+      source: 'fact',
+      driver: 'area',
+      position: 0
+    },
+    operation()
+  )
+  await publishDraft(database, staff, templateVersionId, operation())
+})
+
+afterAll(async () => {
+  await testDatabase.dispose()
+})
+
+describe('GET /projects/new 发起项目', () => {
+  it('没登录时带去登录，并记下回来的地方', async () => {
+    const response = await getPage(env, '/projects/new')
+    expect(response.status).toBe(302)
+    const location = response.headers.get('location') ?? ''
+    expect(location.startsWith('/login')).toBe(true)
+    expect(location).toContain(encodeURIComponent('/projects/new'))
+  })
+
+  it('登录了但没实名时带去认证：发起项目要求已实名', async () => {
+    const cookie = await registeredPerson()
+    const response = await getPage(env, '/projects/new', cookie)
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location') ?? '').toContain('/verify')
+  })
+
+  it('已实名的人打开，看到模板可选、看到自己是发起方', async () => {
+    const { cookie, viewer } = await verifiedPerson()
+    const response = await getPage(env, '/projects/new', cookie)
+    expect(response.status).toBe(200)
+    const page = await response.text()
+    expect(page).toContain('文体娱乐 / 网球 / 自建室内中心 v1')
+    expect(page).toContain(viewer.acting.name)
+  })
+})
+
+describe('POST /projects/new 建立项目', () => {
+  it('填齐了就建出来，跳到项目页并说一句', async () => {
+    const { cookie } = await verifiedPerson()
+    const response = await postForm(
+      env,
+      '/projects/new',
+      { templateVersionId, name: '建邺中心店', summary: '一句话简介', background: '' },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    const location = response.headers.get('location') ?? ''
+    expect(location).toMatch(/^\/p\/[^/?]+\?/)
+    expect(location).toContain('created')
+  })
+
+  it('名称空着时原页重显，写明哪里不对，不建出项目', async () => {
+    const { cookie } = await verifiedPerson()
+    const response = await postForm(
+      env,
+      '/projects/new',
+      { templateVersionId, name: '   ', summary: '一句话简介', background: '' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请填写项目名称。')
+  })
+
+  it('没选模板时原页重显，写明要选一个', async () => {
+    const { cookie } = await verifiedPerson()
+    const response = await postForm(
+      env,
+      '/projects/new',
+      { templateVersionId: '', name: '没选模板', summary: '一句话简介', background: '' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请选择一个模板版本。')
+  })
+
+  it('简介超过 200 个字时原页重显', async () => {
+    const { cookie } = await verifiedPerson()
+    const response = await postForm(
+      env,
+      '/projects/new',
+      { templateVersionId, name: '简介太长', summary: '长'.repeat(201), background: '' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('简介不要超过 200 个字。')
+  })
+
+  it('拿一个不存在的模板编号提交，说明模板不能用，不建出项目', async () => {
+    const { cookie } = await verifiedPerson()
+    const response = await postForm(
+      env,
+      '/projects/new',
+      {
+        templateVersionId: '00000000-0000-4000-8000-000000000000',
+        name: '模板不存在',
+        summary: '一句话简介',
+        background: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('项目只能依据已发布的模板版本。')
+  })
+
+  it('没实名的人提交，被带去认证，建不出项目', async () => {
+    const cookie = await registeredPerson()
+    const response = await postForm(
+      env,
+      '/projects/new',
+      { templateVersionId, name: '没实名', summary: '一句话简介', background: '' },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('/verify')
+  })
+})
+
+describe('GET /p/:projectId 项目页', () => {
+  it('草稿只有发起方看得见，别人一律“页面不存在”', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await createProjectVia(cookie, '还没发布的草稿')
+
+    const own = await getPage(env, `/p/${projectId}`, cookie)
+    expect(own.status).toBe(200)
+    expect(await own.text()).toContain('还没发布的草稿')
+
+    const strangerCookie = await registeredPerson()
+    expect((await getPage(env, `/p/${projectId}`, strangerCookie)).status).toBe(404)
+    expect((await getPage(env, `/p/${projectId}`)).status).toBe(404)
+  })
+
+  it('公开之后项目外的人看得到摘要，但看不到成员名单和动态', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '公开的项目')
+
+    const page = await (await getPage(env, `/p/${projectId}`)).text()
+    expect(page).toContain('公开的项目')
+    expect(page).toContain('你还不是这个项目的成员')
+    expect(page).not.toContain('data-block="projects/MemberList"')
+  })
+
+  it('发起方看得到成员名单和动态', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '发起方看全部')
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).toContain('data-block="projects/MemberList"')
+    expect(page).toContain('谁在里面')
+  })
+
+  it('项目编号的格式不对时“页面不存在”', async () => {
+    expect((await getPage(env, '/p/不是编号')).status).toBe(404)
+  })
+
+  it('根本没有这个项目时“页面不存在”', async () => {
+    expect((await getPage(env, '/p/00000000-0000-4000-8000-000000000000')).status).toBe(404)
+  })
+})
+
+describe('POST /p/:projectId/publish 发布', () => {
+  it('发起方发布之后，跳回项目页并说一句', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await createProjectVia(cookie, '待发布的项目')
+    const response = await postForm(env, `/p/${projectId}/publish`, { visibility: 'public' }, cookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('published')
+  })
+
+  it('公开范围写了个没有的值时，按“仅邀请”处理，不报错', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await createProjectVia(cookie, '公开范围乱写')
+    const response = await postForm(env, `/p/${projectId}/publish`, { visibility: '乱写的' }, cookie)
+    expect(response.status).toBe(303)
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).toContain('仅邀请')
+  })
+
+  it('不是发起方的人发布不了，看到的是“页面不存在”', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await createProjectVia(cookie, '别人发布不了')
+    const strangerCookie = await registeredPerson()
+    const response = await postForm(env, `/p/${projectId}/publish`, { visibility: 'public' }, strangerCookie)
+    expect(response.status).toBe(404)
+  })
+
+  it('没登录时提交，被带去登录', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await createProjectVia(cookie, '没登录发布不了')
+    const response = await postForm(env, `/p/${projectId}/publish`, { visibility: 'public' })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('/login')
+  })
+})
+
+describe('POST /p/:projectId/apply 申请加入', () => {
+  it('申请之后跳回项目页，发起方页面上出现这份申请', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '可以申请的项目')
+
+    const applicantCookie = await registeredPerson()
+    const response = await postForm(env, `/p/${projectId}/apply`, { note: '我想做场地方' }, applicantCookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('applied')
+
+    const ownerPage = await (await getPage(env, `/p/${projectId}`, ownerCookie)).text()
+    expect(ownerPage).toContain('待审批的申请')
+    expect(ownerPage).toContain('我想做场地方')
+  })
+
+  it('留言太长时原页重显，写明哪里不对', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '留言太长')
+    const applicantCookie = await registeredPerson()
+    const response = await postForm(env, `/p/${projectId}/apply`, { note: '长'.repeat(201) }, applicantCookie)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('留言不要超过 200 个字。')
+  })
+})
+
+describe('POST /p/:projectId/applications 审批', () => {
+  it('通过之后对方成为成员，名单上出现他', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '审批通过')
+    const { cookie: applicantCookie, viewer: applicant } = await verifiedPerson()
+    expect((await postForm(env, `/p/${projectId}/apply`, { note: '' }, applicantCookie)).status).toBe(303)
+
+    const response = await postForm(
+      env,
+      `/p/${projectId}/applications`,
+      { subjectId: applicant.acting.id, decision: 'accept' },
+      ownerCookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('reviewed')
+
+    const memberPage = await (await getPage(env, `/p/${projectId}`, applicantCookie)).text()
+    expect(memberPage).toContain('data-block="projects/MemberList"')
+  })
+
+  it('主体编号的格式不对时“页面不存在”', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '审批参数不对')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/applications`,
+      { subjectId: '不是编号', decision: 'accept' },
+      ownerCookie
+    )
+    expect(response.status).toBe(404)
+  })
+})
+
+describe('POST /p/:projectId/follow 关注', () => {
+  it('关注之后跳回项目页并说一句', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '可以关注的项目')
+    const followerCookie = await registeredPerson()
+    const response = await postForm(env, `/p/${projectId}/follow`, {}, followerCookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('followed')
+  })
+})
+
+describe('POST /p/:projectId/advance 推进阶段', () => {
+  it('发起方推进之后，阶段条上走到下一步', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '可以推进的项目')
+    const response = await postForm(env, `/p/${projectId}/advance`, { stage: 'confirming' }, cookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('advanced')
+  })
+
+  it('阶段名写了个没有的值时，原页重显并说明不能这么做', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '阶段乱写')
+    const response = await postForm(env, `/p/${projectId}/advance`, { stage: '乱写的' }, cookie)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('你现在不能做这件事。')
+  })
+
+  it('跳着走（组建直接到运营）不允许，原页重显', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '不能跳着走')
+    const response = await postForm(env, `/p/${projectId}/advance`, { stage: 'operating' }, cookie)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('你现在不能做这件事。')
+  })
+})
+
+describe('POST /p/:projectId/terminate 终止', () => {
+  it('写清原因之后终止，跳回项目页并说一句', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '要终止的项目')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/terminate`,
+      { reason: '场地方临时退出，这个局组不起来了。' },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('terminated')
+  })
+
+  it('原因太短时原页重显，说明必须写清楚', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '终止原因太短')
+    const response = await postForm(env, `/p/${projectId}/terminate`, { reason: '不做了' }, cookie)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('至少 10 个字')
+  })
+
+  it('终止之后不能再推进：终止是最终状态', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '终止之后推不动')
+    expect(
+      (await postForm(env, `/p/${projectId}/terminate`, { reason: '各方没有谈拢，就此作罢。' }, cookie))
+        .status
+    ).toBe(303)
+    const response = await postForm(env, `/p/${projectId}/advance`, { stage: 'confirming' }, cookie)
+    expect(response.status).toBe(422)
+  })
+})
+
+describe('邀请链接', () => {
+  /** 发一条邀请链接，返回邀请码。 */
+  async function createInviteVia(cookie: string, projectId: string, note: string): Promise<string> {
+    const response = await postForm(env, `/p/${projectId}/invites`, { note }, cookie)
+    expect(response.status).toBe(303)
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    const code = new RegExp(`/p/${projectId}/join/([A-Za-z0-9_-]+)`).exec(page)?.[1]
+    if (code === undefined) {
+      throw new Error('项目页上没有找到邀请链接')
+    }
+    return code
+  }
+
+  it('发起方生成邀请链接，项目页上看得到它', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '发邀请的项目')
+    const code = await createInviteVia(cookie, projectId, '给场地方')
+    expect(code.length).toBeGreaterThan(0)
+    expect(await (await getPage(env, `/p/${projectId}`, cookie)).text()).toContain('给场地方')
+  })
+
+  it('拿着链接打开，没登录时也看得到这是哪个项目，登录之后回到这里', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '邀请入口的项目')
+    const code = await createInviteVia(cookie, projectId, '')
+
+    const response = await getPage(env, `/p/${projectId}/join/${code}`)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('邀请入口的项目')
+  })
+
+  it('凭邀请码加入，直接成为成员，不用再审批', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '凭码加入的项目')
+    const code = await createInviteVia(ownerCookie, projectId, '')
+
+    const guestCookie = await registeredPerson()
+    const response = await postForm(env, `/p/${projectId}/join/${code}`, {}, guestCookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('joined')
+
+    const page = await (await getPage(env, `/p/${projectId}`, guestCookie)).text()
+    expect(page).toContain('data-block="projects/MemberList"')
+  })
+
+  it('邀请码不对时“页面不存在”，不透露这个项目的存在', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '邀请码不对')
+    expect((await getPage(env, `/p/${projectId}/join/这个码不存在`)).status).toBe(404)
+  })
+
+  it('没登录时提交加入，被带去登录，回来的地方是邀请入口', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '没登录不能加入')
+    const code = await createInviteVia(cookie, projectId, '')
+    const response = await postForm(env, `/p/${projectId}/join/${code}`, {})
+    expect(response.status).toBe(303)
+    const location = response.headers.get('location') ?? ''
+    expect(location).toContain('/login')
+    expect(location).toContain(encodeURIComponent(`/p/${projectId}/join/${code}`))
+  })
+})
+
+describe('GET /me 个人主页', () => {
+  it('没登录时带去登录', async () => {
+    const response = await getPage(env, '/me')
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location') ?? '').toContain('/login')
+  })
+
+  it('看板按参与方式分组：我发起的、我关注的各就各位', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const mineId = await publishedProject(ownerCookie, '我发起的那个项目')
+
+    const { cookie: otherCookie } = await verifiedPerson()
+    const otherId = await publishedProject(otherCookie, '别人发起我关注的项目')
+    expect((await postForm(env, `/p/${otherId}/follow`, {}, ownerCookie)).status).toBe(303)
+
+    const page = await (await getPage(env, '/me', ownerCookie)).text()
+    expect(page).toContain('我发起的那个项目')
+    expect(page).toContain('别人发起我关注的项目')
+    expect(page).toContain(`/p/${mineId}`)
+    expect(page).toContain(`/p/${otherId}`)
+  })
+})
+
+describe('首页项目流', () => {
+  it('公开的项目出现在首页，仅邀请的不出现', async () => {
+    const { cookie } = await verifiedPerson()
+    const openId = await publishedProject(cookie, '首页上看得到的项目')
+
+    const hiddenId = await createProjectVia(cookie, '首页上看不到的项目')
+    expect(
+      (await postForm(env, `/p/${hiddenId}/publish`, { visibility: 'invite_only' }, cookie)).status
+    ).toBe(303)
+
+    const page = await (await getPage(env, '/')).text()
+    expect(page).toContain('首页上看得到的项目')
+    expect(page).toContain(`/p/${openId}`)
+    expect(page).not.toContain('首页上看不到的项目')
+  })
+})

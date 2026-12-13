@@ -55,7 +55,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/projects/pages/NewProjectPage.tsx', role: '发起项目：挑模板、填名称摘要背景' },
       { path: 'src/features/projects/pages/JoinPage.tsx', role: '邀请入口：凭邀请码加入' }
     ],
-    tests: ['tests/features/projects/service.test.ts'],
+    tests: ['tests/features/projects/service.test.ts', 'tests/features/projects/routes.test.ts'],
     simulated: []
   }),
   defineModule({
