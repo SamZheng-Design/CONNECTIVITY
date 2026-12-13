@@ -42,6 +42,10 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       { path: 'src/domain/model/index.ts', role: '对外出口' },
       { path: 'src/domain/model/account.ts', role: '经营账引擎：一套参数进去，一份账出来' },
       { path: 'src/domain/model/split.ts', role: '按比例分钱。全平台只有这一处做除法' },
+      {
+        path: 'src/domain/model/quantities.ts',
+        role: '量：规模由数据定义，不写在代码里。换一门生意只换数据'
+      },
       { path: 'src/domain/model/flows.ts', role: '参数在账上是收入、成本、规模还是备注；与模板的关系' }
     ],
     tests: ['tests/domain/model.test.ts'],
@@ -52,17 +56,30 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     systemId: 'engines',
     name: '角色条款与参与账',
     summary: '角色条款的结构，以及由经营账算出各角色、各参与方所得的算法。',
-    bricks: ['B07'],
-    status: 'planned',
+    // 内核在 B06 拆两本账时就落地了：不先有参与账，经营账就甩不掉「谁出钱」这件事（R4）。
+    // B07 再补项目自己的角色表和界面。
+    bricks: ['B06', 'B07'],
+    status: 'building',
     directory: 'src/domain/terms',
     responsibilities: [
-      '定义四种收益形式：固定报酬、收入分成、债权（约定回报）、股权（剩余分配）',
-      '按分配顺序把每期的钱逐层分给各角色',
-      '角色内按数量线性换算到每个参与',
-      '校验角色条款是否自洽'
+      '引用一份确定的经营账版本，自己不算生意（R4）',
+      '三种收益形式：固定金额、按基数分成、分剩下的',
+      '成本段先结（房东、教练、艺人），分配段再分（投资人、发起方）',
+      '角色内按份数线性换算到每个参与，分摊之和严格等于总额（R2、R7）',
+      '角色可以先于人存在：条款先定好，人后到',
+      '一个主体兼多个角色，分开计算、分账单上分行（R3）'
     ],
-    rules: ['R1', 'R2', 'R3', 'R4', 'R13'],
-    dependsOn: ['domain-money', 'domain-model']
+    rules: ['R1', 'R2', 'R3', 'R4', 'R7', 'R13'],
+    dependsOn: ['domain-model'],
+    files: [
+      { path: 'src/domain/terms/index.ts', role: '对外出口' },
+      {
+        path: 'src/domain/terms/participation.ts',
+        role: '参与账引擎：由一份经营账算出各角色、各参与方所得'
+      }
+    ],
+    tests: ['tests/domain/terms.test.ts'],
+    simulated: []
   }),
   defineModule({
     id: 'domain-settlement',

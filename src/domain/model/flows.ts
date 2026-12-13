@@ -9,26 +9,29 @@
 
 /**
  * 一个参数在账上算什么。
- *   revenue 营业收入的一项，例如课时收入、场租收入
- *   cost    成本的一项，例如房租、教练课时费、水电
- *   scale   规模本身，不进收入也不进成本，但别的参数跟着它变，例如场地数、教练人数
- *   info    只是写在那里给人看的，不参与计算，例如「合同到期日」
+ *   revenue    营业收入的一项，例如课时收入、场租收入、票房、赞助
+ *   cost       成本的一项，例如房租、教练课时费、艺人秀费、场租、制作费
+ *   investment 一次性投入，例如建店投入、设备款。它不进当期损益，但要占用资金
+ *   info       只是写在那里给人看的，不参与计算，例如「合同到期日」
+ *
+ * 规模本身不在这里：它是「量」，见 quantities.ts。
+ * 原先把规模混在参数里，既要当数字又要当计量项，两头不是。
  */
-export const PARAMETER_FLOWS = ['revenue', 'cost', 'scale', 'info'] as const
+export const PARAMETER_FLOWS = ['revenue', 'cost', 'investment', 'info'] as const
 export type ParameterFlow = (typeof PARAMETER_FLOWS)[number]
 
 export const PARAMETER_FLOW_LABELS: Record<ParameterFlow, string> = {
   revenue: '收入',
   cost: '成本',
-  scale: '规模',
+  investment: '一次性投入',
   info: '备注'
 }
 
 /** 这一类在账上怎么回事，写在页面上让人一眼看懂。 */
 export const PARAMETER_FLOW_HINTS: Record<ParameterFlow, string> = {
   revenue: '进营业收入。',
-  cost: '从营业收入里扣掉。房东的租金、教练的课时费都在这里。',
-  scale: '规模本身，不进收入也不进成本。改了它，跟着它变的收入和成本一起变。',
+  cost: '从营业收入里扣掉。房东的租金、教练的课时费、艺人的秀费都在这里。',
+  investment: '开门之前就要花出去的钱。不进当期损益，但要有人先垫上。',
   info: '只是记在账上给人看，不参与计算。'
 }
 
@@ -37,10 +40,10 @@ export function isParameterFlow(value: string): value is ParameterFlow {
 }
 
 /**
- * 这个参数和模板的关系（核心规则 R10 的后半句）。
- *   inherited 沿用模板给的值，没动过
- *   modified  在模板的基础上改过
- *   added     模板里没有，这个项目自己加的
+ * 这个参数和它抄来的那一版模型的关系（核心规则 R10 的后半句）。
+ *
+ * 项目 apply 一个 SBU 时是把模型抄一份过来，之后各走各的。
+ * 这个标记让人一眼看出「标准假设 → 本案」改了哪几项。
  */
 export const PARAMETER_ORIGINS = ['inherited', 'modified', 'added'] as const
 export type ParameterOrigin = (typeof PARAMETER_ORIGINS)[number]
@@ -53,4 +56,21 @@ export const PARAMETER_ORIGIN_LABELS: Record<ParameterOrigin, string> = {
 
 export function isParameterOrigin(value: string): value is ParameterOrigin {
   return (PARAMETER_ORIGINS as readonly string[]).includes(value)
+}
+
+/**
+ * 参数的来源（核心规则 R10 的前半句）。标着「待补」的不当作零。
+ */
+export const PARAMETER_SOURCES = ['fact', 'reference', 'assumption', 'todo'] as const
+export type ParameterSource = (typeof PARAMETER_SOURCES)[number]
+
+export const PARAMETER_SOURCE_LABELS: Record<ParameterSource, string> = {
+  fact: '事实',
+  reference: '外部参考',
+  assumption: '假设',
+  todo: '待补'
+}
+
+export function isParameterSource(value: string): value is ParameterSource {
+  return (PARAMETER_SOURCES as readonly string[]).includes(value)
 }

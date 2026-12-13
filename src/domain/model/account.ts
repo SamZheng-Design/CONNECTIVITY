@@ -1,258 +1,193 @@
 /**
- * 经营账引擎：一套参数进去，一份账出来。
+ * 经营账引擎：这门生意本身赚不赚钱。
  *
  * 纯计算。不碰数据库、不碰界面、不认识项目和成员。给它同样的输入，永远得到同样的输出。
  *
- * 账分两段（Sam 的说法：项目的每一方都是角色，不只是投资人）：
- *   成本段 cost          房东、教练、员工。在算出可分配收入之前结算。
- *   分配段 distribution  投资人、发起方。从可分配收入里分。
- * 两段加起来等于营业收入，不多不少（核心规则 R7）。
+ * **这一层不认识「谁出钱」。** 核心规则 R4：先算经营账，再算参与账。
+ * 房东的租金、教练的课时费、艺人的秀费，在这里统统只是「成本」，
+ * 不区分谁是投资人、谁是发起方。各方分多少是参与账的事，见 src/domain/terms。
  *
- * 三个数分开算、分开显示（核心规则 R9）：
+ * 核心规则 R9：收入、利润、可分配现金是三个不同的数，分开算、分开显示。
  *   营业收入 revenue       这门生意收进来多少
- *   可分配收入 distributable 扣掉全部成本之后剩多少
- *   各方所得 lines          这些钱具体落到谁头上
+ *   净利润   profit        扣掉成本和税之后剩多少
+ *   可分配现金 distributable 真正可以拿去分的钱
+ *
+ * 规模用「量」描述，量由数据定义，不写在代码里（见 quantities.ts）。
+ * 所以同一套引擎既算得了按月经营的网球馆，也算得了一次性结清的演唱会。
  */
-import { perMilleOf, splitByWeights } from './split'
-import type { ParameterFlow } from './flows'
-
-/** 规模：改了它，跟着它变的收入和成本一起变。 */
-export type Scale = {
-  courts: number
-  hours: number
-  coaches: number
-  area: number
-  volume: number
-}
-
-/** 什么都没填时的规模。全是 1，相当于不缩放。 */
-export const UNIT_SCALE: Scale = { courts: 1, hours: 1, coaches: 1, area: 1, volume: 1 }
-
-/** 一个参数跟着什么变。与生意库 template_parameters.driver 一致。 */
-export type Driver = 'none' | 'courts' | 'hours' | 'coaches' | 'area' | 'revenue' | 'volume'
+import { scaleFactor } from './quantities'
+import type { Quantities } from './quantities'
+import type { ParameterFlow, ParameterSource } from './flows'
 
 /** 算账用的一条参数。 */
 export type AccountParameter = {
   id: string
   label: string
-  /** 在账上是收入、成本、规模还是备注。 */
+  /** 在账上是收入、成本、一次性投入还是备注。 */
   flow: ParameterFlow
   /** 金额，整数分。基准规模下的数。 */
   amountCents: number
-  /** 跟着什么变。 */
-  driver: Driver
-  /** 来源是「待补」。待补的不当作零，单独列出来提醒（核心规则 R10）。 */
-  pending?: boolean
+  /**
+   * 跟着哪个量变。写量的 key，例如 'courts'、'shows'。
+   * null 表示不随规模变（店长工资、行政开支这类）。
+   */
+  driver?: string | null
+  /** 来源。标着 todo 的不当作零，单独列出来提醒（核心规则 R10）。 */
+  source?: ParameterSource
+  /**
+   * 这笔钱发生在第几期。不填表示每期都发生（按月的房租）。
+   * 一次性的事件（签约付一半秀费）填具体期次。期次从 0 开始。
+   */
+  period?: number
 }
 
-/** 算账用的一条角色条款。 */
-export type AccountRole = {
-  id: string
-  name: string
-  /** 在哪一段结算。 */
-  stage: 'cost' | 'distribution'
-  /** 固定金额，整数分。与 perMille 二选一。 */
-  amountCents?: number
-  /** 按千分数取。5% 写成 50。与 amountCents 二选一。 */
-  perMille?: number
-  /** 分配段里按权重分剩余时的权重。 */
-  weight?: number
-  /** 同一段里谁先拿。数字小的先。 */
-  priority: number
-}
-
-/** 账上的一行：谁、拿多少、凭什么。 */
-export type AccountLine = {
-  roleId: string
-  name: string
-  stage: 'cost' | 'distribution'
-  amountCents: number
-  /** 这一行的钱是怎么来的，一句话写给人看。 */
-  basis: string
-}
-
-/** 算出来的一份账。 */
-export type Account = {
-  /** 营业收入。 */
+/** 一期的账。 */
+export type AccountPeriod = {
+  /** 第几期，从 0 开始。 */
+  index: number
   revenueCents: number
-  /** 成本段合计：参数里的成本，加上成本段各角色拿走的。 */
   costCents: number
-  /** 可分配收入 = 营业收入 − 成本段合计。可以是负数。 */
+  /** 这一期的一次性投入。 */
+  investmentCents: number
+  /** 这一期的净额：收入 − 成本 − 投入。可以是负数。 */
+  netCents: number
+  /** 从第 0 期到这一期的累计净额。看什么时候回本、最多要垫多少。 */
+  cumulativeCents: number
+}
+
+/** 算出来的一份经营账。 */
+export type Account = {
+  /** 营业收入合计。 */
+  revenueCents: number
+  /** 成本合计。 */
+  costCents: number
+  /** 一次性投入合计。 */
+  investmentCents: number
+  /** 净利润 = 收入 − 成本。不扣一次性投入。 */
+  profitCents: number
+  /**
+   * 可分配现金 = 收入 − 成本 − 一次性投入。
+   * 这是参与账真正拿去分的那个数（核心规则 R9：和利润不是一个数）。
+   */
   distributableCents: number
-  /** 分配段实际分出去的合计。 */
-  distributedCents: number
-  /** 分完之后账上还剩多少。权重都是 0 时，钱留在这里。 */
-  retainedCents: number
-  /** 每一方拿多少，成本段在前、分配段在后。 */
-  lines: AccountLine[]
+  /** 逐期的账。不分期时只有一期。 */
+  periods: AccountPeriod[]
+  /** 整个周期里累计净额最低的那个点：要垫的钱最多的时候。 */
+  peakFundingCents: number
+  /** 累计净额最低发生在第几期。 */
+  peakFundingPeriod: number
+  /** 累计净额第一次转正是第几期。一直没转正时为 null。 */
+  breakEvenPeriod: number | null
   /** 标着「待补」的参数的名字。待补不当作零，要让人看见（核心规则 R10）。 */
   pendingLabels: string[]
 }
 
-/** 算一份账要给的东西。 */
+/** 算一份经营账要给的东西。 */
 export type AccountInput = {
   parameters: readonly AccountParameter[]
-  roles: readonly AccountRole[]
-  /** 现在的规模。 */
-  scale?: Partial<Scale>
-  /** 基准规模：参数上的金额是在这个规模下填的。不给时按 UNIT_SCALE。 */
-  baseScale?: Partial<Scale>
+  /** 现在的规模。量的 key → 数值。 */
+  quantities?: Quantities
+  /** 基准规模：参数上的金额是在这个规模下填的。 */
+  baseQuantities?: Quantities
+  /**
+   * 一共几期。不给或给 1 时就是一次性结清（演唱会）。
+   * 给 12 就是按月经营一年（网球馆）。
+   */
+  periodCount?: number
 }
 
-/** 把给了一半的规模补全。 */
-function fullScale(partial: Partial<Scale> | undefined): Scale {
-  return { ...UNIT_SCALE, ...partial }
-}
-
-/**
- * 按驱动把一个金额缩放到当前规模。
- * 基准规模是 0 时不缩放：没有基准就没有比例可言，照原数用。
- */
-function scaled(amountCents: number, driver: Driver, now: Scale, base: Scale): number {
-  if (driver === 'none' || driver === 'revenue') {
-    return amountCents
-  }
-  const baseValue = base[driver]
-  if (baseValue === 0) {
-    return amountCents
-  }
-  return Math.round((amountCents * now[driver]) / baseValue)
+/** 按倍数缩放一个金额，四舍五入到分。 */
+function scaled(amountCents: number, factor: number): number {
+  return factor === 1 ? amountCents : Math.round(amountCents * factor)
 }
 
 /**
  * 算一份经营账。
  *
- * 顺序是固定的，因为后一步要用到前一步的结果：
- *   1. 营业收入：收入类参数按规模缩放之后相加
- *   2. 成本段：成本类参数，加上成本段各角色（房东的租金、教练的课时费）
- *   3. 可分配收入 = 1 − 2
- *   4. 分配段：先按顺序付固定的，剩下的按权重分（投资人、发起方）
+ * 这里不出现任何一个具体行业的词。网球和演唱会走的是同一段代码，
+ * 区别只在传进来的参数和量。
  */
 export function calculateAccount(input: AccountInput): Account {
-  const now = fullScale(input.scale)
-  const base = fullScale(input.baseScale)
+  const now = input.quantities ?? {}
+  const base = input.baseQuantities ?? {}
 
-  // 1. 营业收入。跟着营收变的参数在这一步不参与，否则会绕回自己。
-  const revenueCents = input.parameters
-    .filter((parameter) => parameter.flow === 'revenue')
-    .reduce((sum, parameter) => sum + scaled(parameter.amountCents, parameter.driver, now, base), 0)
+  // 期数至少要盖住参数里提到的最后一期。
+  // 不这样做的话，标了 period: 3 的那笔钱在 periodCount 为 1 时会被悄悄丢掉——
+  // 账面上凭空少一笔钱，而且不报错。宁可多算几期空账，也不能让钱无声消失。
+  const lastMentioned = input.parameters.reduce(
+    (max, parameter) => (parameter.period === undefined ? max : Math.max(max, parameter.period)),
+    0
+  )
+  const periodCount = Math.max(1, Math.floor(input.periodCount ?? 1), lastMentioned + 1)
 
-  // 2. 成本段。
-  const lines: AccountLine[] = []
-  let costCents = 0
+  const periods: AccountPeriod[] = []
+  let cumulative = 0
 
-  for (const parameter of input.parameters) {
-    if (parameter.flow !== 'cost') {
-      continue
+  for (let index = 0; index < periodCount; index += 1) {
+    let revenue = 0
+    let cost = 0
+    let investment = 0
+
+    for (const parameter of input.parameters) {
+      if (parameter.flow === 'info') {
+        continue
+      }
+      // 指定了期次的只在那一期发生；没指定的每期都发生。
+      if (parameter.period !== undefined && parameter.period !== index) {
+        continue
+      }
+      const amount = scaled(parameter.amountCents, scaleFactor(parameter.driver, now, base))
+      if (parameter.flow === 'revenue') {
+        revenue += amount
+      } else if (parameter.flow === 'cost') {
+        cost += amount
+      } else {
+        investment += amount
+      }
     }
-    // 跟着营收变的成本（平台抽成这类）按营收的比例算，不按规模缩放。
-    const amount =
-      parameter.driver === 'revenue'
-        ? baseRatio(parameter.amountCents, revenueCents, baseRevenueOf(input, base))
-        : scaled(parameter.amountCents, parameter.driver, now, base)
-    costCents += amount
-  }
 
-  const costRoles = [...input.roles]
-    .filter((role) => role.stage === 'cost')
-    .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id))
-
-  for (const role of costRoles) {
-    const amount =
-      role.perMille === undefined ? (role.amountCents ?? 0) : perMilleOf(revenueCents, role.perMille)
-    costCents += amount
-    lines.push({
-      roleId: role.id,
-      name: role.name,
-      stage: 'cost',
-      amountCents: amount,
-      basis: role.perMille === undefined ? '固定金额' : `营业收入的 ${role.perMille / 10}%`
+    const net = revenue - cost - investment
+    cumulative += net
+    periods.push({
+      index,
+      revenueCents: revenue,
+      costCents: cost,
+      investmentCents: investment,
+      netCents: net,
+      cumulativeCents: cumulative
     })
   }
 
-  // 3. 可分配收入。
-  const distributableCents = revenueCents - costCents
+  const revenueCents = periods.reduce((sum, period) => sum + period.revenueCents, 0)
+  const costCents = periods.reduce((sum, period) => sum + period.costCents, 0)
+  const investmentCents = periods.reduce((sum, period) => sum + period.investmentCents, 0)
 
-  // 4. 分配段。先付固定的，再按权重分剩下的。
-  const shareRoles = [...input.roles]
-    .filter((role) => role.stage === 'distribution')
-    .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id))
-
-  let left = distributableCents
-  const weighted: AccountRole[] = []
-
-  for (const role of shareRoles) {
-    if (role.amountCents === undefined && role.perMille === undefined) {
-      weighted.push(role)
-      continue
+  // 要垫的钱最多的那个点。全程为正时是 0：一分都不用垫。
+  let peakFundingCents = 0
+  let peakFundingPeriod = 0
+  let breakEvenPeriod: number | null = null
+  for (const period of periods) {
+    if (period.cumulativeCents < peakFundingCents) {
+      peakFundingCents = period.cumulativeCents
+      peakFundingPeriod = period.index
     }
-    const wanted =
-      role.perMille === undefined ? (role.amountCents ?? 0) : perMilleOf(revenueCents, role.perMille)
-    // 钱不够时按顺序付到没有为止，不透支。
-    const amount = left <= 0 ? 0 : Math.min(wanted, left)
-    left -= amount
-    lines.push({
-      roleId: role.id,
-      name: role.name,
-      stage: 'distribution',
-      amountCents: amount,
-      basis:
-        role.perMille === undefined
-          ? amount < wanted
-            ? '固定金额（可分配收入不够，只付了一部分）'
-            : '固定金额'
-          : `营业收入的 ${role.perMille / 10}%`
-    })
+    if (breakEvenPeriod === null && period.cumulativeCents >= 0 && period.index > 0) {
+      breakEvenPeriod = period.index
+    }
   }
-
-  if (weighted.length > 0) {
-    const weights = weighted.map((role) => role.weight ?? 0)
-    const shares = splitByWeights(left > 0 ? left : 0, weights)
-    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0)
-    weighted.forEach((role, index) => {
-      const amount = shares[index] ?? 0
-      left -= amount
-      lines.push({
-        roleId: role.id,
-        name: role.name,
-        stage: 'distribution',
-        amountCents: amount,
-        basis:
-          totalWeight === 0
-            ? '没有设分配权重，这一轮不分'
-            : `可分配收入的 ${Math.round(((role.weight ?? 0) / totalWeight) * 1000) / 10}%`
-      })
-    })
-  }
-
-  const distributedCents = lines
-    .filter((line) => line.stage === 'distribution')
-    .reduce((sum, line) => sum + line.amountCents, 0)
 
   return {
     revenueCents,
     costCents,
-    distributableCents,
-    distributedCents,
-    retainedCents: distributableCents - distributedCents,
-    lines,
+    investmentCents,
+    profitCents: revenueCents - costCents,
+    distributableCents: revenueCents - costCents - investmentCents,
+    periods,
+    peakFundingCents,
+    peakFundingPeriod,
+    breakEvenPeriod,
     pendingLabels: input.parameters
-      .filter((parameter) => parameter.pending === true)
+      .filter((parameter) => parameter.source === 'todo')
       .map((parameter) => parameter.label)
   }
-}
-
-/** 基准规模下的营业收入，供「跟着营收变」的成本换算比例。 */
-function baseRevenueOf(input: AccountInput, base: Scale): number {
-  return input.parameters
-    .filter((parameter) => parameter.flow === 'revenue')
-    .reduce((sum, parameter) => sum + scaled(parameter.amountCents, parameter.driver, base, base), 0)
-}
-
-/** 按营收的变化等比例缩放。基准营收是 0 时照原数用。 */
-function baseRatio(amountCents: number, nowRevenue: number, baseRevenue: number): number {
-  if (baseRevenue === 0) {
-    return amountCents
-  }
-  return Math.round((amountCents * nowRevenue) / baseRevenue)
 }

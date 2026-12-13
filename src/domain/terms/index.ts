@@ -1,0 +1,26 @@
+/**
+ * 参与账引擎的对外出口。
+ *
+ * 这一层回答：各方出什么、负什么责、得什么。
+ * 它引用一份已经算好的经营账（src/domain/model），自己不算生意（核心规则 R4）。
+ */
+export {
+  calculateParticipation,
+  isRewardKind,
+  isSettlementStage,
+  REWARD_KIND_LABELS,
+  REWARD_KINDS,
+  SETTLEMENT_STAGE_LABELS,
+  SETTLEMENT_STAGES,
+  totalForSubject
+} from './participation'
+export type {
+  AccountBasis,
+  Participation,
+  Participation_Account,
+  ParticipationInput,
+  RewardKind,
+  RoleTerms,
+  SettlementStage,
+  ShareLine
+} from './participation'
