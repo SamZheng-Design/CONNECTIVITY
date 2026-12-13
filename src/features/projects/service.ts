@@ -155,6 +155,8 @@ export type ProjectView = {
  * 「依据」不等于「引用」：套用的那一刻内容就抄进项目自己的表了，之后两边各走各的。
  */
 export type ProjectTemplateRef = {
+  /** 依据的那一版的编号。「这个项目抄的是哪一版」问的就是它。 */
+  versionId: string
   sectorName: string
   buName: string
   sbuName: string
@@ -172,15 +174,24 @@ export type ProjectTemplateRef = {
 function toTemplateRef(row: ProjectWithContextRow): ProjectTemplateRef | null {
   // 这几列要么一起有、要么一起没有，所以一次判完。
   // 逐列写 `?? ''` 兜底是走不到的：LEFT JOIN 接得上就全都接得上（DR-017）。
+  const versionId = row.template_version_id
   const sbuId = row.sbu_id
   const sbuName = row.sbu_name
   const buName = row.bu_name
   const sectorName = row.sector_name
   const version = row.template_version
-  if (sbuId === null || sbuName === null || buName === null || sectorName === null || version === null) {
+  if (
+    versionId === null ||
+    sbuId === null ||
+    sbuName === null ||
+    buName === null ||
+    sectorName === null ||
+    version === null
+  ) {
     return null
   }
   return {
+    versionId,
     sectorName,
     buName,
     sbuName,

@@ -11,10 +11,12 @@ import { calculateAccount } from '../../domain/model'
 import type { Account, AccountParameter, ParameterFlow, Quantities } from '../../domain/model'
 import { calculateParticipation } from '../../domain/terms'
 import type { Participation_Account, RewardKind, RoleTerms, SettlementStage } from '../../domain/terms'
+import { newId } from '../../platform/crypto'
 import { auditStatement } from '../../platform/repo'
 import type { Operation } from '../../platform/operation'
 import type { Viewer } from '../../platform/viewer'
 import type { ParameterView, RoleView } from '../library'
+import { projectEventStatement } from '../projects'
 import {
   deleteParameterStatement,
   deleteRoleStatement,
@@ -417,4 +419,240 @@ export async function removeRole(
     })
   ])
   return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+// ---------------------------------------------------------------- 项目页 · 生意
+
+/**
+ * 项目页·生意要显示的全部内容，连同访问者能不能改。
+ *
+ * 看得到和改得了是两件事：项目里的人都看得到这门生意怎么算，
+ * 但只有发起方改得了（R13）。这一层在这里判完，页面不再自己判一遍。
+ */
+export type ProjectModelView = ModelView & {
+  /** 这个项目现在依据哪一版模型。从零建的为 null。 */
+  appliedTemplateId: string | null
+  /** 访问者能不能改。看得到不等于改得了。 */
+  editable: boolean
+  /** 还没有量、没有参数、也没有角色：空项目，要显示两个口子让人选。 */
+  empty: boolean
+}
+
+/** 取项目页·生意的内容。看不到这个项目时返回 null，不透露它的存在。 */
+export async function getProjectModel(
+  database: D1Database,
+  projectId: string,
+  access: { canView: boolean; canEdit: boolean; templateVersionId: string | null }
+): Promise<ProjectModelView | null> {
+  if (!access.canView) {
+    return null
+  }
+  const model = await getModel(database, projectId)
+  return {
+    ...model,
+    appliedTemplateId: access.templateVersionId,
+    editable: access.canEdit,
+    empty: model.quantities.length === 0 && model.parameters.length === 0 && model.roles.length === 0
+  }
+}
+
+/** 自己从零搭时，加一个量要填的东西。 */
+export type NewQuantity = {
+  key: string
+  label: string
+  unit: string
+  value: number
+}
+
+/**
+ * 自己加一个量。
+ *
+ * 这是「从零建一个项目」那条路的第一步：先说清楚这门生意用什么描述规模。
+ * 量的名字由用户自己起——引擎不认识「场地」，也不认识「场次」（第 1.1.1 节）。
+ */
+export async function addQuantity(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  input: NewQuantity,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const existing = await listQuantities(database, projectId)
+  const results = await database.batch([
+    insertQuantityStatement(database, projectId, {
+      key: input.key,
+      label: input.label,
+      unit: input.unit,
+      baseValue: input.value,
+      currentValue: input.value,
+      position: existing.length
+    }),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.quantity.add',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { key: input.key, value: input.value },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/** 自己从零搭时，加一条参数要填的东西。 */
+export type NewParameter = {
+  label: string
+  flow: ParameterFlow
+  amountCents: number
+  unit: string
+  source: string
+  /** 跟着哪个量变。为空表示不随规模变。这里存的是量的 key，不是固定枚举。 */
+  driver: string | null
+  period: number | null
+}
+
+/** 自己加一条参数。标成 added：不是从任何模型抄来的。 */
+export async function addParameter(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  input: NewParameter,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const existing = await listParameters(database, projectId)
+  const results = await database.batch([
+    insertParameterStatement(database, projectId, {
+      label: input.label,
+      flow: input.flow,
+      amountCents: input.amountCents,
+      unit: input.unit,
+      source: input.source,
+      driver: input.driver,
+      period: input.period,
+      origin: 'added',
+      // 自建的没有「原值」可言：它不是从哪一版抄来的。
+      originAmountCents: null,
+      note: '',
+      position: existing.length
+    }),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.parameter.add',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { label: input.label, flow: input.flow, amountCents: input.amountCents },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/** 自己从零搭时，加一个角色要填的东西。这里不含主体：角色可以先于人存在（R1）。 */
+export type NewRole = {
+  name: string
+  category: string
+  stage: SettlementStage
+  reward: RewardKind
+  amountCents: number | null
+  perMille: number | null
+  base: string | null
+  weight: number | null
+  priority: number
+  contribution: string
+  benefit: string
+  basis: string
+}
+
+/** 自己加一个角色。 */
+export async function addRole(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  input: NewRole,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const existing = await listRoles(database, projectId)
+  const results = await database.batch([
+    insertRoleStatement(database, projectId, {
+      name: input.name,
+      category: input.category,
+      stage: input.stage,
+      reward: input.reward,
+      amountCents: input.amountCents,
+      perMille: input.perMille,
+      base: input.base,
+      weight: input.weight,
+      priority: input.priority,
+      contribution: input.contribution,
+      benefit: input.benefit,
+      basis: input.basis,
+      origin: 'added',
+      position: existing.length
+    }),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.role.add',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { name: input.name, stage: input.stage, reward: input.reward },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/**
+ * 套用一个模型：把那一版抄一份进这个项目，并留痕。
+ *
+ * 为什么不让路由自己 batch 那堆语句：套用是一次写入，
+ * 和建项目、改参数一样要有操作记录和项目动态。路由只管网址，留痕是业务流程的事。
+ *
+ * 只在空项目上做。已经有内容时不覆盖：
+ * 悄悄盖掉别人填了一半的参数，比报错难查得多。
+ *
+ * @param content 那一版的参数和角色，由调用方从生意库取好
+ * @param label 那一版叫什么，写进项目动态给人看
+ */
+export async function applyTemplate(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  input: { versionId: string; label: string; content: TemplateContent },
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const statements = applyTemplateStatements(database, projectId, input.content, [])
+  const at = operation.now.toISOString()
+  const results = await database.batch([
+    ...statements,
+    projectEventStatement(database, {
+      id: newId(),
+      projectId,
+      kind: 'project.model.applied',
+      actorSubjectId: viewer.acting.id,
+      summary: `套用了「${input.label}」，抄了一份进这个项目`,
+      at
+    }),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.model.apply',
+      targetType: 'project',
+      targetId: projectId,
+      detail: {
+        versionId: input.versionId,
+        parameters: input.content.parameters.length,
+        roles: input.content.roles.length
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  // 项目不在、或者已经终止时，上面每一条的条件都不成立，一条都写不进去。
+  return (results[statements.length]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
 }

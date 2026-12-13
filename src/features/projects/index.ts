@@ -10,9 +10,11 @@
  * getBoard           个人看板：按参与方式分组
  * getProjectsOfSbu   一个店型下已经公开的项目
  * createProject      建一个项目。供「apply 一个模板」这条路使用
+ * projectEventStatement  往项目动态里记一条的语句。供别的功能把自己的写入和这一条放进同一批
  */
 export { ProjectCard, ProjectCardGrid } from './components/ProjectCard'
 export { PROJECT_PATHS } from './paths'
+export { insertEventStatement as projectEventStatement } from './repo'
 export { projectRoutes } from './routes'
 export {
   BOARD_LIMIT,

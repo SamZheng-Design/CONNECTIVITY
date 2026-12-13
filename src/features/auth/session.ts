@@ -52,7 +52,12 @@ export function endSession(context: Context<AppEnv>): void {
 /**
  * 把没登录的人带去登录，并记下他现在在哪一页；登录之后回到这一页。
  * 需要登录才能看的页面，在发现访问者是 null 时返回它。
+ *
+ * 跳转用哪个状态码按请求方法来，和 src/platform/gate.ts 的门槛一致：
+ * 打开页面用 302，提交表单用 303——303 会让浏览器改用 GET 去打开登录页，
+ * 不会把刚才那份表单再提交一遍。
  */
 export function loginRedirect(context: Context<AppEnv>): Response {
-  return context.redirect(withReturnTo(AUTH_PATHS.login, locationOf(context.req.url)), 302)
+  const isRead = context.req.method === 'GET' || context.req.method === 'HEAD'
+  return context.redirect(withReturnTo(AUTH_PATHS.login, locationOf(context.req.url)), isRead ? 302 : 303)
 }

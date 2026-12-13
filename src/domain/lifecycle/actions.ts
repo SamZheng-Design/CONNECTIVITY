@@ -35,6 +35,7 @@ export const PROJECT_ACTIONS = [
   'follow',
   'apply',
   'discuss',
+  'edit_model',
   'publish',
   'invite',
   'review_application',
@@ -49,6 +50,7 @@ export const PROJECT_ACTION_LABELS: Record<ProjectAction, string> = {
   follow: '关注',
   apply: '申请加入',
   discuss: '讨论',
+  edit_model: '改这门生意怎么算',
   publish: '发布项目',
   invite: '邀请',
   review_application: '审批申请',
@@ -76,7 +78,9 @@ export function isInsider(role: ProjectRole): boolean {
 export function allowedActions(role: ProjectRole, stage: ProjectStage, isPublic: boolean): ProjectAction[] {
   // 草稿期只有发起方进得来。
   if (stage === 'draft') {
-    return role === 'initiator' ? ['view_summary', 'view_detail', 'publish', 'invite', 'terminate'] : []
+    return role === 'initiator'
+      ? ['view_summary', 'view_detail', 'edit_model', 'publish', 'invite', 'terminate']
+      : []
   }
 
   const actions: ProjectAction[] = []
@@ -111,9 +115,13 @@ export function allowedActions(role: ProjectRole, stage: ProjectStage, isPublic:
     actions.push('discuss')
   }
 
-  // 发起方的权限：邀请、审批、推进、终止。
+  // 发起方的权限：改模型、邀请、审批、推进、终止。
+  //
+  // 为什么只有发起方改得了：条款是线下谈定的，线上只是把谈定的结果录进来（R13）。
+  // 别人看得到、拉得动自己那份试算，但改不了这个项目本身的数——
+  // 否则一份方案会有好几个版本同时在跑，谁也说不清签的是哪一版。
   if (role === 'initiator') {
-    actions.push('invite', 'review_application', 'advance', 'terminate')
+    actions.push('edit_model', 'invite', 'review_application', 'advance', 'terminate')
   }
 
   return actions

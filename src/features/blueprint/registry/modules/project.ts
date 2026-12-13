@@ -102,9 +102,18 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       {
         path: 'src/features/model/service.ts',
         role: 'apply 即复制；维护量与参数；把两本账算好交给页面'
-      }
+      },
+      { path: 'src/features/model/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/model/routes.tsx', role: '项目页 · 生意的网址' },
+      {
+        path: 'src/features/model/pages/ProjectModelPage.tsx',
+        role: '空项目给两个口子；填过之后两本账分开摆'
+      },
+      { path: 'src/features/model/components/QuantityPanel.tsx', role: '规模：这个项目用什么描述自己' },
+      { path: 'src/features/model/components/ParameterList.tsx', role: '经营账的参数，带出处和待补' },
+      { path: 'src/features/model/components/RoleList.tsx', role: '角色与条款，按结算的两段分开' }
     ],
-    tests: ['tests/features/model/service.test.ts'],
+    tests: ['tests/features/model/service.test.ts', 'tests/features/model/routes.test.ts'],
     simulated: ['“资料转参数”先用预置结果，模型密钥恢复后改为真实调用']
   }),
   defineModule({
