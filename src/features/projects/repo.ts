@@ -1,0 +1,521 @@
+/**
+ * 项目功能的数据库访问。四张表的 SQL 在这里：
+ * projects、project_members、project_invites、project_events。
+ *
+ * 负责：读，以及生成写入用的语句。
+ * 不负责：业务判断和整批提交（见 service.ts）；阶段能不能走（见 src/domain/lifecycle）。
+ *
+ * 模板版本、主体两类表归别的功能读写；这里只在查询里顺带读它们的名称，不写。
+ */
+
+/** 项目的一行。 */
+export type ProjectRow = {
+  id: string
+  code: string
+  name: string
+  summary: string
+  background: string
+  template_version_id: string
+  initiator_subject_id: string
+  stage: string
+  visibility: string
+  terminated_reason: string | null
+  created_at: string
+  published_at: string | null
+  updated_at: string
+}
+
+/** 项目连带它引用的模板和发起方的名称。项目页和项目卡片用它。 */
+export type ProjectWithContextRow = ProjectRow & {
+  initiator_name: string
+  sbu_id: string
+  sbu_name: string
+  bu_name: string
+  sector_name: string
+  sector_slug: string
+  template_version: number
+  settlement_mode: string
+}
+
+/** 一个成员。 */
+export type MemberRow = {
+  id: string
+  project_id: string
+  subject_id: string
+  role: string
+  note: string
+  joined_at: string
+  subject_name: string
+  subject_kind: string
+  subject_level: string
+}
+
+/** 一个邀请链接。 */
+export type InviteRow = {
+  id: string
+  project_id: string
+  code: string
+  note: string
+  max_uses: number | null
+  used_count: number
+  expires_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+/** 项目里的一条动态。 */
+export type EventRow = {
+  id: string
+  project_id: string
+  kind: string
+  actor_subject_id: string | null
+  summary: string
+  occurred_at: string
+  actor_name: string | null
+}
+
+const PROJECT_COLUMNS = `p.id AS id, p.code AS code, p.name AS name, p.summary AS summary,
+              p.background AS background, p.template_version_id AS template_version_id,
+              p.initiator_subject_id AS initiator_subject_id, p.stage AS stage,
+              p.visibility AS visibility, p.terminated_reason AS terminated_reason,
+              p.created_at AS created_at, p.published_at AS published_at, p.updated_at AS updated_at`
+
+const CONTEXT_COLUMNS = `${PROJECT_COLUMNS},
+              i.name AS initiator_name,
+              s.id AS sbu_id, s.name AS sbu_name, b.name AS bu_name,
+              c.name AS sector_name, c.slug AS sector_slug,
+              t.version AS template_version, t.settlement_mode AS settlement_mode`
+
+const CONTEXT_FROM = `FROM projects AS p
+         JOIN subjects AS i ON i.id = p.initiator_subject_id
+         JOIN template_versions AS t ON t.id = p.template_version_id
+         JOIN sbus AS s ON s.id = t.sbu_id
+         JOIN business_units AS b ON b.id = s.bu_id
+         JOIN sectors AS c ON c.id = b.sector_id`
+
+// ---------------------------------------------------------------- 读
+
+/** 按编号找一个项目，连带模板和发起方。 */
+export async function findProject(
+  database: D1Database,
+  projectId: string
+): Promise<ProjectWithContextRow | null> {
+  return await database
+    .prepare(`SELECT ${CONTEXT_COLUMNS} ${CONTEXT_FROM} WHERE p.id = ?`)
+    .bind(projectId)
+    .first<ProjectWithContextRow>()
+}
+
+/** 首页项目流：公开的、已发布的、没终止的项目，新发布的在前。 */
+export async function listPublicProjects(
+  database: D1Database,
+  limit: number
+): Promise<ProjectWithContextRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT ${CONTEXT_COLUMNS} ${CONTEXT_FROM}
+        WHERE p.visibility = 'public' AND p.stage NOT IN ('draft', 'terminated')
+        ORDER BY p.published_at DESC
+        LIMIT ?`
+    )
+    .bind(limit)
+    .all<ProjectWithContextRow>()
+  return result.results
+}
+
+/** 一个店型下已经公开的项目。生意库的店型页用它。 */
+export async function listProjectsOfSbu(
+  database: D1Database,
+  sbuId: string,
+  limit: number
+): Promise<ProjectWithContextRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT ${CONTEXT_COLUMNS} ${CONTEXT_FROM}
+        WHERE s.id = ? AND p.visibility = 'public' AND p.stage NOT IN ('draft', 'terminated')
+        ORDER BY p.published_at DESC
+        LIMIT ?`
+    )
+    .bind(sbuId, limit)
+    .all<ProjectWithContextRow>()
+  return result.results
+}
+
+/**
+ * 一个人看得到的项目：他名下任一身份参与的全部项目，连同他在各自里面的身份。
+ * 个人看板用它。草稿也在内——发起方看得到自己的草稿。
+ */
+export async function listProjectsOfSubjects(
+  database: D1Database,
+  subjectIds: string[],
+  limit: number
+): Promise<(ProjectWithContextRow & { my_role: string; my_subject_id: string })[]> {
+  if (subjectIds.length === 0) {
+    return []
+  }
+  const holes = subjectIds.map(() => '?').join(', ')
+  const result = await database
+    .prepare(
+      `SELECT ${CONTEXT_COLUMNS}, m.role AS my_role, m.subject_id AS my_subject_id
+         ${CONTEXT_FROM}
+         JOIN project_members AS m ON m.project_id = p.id
+        WHERE m.subject_id IN (${holes})
+        ORDER BY p.updated_at DESC
+        LIMIT ?`
+    )
+    .bind(...subjectIds, limit)
+    .all<ProjectWithContextRow & { my_role: string; my_subject_id: string }>()
+  return result.results
+}
+
+/** 一个项目的成员，按身份和加入时间排。 */
+export async function listMembers(database: D1Database, projectId: string): Promise<MemberRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT m.id AS id, m.project_id AS project_id, m.subject_id AS subject_id, m.role AS role,
+              m.note AS note, m.joined_at AS joined_at,
+              s.name AS subject_name, s.kind AS subject_kind, s.level AS subject_level
+         FROM project_members AS m
+         JOIN subjects AS s ON s.id = m.subject_id
+        WHERE m.project_id = ?
+        ORDER BY CASE m.role
+                   WHEN 'initiator' THEN 0
+                   WHEN 'member' THEN 1
+                   WHEN 'applicant' THEN 2
+                   ELSE 3
+                 END,
+                 m.joined_at`
+    )
+    .bind(projectId)
+    .all<MemberRow>()
+  return result.results
+}
+
+/**
+ * 这几个主体里，有谁在这个项目里、是什么身份。
+ * 一个账户可以代表多个主体，所以要一次查完，取其中最靠里的那一个身份。
+ */
+export async function findMembership(
+  database: D1Database,
+  projectId: string,
+  subjectIds: string[]
+): Promise<{ subject_id: string; role: string }[]> {
+  if (subjectIds.length === 0) {
+    return []
+  }
+  const holes = subjectIds.map(() => '?').join(', ')
+  const result = await database
+    .prepare(
+      `SELECT subject_id, role FROM project_members
+        WHERE project_id = ? AND subject_id IN (${holes})`
+    )
+    .bind(projectId, ...subjectIds)
+    .all<{ subject_id: string; role: string }>()
+  return result.results
+}
+
+/** 一个项目的邀请链接，新的在前。 */
+export async function listInvites(database: D1Database, projectId: string): Promise<InviteRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT id, project_id, code, note, max_uses, used_count, expires_at, revoked_at, created_at
+         FROM project_invites WHERE project_id = ? ORDER BY created_at DESC`
+    )
+    .bind(projectId)
+    .all<InviteRow>()
+  return result.results
+}
+
+/** 按邀请码找一个邀请。 */
+export async function findInvite(
+  database: D1Database,
+  projectId: string,
+  code: string
+): Promise<InviteRow | null> {
+  return await database
+    .prepare(
+      `SELECT id, project_id, code, note, max_uses, used_count, expires_at, revoked_at, created_at
+         FROM project_invites WHERE project_id = ? AND code = ?`
+    )
+    .bind(projectId, code)
+    .first<InviteRow>()
+}
+
+/** 一个项目的动态，新的在前。 */
+export async function listEvents(
+  database: D1Database,
+  projectId: string,
+  limit: number
+): Promise<EventRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT e.id AS id, e.project_id AS project_id, e.kind AS kind,
+              e.actor_subject_id AS actor_subject_id, e.summary AS summary,
+              e.occurred_at AS occurred_at, s.name AS actor_name
+         FROM project_events AS e
+         LEFT JOIN subjects AS s ON s.id = e.actor_subject_id
+        WHERE e.project_id = ?
+        ORDER BY e.occurred_at DESC, e.rowid DESC
+        LIMIT ?`
+    )
+    .bind(projectId, limit)
+    .all<EventRow>()
+  return result.results
+}
+
+/** 各阶段各有多少个公开项目。首页的筛选用它。 */
+export async function countPublicByStage(database: D1Database): Promise<Record<string, number>> {
+  const result = await database
+    .prepare(
+      `SELECT stage, COUNT(*) AS total FROM projects
+        WHERE visibility = 'public' AND stage NOT IN ('draft', 'terminated')
+        GROUP BY stage`
+    )
+    .all<{ stage: string; total: number }>()
+  const counts: Record<string, number> = {}
+  for (const row of result.results) {
+    counts[row.stage] = row.total
+  }
+  return counts
+}
+
+// ---------------------------------------------------------------- 写
+
+/** 新建一个项目。模板版本必须存在，而且不能是草稿（数据库的触发器也拦着）。 */
+export function insertProjectStatement(
+  database: D1Database,
+  project: {
+    id: string
+    code: string
+    name: string
+    summary: string
+    background: string
+    templateVersionId: string
+    initiatorSubjectId: string
+    createdByAccountId: string
+    at: string
+  }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO projects
+         (id, code, name, summary, background, template_version_id, initiator_subject_id,
+          stage, visibility, created_by_account_id, created_at, updated_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, 'draft', 'invite_only', ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status <> 'draft')`
+    )
+    .bind(
+      project.id,
+      project.code,
+      project.name,
+      project.summary,
+      project.background,
+      project.templateVersionId,
+      project.initiatorSubjectId,
+      project.createdByAccountId,
+      project.at,
+      project.at,
+      project.templateVersionId
+    )
+}
+
+/** 记一个人在项目里的身份。同一个主体在同一个项目里只有一行。 */
+export function insertMemberStatement(
+  database: D1Database,
+  member: { id: string; projectId: string; subjectId: string; role: string; note: string; at: string }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_members (id, project_id, subject_id, role, note, joined_at)
+       SELECT ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?)
+       ON CONFLICT (project_id, subject_id) DO NOTHING`
+    )
+    .bind(
+      member.id,
+      member.projectId,
+      member.subjectId,
+      member.role,
+      member.note,
+      member.at,
+      member.projectId
+    )
+}
+
+/**
+ * 把一个人的身份改成另一种，例如申请通过（applicant → member）。
+ * 只有当他现在正是 fromRole 时才改得动：同时来的两个审批不会都生效。
+ */
+export function updateMemberRoleStatement(
+  database: D1Database,
+  projectId: string,
+  subjectId: string,
+  fromRole: string,
+  toRole: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_members SET role = ?
+        WHERE project_id = ? AND subject_id = ? AND role = ?`
+    )
+    .bind(toRole, projectId, subjectId, fromRole)
+}
+
+/** 把一个人移出项目。发起方移不掉：数据库里一个项目必须有一个发起方。 */
+export function removeMemberStatement(
+  database: D1Database,
+  projectId: string,
+  subjectId: string
+): D1PreparedStatement {
+  return database
+    .prepare(`DELETE FROM project_members WHERE project_id = ? AND subject_id = ? AND role <> 'initiator'`)
+    .bind(projectId, subjectId)
+}
+
+/**
+ * 发布项目：草稿 → 组局，并定下公开范围。
+ * 条件写在语句里：它现在还是草稿。同时来的两次发布只有一次生效。
+ */
+export function publishStatement(
+  database: D1Database,
+  projectId: string,
+  visibility: string,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE projects SET stage = 'forming', visibility = ?, published_at = ?, updated_at = ?
+        WHERE id = ? AND stage = 'draft'`
+    )
+    .bind(visibility, at, at, projectId)
+}
+
+/** 推进到下一阶段。条件写在语句里：它现在正在 fromStage 上。 */
+export function advanceStatement(
+  database: D1Database,
+  projectId: string,
+  fromStage: string,
+  toStage: string,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(`UPDATE projects SET stage = ?, updated_at = ? WHERE id = ? AND stage = ?`)
+    .bind(toStage, at, projectId, fromStage)
+}
+
+/** 终止项目。已经结束或已经终止的改不动。 */
+export function terminateStatement(
+  database: D1Database,
+  projectId: string,
+  reason: string,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE projects SET stage = 'terminated', terminated_reason = ?, updated_at = ?
+        WHERE id = ? AND stage NOT IN ('closed', 'terminated')`
+    )
+    .bind(reason, at, projectId)
+}
+
+/** 发出一个邀请链接。 */
+export function insertInviteStatement(
+  database: D1Database,
+  invite: {
+    id: string
+    projectId: string
+    code: string
+    note: string
+    maxUses: number | null
+    expiresAt: string | null
+    createdByAccountId: string
+    at: string
+  }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_invites
+         (id, project_id, code, note, max_uses, expires_at, created_by_account_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      invite.id,
+      invite.projectId,
+      invite.code,
+      invite.note,
+      invite.maxUses,
+      invite.expiresAt,
+      invite.createdByAccountId,
+      invite.at
+    )
+}
+
+/**
+ * 用掉一次邀请。三个条件写在同一条语句里，所以同时来的请求不会把次数用超：
+ * 没有作废；没有过期；次数还没用完。
+ */
+export function consumeInviteStatement(
+  database: D1Database,
+  inviteId: string,
+  nowIso: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_invites SET used_count = used_count + 1
+        WHERE id = ?
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?)
+          AND (max_uses IS NULL OR used_count < max_uses)`
+    )
+    .bind(inviteId, nowIso)
+}
+
+/** 作废一个邀请链接。 */
+export function revokeInviteStatement(
+  database: D1Database,
+  projectId: string,
+  inviteId: string,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_invites SET revoked_at = ?
+        WHERE id = ? AND project_id = ? AND revoked_at IS NULL`
+    )
+    .bind(at, inviteId, projectId)
+}
+
+/** 往项目动态里追加一条。 */
+export function insertEventStatement(
+  database: D1Database,
+  event: {
+    id: string
+    projectId: string
+    kind: string
+    actorSubjectId: string | null
+    summary: string
+    at: string
+  }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_events (id, project_id, kind, actor_subject_id, summary, occurred_at)
+       SELECT ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?)`
+    )
+    .bind(
+      event.id,
+      event.projectId,
+      event.kind,
+      event.actorSubjectId,
+      event.summary,
+      event.at,
+      event.projectId
+    )
+}
+
+/** 这个项目代号有没有被占用。 */
+export async function codeExists(database: D1Database, code: string): Promise<boolean> {
+  const row = await database.prepare(`SELECT 1 AS hit FROM projects WHERE code = ?`).bind(code).first()
+  return row !== null
+}

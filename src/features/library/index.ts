@@ -71,6 +71,8 @@ export type {
   TemplateStatus
 } from './labels'
 export { LIBRARY_PATHS } from './paths'
+export { listTemplateVersionsByStatus } from './repo'
+export type { TemplateVersionWithPathRow } from './repo'
 export { libraryRoutes } from './routes'
 export {
   basisSchema,

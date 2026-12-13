@@ -46,7 +46,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '项目骨架',
     scope: '项目、成员、邀请、申请；阶段流转；项目页骨架；首页项目流；个人主页看板。',
     outcome: '能建一个空项目、邀请成员加入，看板按参与方式和进度切换。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B06',

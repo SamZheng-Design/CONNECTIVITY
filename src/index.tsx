@@ -10,6 +10,8 @@ import { authRoutes, installSession } from './features/auth'
 import { blueprintRoutes } from './features/blueprint'
 import { homeRoutes } from './features/home'
 import { libraryRoutes } from './features/library'
+import { meRoutes } from './features/me'
+import { projectRoutes } from './features/projects'
 import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
 import { verificationRoutes } from './features/verification'
@@ -42,6 +44,8 @@ app.route('/', homeRoutes)
 app.route('/', authRoutes)
 app.route('/', verificationRoutes)
 app.route('/', libraryRoutes)
+app.route('/', projectRoutes)
+app.route('/', meRoutes)
 // 模板管理排在后台之前：/admin/templates 要先匹配，否则会被 /admin 的路由吃掉。
 app.route('/', templateRoutes)
 app.route('/', adminRoutes)

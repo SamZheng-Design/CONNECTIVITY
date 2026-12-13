@@ -27,7 +27,7 @@ export type NavigationEntry<Key extends string = string> = {
 
 /** 页头主导航，顺序与 docs/PRE-SETTING.md 第 3.2 节一致。 */
 export const SITE_NAVIGATION: NavigationEntry<SiteSection>[] = [
-  { key: 'projects', label: '项目', href: '/', available: false, brick: 'B05' },
+  { key: 'projects', label: '项目', href: '/#projects', available: true, brick: 'B05' },
   { key: 'library', label: '生意库', href: '/library', available: true, brick: 'B04' },
   { key: 'marketplace', label: 'Marketplace', href: '/marketplace', available: false, brick: 'B10' },
   { key: 'track-record', label: 'Track record', href: '/track-record', available: false, brick: 'B13' },

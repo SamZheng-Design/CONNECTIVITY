@@ -2,7 +2,7 @@
  * 平台首页。打开网站第一眼看到的就是它。
  *
  * 从上到下：平台是什么、访问者现在该做的那一件事；项目流；协作怎样进行；平台的入口以及各自开没开。
- * 项目流在积木 B05 建成。在那之前这里是空状态，不放任何编出来的项目。
+ * 项目流列的是公开的项目；平台上还没有公开项目时是空状态，不放编出来的项目。
  */
 import { ButtonLink } from '../../../design/ui/Button'
 import { Notice } from '../../../design/ui/Notice'
@@ -12,12 +12,15 @@ import type { Visit } from '../../../platform/viewer'
 import { CollaborationSteps } from '../components/CollaborationSteps'
 import { EntryList } from '../components/EntryList'
 import { ProjectFeed } from '../components/ProjectFeed'
+import type { ProjectCardData } from '../../projects'
 import type { HomeAction, HomeView } from '../service'
 
 type HomePageProps = {
   view: HomeView
   /** 这次访问：谁在看、他在哪一页。 */
   visit: Visit
+  /** 公开的项目，新发布的在前。 */
+  cards: ProjectCardData[]
 }
 
 /** 顶部右侧的主要动作。 */
@@ -75,9 +78,13 @@ export function HomePage(props: HomePageProps) {
           id="projects"
           eyebrow="01"
           title="项目"
-          description="平台上的协作都围绕项目进行。公开的项目排在这里。"
+          description={
+            props.cards.length === 0
+              ? '平台上的协作都围绕项目进行。公开的项目排在这里。'
+              : `平台上的协作都围绕项目进行。现在有 ${props.cards.length} 个公开的项目。`
+          }
         >
-          <ProjectFeed />
+          <ProjectFeed cards={props.cards} />
         </Section>
 
         <Section

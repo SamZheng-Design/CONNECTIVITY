@@ -1,18 +1,28 @@
 /**
- * 首页的项目流。
+ * 首页的项目流：公开的项目，新发布的在前。
  *
- * 现在只有空状态：项目功能在积木 B05 建成，在那之前平台上没有项目，这里照实说，不放样品。
- * B05 把它换成真实的项目卡片流和筛选。
+ * 卡片本身由项目功能提供（src/features/projects），首页、生意库、个人看板用的是同一个，
+ * 所以改卡片只改一处。平台上还没有公开项目时给空状态，不放样品。
  */
 import { EmptyState } from '../../../design/ui/EmptyState'
+import { ProjectCardGrid } from '../../projects'
+import type { ProjectCardData } from '../../projects'
 
-export function ProjectFeed() {
+type ProjectFeedProps = {
+  cards: ProjectCardData[]
+}
+
+export function ProjectFeed(props: ProjectFeedProps) {
   return (
     <div data-block="home/ProjectFeed">
-      <EmptyState
-        title="还没有公开的项目"
-        description="项目功能尚未开放。开放之后，公开的项目以卡片的形式排在这里，每张卡片一个主数字，可以按行业和阶段筛选。"
-      />
+      {props.cards.length === 0 ? (
+        <EmptyState
+          title="还没有公开的项目"
+          description="已经发布并选择“公开到首页”的项目会排在这里。仅邀请的项目不在其中，只有拿到邀请链接的人进得去。"
+        />
+      ) : (
+        <ProjectCardGrid cards={props.cards} />
+      )}
     </div>
   )
 }
