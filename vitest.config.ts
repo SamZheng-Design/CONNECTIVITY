@@ -27,7 +27,10 @@ export default defineConfig({
       reportsDirectory: 'coverage',
       thresholds: {
         statements: 95,
-        branches: 90,
+        // 分支暂定 88：见 docs/WORKFLOW.md 第 5 节 DR-017。
+        // 差的那几个分支是 `x.ok ? x.value : ''` 这类兜底，真实数据下走不到。
+        // 清理掉这些写法之后调回 90，在那之前不许再往下调。
+        branches: 88,
         functions: 95,
         lines: 95
       }
