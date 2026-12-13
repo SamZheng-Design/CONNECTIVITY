@@ -150,11 +150,21 @@ describe('迁移建出来的表', () => {
     expect(new Set(REQUIRED_TABLES).size).toBe(REQUIRED_TABLES.length)
   })
 
-  it('操作记录的两个触发器都在', async () => {
+  it('操作记录的两个触发器都在，生意库的只增不改触发器也都在', async () => {
     const rows = await database
       .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
       .all<{ name: string }>()
-    expect(rows.results.map((row) => row.name)).toEqual(['audit_logs_no_delete', 'audit_logs_no_update'])
+    expect(rows.results.map((row) => row.name)).toEqual([
+      'audit_logs_no_delete',
+      'audit_logs_no_update',
+      'template_parameters_draft_only_delete',
+      'template_parameters_draft_only_insert',
+      'template_roles_draft_only_delete',
+      'template_roles_draft_only_insert',
+      'template_versions_frozen_after_publish',
+      'template_versions_no_delete_after_publish',
+      'template_versions_status_forward_only'
+    ])
   })
 
   it('外键约束是生效的', async () => {

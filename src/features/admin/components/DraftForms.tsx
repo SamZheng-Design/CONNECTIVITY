@@ -1,0 +1,192 @@
+/**
+ * 往一份草稿里加内容的两张表单：加一条建议参数、加一个默认角色。
+ *
+ * 只有草稿能加。版本一经发布，这两张表单就不再显示（见 TemplateDetailPage）。
+ */
+import { Button } from '../../../design/ui/Button'
+import { Select } from '../../../design/ui/Select'
+import type { SelectOption } from '../../../design/ui/Select'
+import { TextInput } from '../../../design/ui/TextInput'
+import {
+  PARAMETER_KIND_LABELS,
+  PARAMETER_KINDS,
+  PARAMETER_SOURCE_LABELS,
+  PARAMETER_SOURCES,
+  ROLE_CATEGORIES,
+  ROLE_CATEGORY_LABELS,
+  ROLE_REWARD_LABELS,
+  ROLE_REWARDS
+} from '../../library'
+import { TEMPLATE_PATHS } from '../templates.paths'
+import type { FormDraft } from './DirectoryForms'
+
+type DraftFormsProps = {
+  versionId: string
+  parameter?: FormDraft
+  role?: FormDraft
+}
+
+const KIND_OPTIONS: SelectOption[] = PARAMETER_KINDS.map((kind) => ({
+  value: kind,
+  label: PARAMETER_KIND_LABELS[kind]
+}))
+
+const SOURCE_OPTIONS: SelectOption[] = PARAMETER_SOURCES.map((source) => ({
+  value: source,
+  label: PARAMETER_SOURCE_LABELS[source]
+}))
+
+const CATEGORY_OPTIONS: SelectOption[] = ROLE_CATEGORIES.map((category) => ({
+  value: category,
+  label: ROLE_CATEGORY_LABELS[category]
+}))
+
+const REWARD_OPTIONS: SelectOption[] = ROLE_REWARDS.map((reward) => ({
+  value: reward,
+  label: ROLE_REWARD_LABELS[reward]
+}))
+
+export function DraftForms(props: DraftFormsProps) {
+  const parameterValue = (name: string) => props.parameter?.values?.[name]
+  const parameterError = (name: string) => props.parameter?.errors?.[name]
+  const roleValue = (name: string) => props.role?.values?.[name]
+  const roleError = (name: string) => props.role?.errors?.[name]
+  return (
+    <div class="grid max-w-4xl gap-x-10 gap-y-10 md:grid-cols-2" data-block="admin/DraftForms">
+      <form
+        method="post"
+        action={TEMPLATE_PATHS.addParameter(props.versionId)}
+        class="space-y-4"
+        data-draft-form="parameter"
+      >
+        <h3 class="text-xs tracking-label text-ink-mute">加一条建议参数</h3>
+        <TextInput
+          name="label"
+          id="parameter-label"
+          label="参数名"
+          required
+          maxlength={40}
+          value={parameterValue('label')}
+          error={parameterError('label')}
+        />
+        <Select
+          name="kind"
+          id="parameter-kind"
+          label="数值形式"
+          required
+          options={KIND_OPTIONS}
+          value={parameterValue('kind') ?? 'money'}
+          error={parameterError('kind')}
+        />
+        <TextInput
+          name="value"
+          id="parameter-value"
+          label="建议值"
+          hint="数值形式选“金额”时按元填，最多两位小数；来源选“待补”时可以不填。"
+          maxlength={40}
+          value={parameterValue('value')}
+          error={parameterError('value')}
+        />
+        <TextInput
+          name="unit"
+          id="parameter-unit"
+          label="单位"
+          hint="可以不写，例如 元 / 月、人、%。"
+          maxlength={12}
+          value={parameterValue('unit')}
+          error={parameterError('unit')}
+        />
+        <Select
+          name="source"
+          id="parameter-source"
+          label="来源"
+          required
+          hint="标“待补”的参数不当作 0，发起项目时要自己填。"
+          options={SOURCE_OPTIONS}
+          value={parameterValue('source') ?? 'assumption'}
+          error={parameterError('source')}
+        />
+        <TextInput
+          name="position"
+          id="parameter-position"
+          label="顺序"
+          required
+          inputmode="numeric"
+          value={parameterValue('position') ?? '0'}
+          error={parameterError('position')}
+        />
+        <Button type="submit" size="sm">
+          加入参数
+        </Button>
+      </form>
+
+      <form
+        method="post"
+        action={TEMPLATE_PATHS.addRole(props.versionId)}
+        class="space-y-4"
+        data-draft-form="role"
+      >
+        <h3 class="text-xs tracking-label text-ink-mute">加一个默认角色</h3>
+        <TextInput
+          name="name"
+          id="role-name"
+          label="角色名"
+          required
+          maxlength={40}
+          value={roleValue('name')}
+          error={roleError('name')}
+        />
+        <Select
+          name="category"
+          id="role-category"
+          label="类别"
+          required
+          options={CATEGORY_OPTIONS}
+          value={roleValue('category') ?? 'labor'}
+          error={roleError('category')}
+        />
+        <Select
+          name="reward"
+          id="role-reward"
+          label="收益形式"
+          required
+          options={REWARD_OPTIONS}
+          value={roleValue('reward') ?? 'fixed'}
+          error={roleError('reward')}
+        />
+        <TextInput
+          name="contribution"
+          id="role-contribution"
+          label="贡献条款"
+          required
+          hint="这个角色要出什么：钱、人力、场地、渠道。"
+          maxlength={200}
+          value={roleValue('contribution')}
+          error={roleError('contribution')}
+        />
+        <TextInput
+          name="benefit"
+          id="role-benefit"
+          label="收益条款"
+          required
+          hint="这个角色得到什么，按什么口径、什么顺序。"
+          maxlength={200}
+          value={roleValue('benefit')}
+          error={roleError('benefit')}
+        />
+        <TextInput
+          name="position"
+          id="role-position"
+          label="顺序"
+          required
+          inputmode="numeric"
+          value={roleValue('position') ?? '0'}
+          error={roleError('position')}
+        />
+        <Button type="submit" size="sm">
+          加入角色
+        </Button>
+      </form>
+    </div>
+  )
+}

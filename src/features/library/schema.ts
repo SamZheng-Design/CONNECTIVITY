@@ -1,0 +1,76 @@
+/**
+ * 生意库的入参结构。运营后台的模板管理用它核对填写的内容。
+ *
+ * 负责：名称、网址片段（slug）、一句话说明、参数和角色的各项是否合规，并整理成统一的写法。
+ * 不负责：同一层里名称或 slug 是否已经被占用（那要查数据库，见 service.ts）。
+ */
+import { z } from 'zod'
+
+/** 名称：1 到 40 个字，去掉首尾空白。 */
+export const nameSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().min(1, '请填写名称。').max(40, '名称不要超过 40 个字。'))
+
+/**
+ * 网址片段：小写字母、数字和连字符，2 到 32 位，不能以连字符开头或结尾。
+ * 它会出现在网址里，例如 /library/entertainment/tennis。
+ */
+export const slugSchema = z
+  .string()
+  .transform((input) => input.trim().toLowerCase())
+  .pipe(
+    z
+      .string()
+      .min(2, '网址片段至少 2 位。')
+      .max(32, '网址片段不要超过 32 位。')
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, '网址片段只能用小写字母、数字和连字符，不能以连字符开头或结尾。')
+  )
+
+/** 一句话说明：1 到 120 个字。 */
+export const summarySchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().min(1, '请写一句话说明。').max(120, '说明不要超过 120 个字。'))
+
+/** 版本说明：可以不写，最多 200 个字。 */
+export const noteSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().max(200, '说明不要超过 200 个字。'))
+
+/** 条款：1 到 200 个字。贡献条款和收益条款都用它。 */
+export const termSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().min(1, '请填写条款。').max(200, '条款不要超过 200 个字。'))
+
+/** 单位：可以不写，最多 12 个字，例如“元 / 月”“人”“%”。 */
+export const unitSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().max(12, '单位不要超过 12 个字。'))
+
+/** 参数的值（金额之外的形式）：1 到 40 个字。 */
+export const valueTextSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().min(1, '请填写数值。').max(40, '数值不要超过 40 个字。'))
+
+/**
+ * 金额：用户按“元”填，存进数据库的是整数“分”（核心规则 R7）。
+ * 最多两位小数；不接受负数；上限一万亿元，挡住明显填错的位数。
+ */
+export const moneyYuanSchema = z
+  .string()
+  .transform((input) => input.replace(/[\s,]/g, ''))
+  .pipe(z.string().regex(/^\d+(?:\.\d{1,2})?$/, '金额请填数字，最多两位小数，单位是元。'))
+  .transform((input) => Math.round(Number(input) * 100))
+  .pipe(z.number().int().max(100_000_000_000_000, '金额太大了，请检查是不是多填了几位。'))
+
+/** 顺序号：0 到 999 的整数。决定这一项在列表里排第几。 */
+export const positionSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().regex(/^\d{1,3}$/, '顺序请填 0 到 999 的整数。'))
+  .transform((input) => Number(input))

@@ -1,0 +1,75 @@
+/**
+ * 生意库的对外出口。其他功能只能从这里引用本功能。
+ *
+ * libraryRoutes   生意库四个页面的网址
+ * LIBRARY_PATHS   本功能的网址
+ *
+ * 下面几样供运营后台使用。维护生意库的业务流程在本功能里，后台只做页面和网址：
+ * getTemplateAdmin、getTemplateDetail、getTree   模板管理首页、一个版本的详情、三层目录的全貌
+ * createSector、createBusinessUnit、createSbu    建三层目录
+ * createDraft、addParameter、removeParameter、addRole、removeRole   建草稿、改草稿的内容
+ * publishDraft、retireVersion、discardDraft      发布、停用、丢弃草稿
+ * 各种入参结构与取值的名称                        模板状态、参数来源、角色类别、收益形式
+ */
+export {
+  addParameter,
+  addRole,
+  createBusinessUnit,
+  createDraft,
+  createSbu,
+  createSector,
+  discardDraft,
+  getTemplateAdmin,
+  getTemplateDetail,
+  getTree,
+  publishDraft,
+  removeParameter,
+  removeRole,
+  retireVersion,
+  TEMPLATE_LIST_LIMIT,
+  templateStatusOf
+} from './admin.service'
+export type { LibraryWriteResult, SectorNode, TemplateAdminView, TemplateDetail } from './admin.service'
+export {
+  isParameterKind,
+  isParameterSource,
+  isRoleCategory,
+  isRoleReward,
+  isTemplateStatus,
+  PARAMETER_KIND_LABELS,
+  PARAMETER_KINDS,
+  PARAMETER_SOURCE_LABELS,
+  PARAMETER_SOURCES,
+  ROLE_CATEGORIES,
+  ROLE_CATEGORY_LABELS,
+  ROLE_REWARD_LABELS,
+  ROLE_REWARDS,
+  TEMPLATE_STATUS_LABELS,
+  TEMPLATE_STATUS_SHAPES,
+  TEMPLATE_STATUSES
+} from './labels'
+export type { ParameterKind, ParameterSource, RoleCategory, RoleReward, TemplateStatus } from './labels'
+export { LIBRARY_PATHS } from './paths'
+export { libraryRoutes } from './routes'
+export {
+  moneyYuanSchema,
+  nameSchema,
+  noteSchema,
+  positionSchema,
+  slugSchema,
+  summarySchema,
+  termSchema,
+  unitSchema,
+  valueTextSchema
+} from './schema'
+export { getBusinessUnit, getLibraryHome, getSbu, getSector } from './service'
+export type {
+  BusinessUnitView,
+  DirectoryEntry,
+  LibraryHomeView,
+  ParameterView,
+  RoleView,
+  SbuView,
+  SectorView,
+  TemplateVersionView
+} from './service'

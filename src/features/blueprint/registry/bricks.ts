@@ -39,7 +39,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '生意库',
     scope: 'Sector、BU、SBU、模板版本；四个页面；后台模板管理。',
     outcome: '能在后台建一个模板，并从 Sector 一路点到它的模型摘要。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B05',

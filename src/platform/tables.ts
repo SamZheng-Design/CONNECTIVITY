@@ -12,5 +12,11 @@ export const REQUIRED_TABLES: readonly string[] = [
   'login_codes',
   'sessions',
   'verification_requests',
-  'staff'
+  'staff',
+  'sectors',
+  'business_units',
+  'sbus',
+  'template_versions',
+  'template_parameters',
+  'template_roles'
 ]

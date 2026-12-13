@@ -12,7 +12,6 @@
  */
 import { Hono } from 'hono'
 import type { Context } from 'hono'
-import { loginRedirect } from '../auth'
 import {
   approveRequest,
   getReviewItem,
@@ -26,10 +25,8 @@ import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
 import { forbiddenError, notFoundError } from '../../platform/errors'
 import { idSchema, parseField, readForm } from '../../platform/forms'
-import { GATE_PATHS } from '../../platform/gate'
-import { operationOf, viewerOf, visitOf } from '../../platform/http'
+import { operationOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
-import { withReturnTo } from '../../platform/return-to'
 import type { Viewer } from '../../platform/viewer'
 import { getIdentityProvider } from '../../providers/identity'
 import type { DecisionDraft } from './components/DecisionForms'
@@ -40,28 +37,16 @@ import { ReviewDetailPage } from './pages/ReviewDetailPage'
 import { ReviewListPage } from './pages/ReviewListPage'
 import { ADMIN_PATHS } from './paths'
 import { getAdminHome, getReviewList } from './service'
+import { staffOrResponse as staffGuard } from './staff'
 
 export const adminRoutes = new Hono<AppEnv>()
 
 const SEE_OTHER = 303
 const UNPROCESSABLE = 422
 
-/**
- * 认出运营人员。
- * @returns 是运营人员时返回他；没登录时返回一个去登录的跳转
- * @throws AppError 登录了但不是运营人员时，按“页面不存在”处理
- */
+/** 认出运营人员。做法与模板管理那边是同一份，见 ./staff.ts。 */
 function staffOrResponse(context: Context<AppEnv>): Viewer | Response {
-  const viewer = viewerOf(context)
-  if (viewer === null) {
-    return context.req.method === 'GET'
-      ? loginRedirect(context)
-      : context.redirect(withReturnTo(GATE_PATHS.signIn, ADMIN_PATHS.home), SEE_OTHER)
-  }
-  if (!viewer.staff) {
-    throw notFoundError()
-  }
-  return viewer
+  return staffGuard(context, ADMIN_PATHS.home)
 }
 
 /** 取出网址里的申请编号对应的那份申请。编号不合规或者没有这份申请时，按“页面不存在”处理。 */

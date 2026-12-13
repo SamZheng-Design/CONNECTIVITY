@@ -40,7 +40,7 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
     name: '生意库',
     summary: 'Sector、BU、SBU 三层目录，以及每个 SBU 的模板版本。',
     bricks: ['B04'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/features/library',
     responsibilities: [
       '按 Sector → BU → SBU 逐层浏览',
@@ -55,7 +55,31 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       { path: '/library/sbu/:sbuId', name: 'SBU 页', access: '所有人看摘要' }
     ],
     dataObjects: ['Sector', 'BU', 'SBU', '模板版本'],
-    dependsOn: ['platform', 'layouts', 'design']
+    rules: ['R1', 'R7', 'R10'],
+    dependsOn: ['platform', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/library/index.ts', role: '对外出口' },
+      { path: 'src/features/library/paths.ts', role: '本功能的网址，集中在一处' },
+      { path: 'src/features/library/labels.ts', role: '模板状态、参数来源、角色类别与收益形式的叫法和形状' },
+      { path: 'src/features/library/schema.ts', role: '入参结构：名称、网址片段、说明、条款、金额、顺序' },
+      { path: 'src/features/library/repo.ts', role: '六张表的读写语句' },
+      { path: 'src/features/library/service.ts', role: '前台四个页面的业务流程' },
+      {
+        path: 'src/features/library/admin.service.ts',
+        role: '维护生意库的业务流程：建目录、建草稿、发布、停用、丢弃'
+      },
+      { path: 'src/features/library/routes.tsx', role: '网址：生意库首页、行业页、业务页、店型页' },
+      { path: 'src/features/library/pages/LibraryHomePage.tsx', role: '生意库首页' },
+      { path: 'src/features/library/pages/SectorPage.tsx', role: '行业页' },
+      { path: 'src/features/library/pages/BusinessUnitPage.tsx', role: '业务页' },
+      { path: 'src/features/library/pages/SbuPage.tsx', role: '店型页：模型摘要、默认角色、版本记录' },
+      { path: 'src/features/library/components/DirectoryList.tsx', role: '目录列表，前三层共用' },
+      { path: 'src/features/library/components/ParameterTable.tsx', role: '建议经营账参数的表格' },
+      { path: 'src/features/library/components/RoleTable.tsx', role: '默认角色的表格' },
+      { path: 'src/features/library/components/VersionHistory.tsx', role: '版本记录' }
+    ],
+    tests: ['tests/features/library/repo.test.ts', 'tests/features/library/service.test.ts'],
+    simulated: []
   }),
   defineModule({
     id: 'plaza',

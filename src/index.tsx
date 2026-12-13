@@ -5,10 +5,11 @@
  * 不负责：任何业务逻辑。每新增一个功能，在“挂载各功能”那一段加一行。
  */
 import { Hono } from 'hono'
-import { adminRoutes } from './features/admin'
+import { adminRoutes, templateRoutes } from './features/admin'
 import { authRoutes, installSession } from './features/auth'
 import { blueprintRoutes } from './features/blueprint'
 import { homeRoutes } from './features/home'
+import { libraryRoutes } from './features/library'
 import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
 import { verificationRoutes } from './features/verification'
@@ -40,6 +41,9 @@ app.route('/', systemRoutes)
 app.route('/', homeRoutes)
 app.route('/', authRoutes)
 app.route('/', verificationRoutes)
+app.route('/', libraryRoutes)
+// 模板管理排在后台之前：/admin/templates 要先匹配，否则会被 /admin 的路由吃掉。
+app.route('/', templateRoutes)
 app.route('/', adminRoutes)
 app.route('/', blueprintRoutes)
 app.route('/', showcaseRoutes)

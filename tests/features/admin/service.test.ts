@@ -95,9 +95,10 @@ describe('ADMIN_SECTIONS 后台的栏目', () => {
     expect(mismatched.map((section) => section.key)).toEqual([])
   })
 
-  it('现在只开放了认证审核', () => {
+  it('现在开放了认证审核和模板管理', () => {
     expect(ADMIN_SECTIONS.filter((section) => section.available).map((section) => section.key)).toEqual([
-      'verifications'
+      'verifications',
+      'templates'
     ])
   })
 })

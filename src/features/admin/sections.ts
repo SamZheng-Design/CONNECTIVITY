@@ -33,7 +33,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     label: '模板管理',
     description: '维护生意库里的行业、业务、细分业务和模板版本。',
     href: `${ADMIN_PATHS.home}/templates`,
-    available: false,
+    available: true,
     brick: 'B04'
   },
   {
