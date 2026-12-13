@@ -16,11 +16,15 @@ function duplicates(values: string[]): string[] {
 
 /** 按模块所属积木的完成情况，推算模块应有的状态。 */
 function expectedStatus(module: ModuleDefinition): BuildStatus {
-  const builtCount = module.bricks.filter(
-    (brickId) => bricks.find((brick) => brick.id === brickId)?.status === 'built'
-  ).length
+  const statusOf = (brickId: string) => bricks.find((brick) => brick.id === brickId)?.status
+  const builtCount = module.bricks.filter((brickId) => statusOf(brickId) === 'built').length
+  // 一块积木往往横跨好几个模块，但一轮只动得了其中一两个。
+  // 所以“在建”看两件事：它所属的积木正在做，并且这个模块自己已经有代码了。
+  // 只看积木的话，同一块积木牵涉的其他模块明明还没动工，也会被要求标成在建。
+  const brickInProgress = module.bricks.some((brickId) => statusOf(brickId) === 'building')
+  const started = module.files.length > 0
   if (builtCount === 0) {
-    return 'planned'
+    return brickInProgress && started ? 'building' : 'planned'
   }
   return builtCount === module.bricks.length ? 'built' : 'building'
 }

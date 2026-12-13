@@ -27,16 +27,25 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     name: '经营账计算',
     summary: '由参数算出收入、成本、利润、现金和回收指标。',
     bricks: ['B06'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/domain/model',
     responsibilities: [
-      '逐期计算收入、成本、利润、现金',
-      '回本期、盈亏平衡、累计净收益等指标',
-      '悲观、基准、乐观三种情景，以及单个参数的敏感性',
-      '参数的来源标注和与模板的差异比较'
+      '两段结算：成本段（房东、教练、员工）先结，分配段（投资人、发起方）从可分配收入里分',
+      '收入、可分配收入、各方所得三个数分开算（R9）',
+      '按比例分钱时各方之和严格等于总额（R7）',
+      '按规模缩放：改了场地数、面积、教练人数，跟着它变的收入和成本一起变',
+      '标着“待补”的参数单独列出来，不当作零（R10）'
     ],
-    rules: ['R9', 'R10'],
-    dependsOn: ['domain-money']
+    rules: ['R3', 'R7', 'R9', 'R10'],
+    dependsOn: [],
+    files: [
+      { path: 'src/domain/model/index.ts', role: '对外出口' },
+      { path: 'src/domain/model/account.ts', role: '经营账引擎：一套参数进去，一份账出来' },
+      { path: 'src/domain/model/split.ts', role: '按比例分钱。全平台只有这一处做除法' },
+      { path: 'src/domain/model/flows.ts', role: '参数在账上是收入、成本、规模还是备注；与模板的关系' }
+    ],
+    tests: ['tests/domain/model.test.ts'],
+    simulated: []
   }),
   defineModule({
     id: 'domain-terms',

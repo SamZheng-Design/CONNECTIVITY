@@ -53,7 +53,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '经营账',
     scope: '计算引擎；参数来源标注；试算；发起向导前三步。',
     outcome: '调一个参数，各项指标当场变化。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B07',
