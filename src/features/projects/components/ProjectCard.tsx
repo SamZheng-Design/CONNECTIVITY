@@ -59,7 +59,7 @@ export function ProjectCard(props: ProjectCardProps) {
         <div class="flex items-baseline justify-between gap-4">
           <dt class="text-ink-mute">生意</dt>
           <dd class="truncate text-ink-soft">
-            {card.sectorName} / {card.buName} / {card.sbuName}
+            {card.template === null ? '自建，未套用模型' : card.template.label}
           </dd>
         </div>
         <div class="flex items-baseline justify-between gap-4">

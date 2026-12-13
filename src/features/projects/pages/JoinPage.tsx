@@ -75,7 +75,7 @@ export function JoinPage(props: JoinPageProps) {
           id="join"
           eyebrow="01"
           title="这是什么项目"
-          description={`发起方 ${project.initiatorName}。生意：${project.sectorName} / ${project.buName} / ${project.sbuName}。`}
+          description={`发起方 ${project.initiatorName}。生意：${project.template === null ? '自建，未套用模型' : project.template.label}。`}
         >
           {check.note !== '' && <p class="mb-4 text-sm text-ink-soft">发起方的说明：{check.note}</p>}
           <Card title={props.signedIn ? '加入这个项目' : '先登录'}>

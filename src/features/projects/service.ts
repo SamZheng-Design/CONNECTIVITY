@@ -86,11 +86,12 @@ export type ProjectCard = {
   /** 这个阶段的主数字说的是什么。真正的数由后面的积木填，现在先给口径。 */
   metricLabel: string
   initiatorName: string
-  sectorName: string
-  buName: string
-  sbuName: string
-  sbuId: string
-  templateVersion: number
+  /**
+   * 这个项目依据的 SBU。为空表示它是从零建的，不依据任何模板
+   * （docs/PRE-SETTING.md 第 1.2、1.7 节：项目可以没有 SBU）。
+   * 页面上这几项要一起判空，不能单看某一项。
+   */
+  template: ProjectTemplateRef | null
   publishedAt: string | null
   /** 看这张卡片的人在这个项目里是什么身份。不涉及某个人时为 null。 */
   myRole: ProjectRole | null
@@ -149,6 +150,46 @@ export type ProjectView = {
   nextStages: { stage: ProjectStage; label: string }[]
 }
 
+/**
+ * 项目依据的那一版 SBU，只在页面上报个出处。
+ * 「依据」不等于「引用」：套用的那一刻内容就抄进项目自己的表了，之后两边各走各的。
+ */
+export type ProjectTemplateRef = {
+  sectorName: string
+  buName: string
+  sbuName: string
+  sbuId: string
+  version: number
+  /** 「行业 / 业务 / 店型 v3」，页面上直接显示这一串。 */
+  label: string
+}
+
+/**
+ * 把一行里的模板几列整理成出处。
+ * 这几列是 LEFT JOIN 出来的，要么一起有、要么一起没有：
+ * 有 sbu_id 就说明模板那一串都在，没有就是从零建的项目。
+ */
+function toTemplateRef(row: ProjectWithContextRow): ProjectTemplateRef | null {
+  // 这几列要么一起有、要么一起没有，所以一次判完。
+  // 逐列写 `?? ''` 兜底是走不到的：LEFT JOIN 接得上就全都接得上（DR-017）。
+  const sbuId = row.sbu_id
+  const sbuName = row.sbu_name
+  const buName = row.bu_name
+  const sectorName = row.sector_name
+  const version = row.template_version
+  if (sbuId === null || sbuName === null || buName === null || sectorName === null || version === null) {
+    return null
+  }
+  return {
+    sectorName,
+    buName,
+    sbuName,
+    sbuId,
+    version,
+    label: `${sectorName} / ${buName} / ${sbuName} v${version}`
+  }
+}
+
 /** 把数据库里的一行整理成项目卡片。 */
 function toCard(row: ProjectWithContextRow, myRole: ProjectRole | null = null): ProjectCard {
   const stage: ProjectStage = isProjectStage(row.stage) ? row.stage : 'draft'
@@ -162,11 +203,7 @@ function toCard(row: ProjectWithContextRow, myRole: ProjectRole | null = null): 
     stageLabel: STAGE_LABELS[stage],
     metricLabel: STAGE_METRIC_LABELS[stage],
     initiatorName: row.initiator_name,
-    sectorName: row.sector_name,
-    buName: row.bu_name,
-    sbuName: row.sbu_name,
-    sbuId: row.sbu_id,
-    templateVersion: row.template_version,
+    template: toTemplateRef(row),
     publishedAt: row.published_at,
     myRole
   }
@@ -381,19 +418,33 @@ async function newCode(database: D1Database): Promise<string> {
 }
 
 /**
- * 建一个项目。建出来是草稿，只有发起方看得见。
- * 发起方是他当前代表的那个身份；模板版本必须是已发布的。
+ * 建一个项目。建出来是**空的草稿**，只有发起方看得见。
+ *
+ * 这里只问三件事：叫什么、一句话、背景。**不问用哪个模型**。
+ * 套用已有 SBU 还是自己从零搭，是进了项目之后在「生意」那一页决定的——
+ * 因为发起一个项目的那一刻，人往往还不知道自己要做成什么形状，
+ * 逼他先选一个模板等于逼他先给出答案（docs/PRE-SETTING.md 第 1.2、1.7 节）。
+ *
+ * templateVersionId 给了就必须是已发布的那一版，不给就是空项目。
  */
 export async function createProject(
   database: D1Database,
   actor: Viewer,
-  input: { name: string; summary: string; background: string; templateVersionId: string },
+  input: {
+    name: string
+    summary: string
+    background: string
+    /** 可以不给。给了就当场记下出处，等于建项目的同时套用。 */
+    templateVersionId?: string | null
+  },
   operation: Operation
 ): Promise<ProjectWriteResult> {
   const id = newId()
   const at = toIso(operation.now)
   const code = await newCode(database)
   const initiator = actor.acting
+  // 不给就是空项目。调用方要么给一个真的版本编号，要么干脆别给。
+  const templateVersionId = input.templateVersionId ?? null
 
   const results = await database.batch([
     insertProjectStatement(database, {
@@ -402,7 +453,7 @@ export async function createProject(
       name: input.name,
       summary: input.summary,
       background: input.background,
-      templateVersionId: input.templateVersionId,
+      templateVersionId: templateVersionId,
       initiatorSubjectId: initiator.id,
       createdByAccountId: actor.accountId,
       at
@@ -429,7 +480,7 @@ export async function createProject(
       action: 'project.create',
       targetType: 'project',
       targetId: id,
-      detail: { name: input.name, code, templateVersionId: input.templateVersionId },
+      detail: { name: input.name, code, templateVersionId },
       requestId: operation.requestId,
       occurredAt: operation.now
     })

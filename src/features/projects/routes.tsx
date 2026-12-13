@@ -20,7 +20,6 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { loginRedirect } from '../auth'
-import { listTemplateVersionsByStatus } from '../library'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
 import { idSchema, parseField, readForm } from '../../platform/forms'
@@ -31,7 +30,6 @@ import type { Viewer } from '../../platform/viewer'
 import { isProjectStage } from '../../domain/lifecycle'
 import { JoinPage } from './pages/JoinPage'
 import { NewProjectPage } from './pages/NewProjectPage'
-import type { TemplateChoice } from './pages/NewProjectPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { PROJECT_FAILURES, resolveProjectNotice } from './notices'
 import type { ProjectNoticeKey } from './notices'
@@ -64,9 +62,6 @@ export const projectRoutes = new Hono<AppEnv>()
 
 const SEE_OTHER = 303
 const UNPROCESSABLE = 422
-
-/** 后台列表一次最多取多少个模板版本，供发起项目时选。 */
-const TEMPLATE_CHOICE_LIMIT = 200
 
 /** 取出网址里的项目编号。格式不对时按“页面不存在”处理。 */
 function projectIdOf(context: Context<AppEnv>): string {
@@ -149,21 +144,11 @@ projectRoutes.get(PROJECT_PATHS.create, async (context) => {
   return context.html(
     <NewProjectPage
       visit={visitOf(context)}
-      templates={await templateChoices(context)}
       initiatorName={viewer.acting.name}
       notice={resolveProjectNotice(context.req.query(NOTICE_PARAMETER))}
     />
   )
 })
-
-/** 可以拿来发起项目的模板版本：全部已发布的，写成“行业 / 业务 / 店型 v3”。 */
-async function templateChoices(context: Context<AppEnv>): Promise<TemplateChoice[]> {
-  const rows = await listTemplateVersionsByStatus(context.env.DB, 'published', TEMPLATE_CHOICE_LIMIT)
-  return rows.map((row) => ({
-    id: row.id,
-    label: `${row.sector_name} / ${row.bu_name} / ${row.sbu_name} v${row.version}`
-  }))
-}
 
 projectRoutes.post(PROJECT_PATHS.create, async (context) => {
   const blocked = requireAction(context, 'project.create', PROJECT_PATHS.create)
@@ -175,15 +160,11 @@ projectRoutes.post(PROJECT_PATHS.create, async (context) => {
     return loginRedirect(context)
   }
   const form = await readForm(context)
-  const templateVersionId = parseField(idSchema, form('templateVersionId'))
   const name = parseField(projectNameSchema, form('name'))
   const summary = parseField(projectSummarySchema, form('summary'))
   const background = parseField(backgroundSchema, form('background'))
 
   const errors: Record<string, string> = {}
-  if (!templateVersionId.ok) {
-    errors['templateVersionId'] = '请选择一个模板版本。'
-  }
   if (!name.ok) {
     errors['name'] = name.message
   }
@@ -198,14 +179,8 @@ projectRoutes.post(PROJECT_PATHS.create, async (context) => {
     return context.html(
       <NewProjectPage
         visit={visitOf(context)}
-        templates={await templateChoices(context)}
         initiatorName={viewer.acting.name}
-        values={{
-          templateVersionId: form('templateVersionId'),
-          name: form('name'),
-          summary: form('summary'),
-          background: form('background')
-        }}
+        values={{ name: form('name'), summary: form('summary'), background: form('background') }}
         errors={errors}
       />,
       UNPROCESSABLE
@@ -218,8 +193,7 @@ projectRoutes.post(PROJECT_PATHS.create, async (context) => {
     {
       name: name.ok ? name.value : '',
       summary: summary.ok ? summary.value : '',
-      background: background.ok ? background.value : '',
-      templateVersionId: templateVersionId.ok ? templateVersionId.value : ''
+      background: background.ok ? background.value : ''
     },
     operationOf(context)
   )
@@ -229,15 +203,9 @@ projectRoutes.post(PROJECT_PATHS.create, async (context) => {
   return context.html(
     <NewProjectPage
       visit={visitOf(context)}
-      templates={await templateChoices(context)}
       initiatorName={viewer.acting.name}
       notice={PROJECT_FAILURES[result.status]}
-      values={{
-        templateVersionId: form('templateVersionId'),
-        name: form('name'),
-        summary: form('summary'),
-        background: form('background')
-      }}
+      values={{ name: form('name'), summary: form('summary'), background: form('background') }}
     />,
     UNPROCESSABLE
   )

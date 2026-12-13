@@ -38,6 +38,8 @@ type ProjectPageProps = {
 export function ProjectPage(props: ProjectPageProps) {
   const view = props.view
   const project = view.project
+  // 项目可以不依据任何 SBU。为空时这一整条出处都不显示，不要拿空串硬凑一行。
+  const template = project.template
   const inside = isInsider(view.role)
   const initiator = view.role === 'initiator'
 
@@ -45,11 +47,15 @@ export function ProjectPage(props: ProjectPageProps) {
     <SiteShell title={`${project.name} · 项目`} visit={props.visit}>
       <div class="mb-6">
         <Breadcrumbs
-          items={[
-            { label: '生意库', href: LIBRARY_PATHS.home },
-            { label: project.sbuName, href: LIBRARY_PATHS.sbu(project.sbuId) },
-            { label: project.name }
-          ]}
+          items={
+            template === null
+              ? [{ label: '生意库', href: LIBRARY_PATHS.home }, { label: project.name }]
+              : [
+                  { label: '生意库', href: LIBRARY_PATHS.home },
+                  { label: template.sbuName, href: LIBRARY_PATHS.sbu(template.sbuId) },
+                  { label: project.name }
+                ]
+          }
         />
       </div>
 
@@ -63,7 +69,7 @@ export function ProjectPage(props: ProjectPageProps) {
 
       <div data-block="projects/Overview">
         <PageHeading
-          eyebrow={`${project.sectorName} / ${project.buName} / ${project.sbuName} · 模板 v${project.templateVersion}`}
+          eyebrow={template === null ? '自建项目 · 未套用模型' : template.label}
           title={project.name}
           lead={project.summary}
           badge={
@@ -90,12 +96,14 @@ export function ProjectPage(props: ProjectPageProps) {
             title="这门生意"
             description={`发起方 ${project.initiatorName}。项目代号 ${project.code}。`}
             aside={
-              <a
-                href={LIBRARY_PATHS.sbu(project.sbuId)}
-                class="text-xs text-ink underline underline-offset-4"
-              >
-                看它用的模板
-              </a>
+              template === null ? undefined : (
+                <a
+                  href={LIBRARY_PATHS.sbu(template.sbuId)}
+                  class="text-xs text-ink underline underline-offset-4"
+                >
+                  看它依据的模型
+                </a>
+              )
             }
           >
             {project.background === '' ? (

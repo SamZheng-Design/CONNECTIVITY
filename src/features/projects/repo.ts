@@ -15,7 +15,8 @@ export type ProjectRow = {
   name: string
   summary: string
   background: string
-  template_version_id: string
+  /** 依据哪一版模板。为空表示这个项目是从零建的，不依据任何 SBU（出处，不是引用）。 */
+  template_version_id: string | null
   initiator_subject_id: string
   stage: string
   visibility: string
@@ -25,16 +26,21 @@ export type ProjectRow = {
   updated_at: string
 }
 
-/** 项目连带它引用的模板和发起方的名称。项目页和项目卡片用它。 */
+/**
+ * 项目连带它引用的模板和发起方的名称。项目页和项目卡片用它。
+ *
+ * 模板那几列可以为空：项目可以不依据任何 SBU 就存在（docs/PRE-SETTING.md 第 1.2、1.7 节）。
+ * 建项目时先建一个空项目，进去之后再决定是套用已有 SBU 还是自己从零搭。
+ */
 export type ProjectWithContextRow = ProjectRow & {
   initiator_name: string
-  sbu_id: string
-  sbu_name: string
-  bu_name: string
-  sector_name: string
-  sector_slug: string
-  template_version: number
-  settlement_mode: string
+  sbu_id: string | null
+  sbu_name: string | null
+  bu_name: string | null
+  sector_name: string | null
+  sector_slug: string | null
+  template_version: number | null
+  settlement_mode: string | null
 }
 
 /** 一个成员。 */
@@ -86,12 +92,13 @@ const CONTEXT_COLUMNS = `${PROJECT_COLUMNS},
               c.name AS sector_name, c.slug AS sector_slug,
               t.version AS template_version, t.settlement_mode AS settlement_mode`
 
+// 模板那一串用 LEFT JOIN：没套用 SBU 的项目也要查得出来，只是模板几列为空。
 const CONTEXT_FROM = `FROM projects AS p
          JOIN subjects AS i ON i.id = p.initiator_subject_id
-         JOIN template_versions AS t ON t.id = p.template_version_id
-         JOIN sbus AS s ON s.id = t.sbu_id
-         JOIN business_units AS b ON b.id = s.bu_id
-         JOIN sectors AS c ON c.id = b.sector_id`
+         LEFT JOIN template_versions AS t ON t.id = p.template_version_id
+         LEFT JOIN sbus AS s ON s.id = t.sbu_id
+         LEFT JOIN business_units AS b ON b.id = s.bu_id
+         LEFT JOIN sectors AS c ON c.id = b.sector_id`
 
 // ---------------------------------------------------------------- 读
 
@@ -290,19 +297,23 @@ export function insertProjectStatement(
     name: string
     summary: string
     background: string
-    templateVersionId: string
+    /** 为空表示建一个空项目：套不套 SBU 进去之后再说。 */
+    templateVersionId: string | null
     initiatorSubjectId: string
     createdByAccountId: string
     at: string
   }
 ): D1PreparedStatement {
+  // 条件写在 SQL 里：给了模板就必须是已发布的那一版，没给就直接建。
+  // 先查后写会有两个请求同时过关的缝，所以这里不先查。
   return database
     .prepare(
       `INSERT INTO projects
          (id, code, name, summary, background, template_version_id, initiator_subject_id,
           stage, visibility, created_by_account_id, created_at, updated_at)
        SELECT ?, ?, ?, ?, ?, ?, ?, 'draft', 'invite_only', ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status <> 'draft')`
+        WHERE ? IS NULL
+           OR EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status <> 'draft')`
     )
     .bind(
       project.id,
@@ -315,6 +326,7 @@ export function insertProjectStatement(
       project.createdByAccountId,
       project.at,
       project.at,
+      project.templateVersionId,
       project.templateVersionId
     )
 }

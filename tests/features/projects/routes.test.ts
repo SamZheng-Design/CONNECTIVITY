@@ -62,7 +62,7 @@ async function createProjectVia(cookie: string, name: string): Promise<string> {
   const response = await postForm(
     env,
     '/projects/new',
-    { templateVersionId, name, summary: `${name} 的一句话简介`, background: '' },
+    { name, summary: `${name} 的一句话简介`, background: '' },
     cookie
   )
   expect(response.status).toBe(303)
@@ -174,13 +174,15 @@ describe('GET /projects/new 发起项目', () => {
     expect(response.headers.get('location') ?? '').toContain('/verify')
   })
 
-  it('已实名的人打开，看到模板可选、看到自己是发起方', async () => {
+  it('已实名的人打开，看到自己是发起方，只填项目本身的三件事', async () => {
     const { cookie, viewer } = await verifiedPerson()
     const response = await getPage(env, '/projects/new', cookie)
     expect(response.status).toBe(200)
     const page = await response.text()
-    expect(page).toContain('文体娱乐 / 网球 / 自建室内中心 v1')
     expect(page).toContain(viewer.acting.name)
+    expect(page).toContain('项目名称')
+    // 这一页不问用哪个模型：生意库里有已发布的模板，也不该出现在这里。
+    expect(page).not.toContain('文体娱乐 / 网球 / 自建室内中心 v1')
   })
 })
 
@@ -190,7 +192,7 @@ describe('POST /projects/new 建立项目', () => {
     const response = await postForm(
       env,
       '/projects/new',
-      { templateVersionId, name: '建邺中心店', summary: '一句话简介', background: '' },
+      { name: '建邺中心店', summary: '一句话简介', background: '' },
       cookie
     )
     expect(response.status).toBe(303)
@@ -204,23 +206,27 @@ describe('POST /projects/new 建立项目', () => {
     const response = await postForm(
       env,
       '/projects/new',
-      { templateVersionId, name: '   ', summary: '一句话简介', background: '' },
+      { name: '   ', summary: '一句话简介', background: '' },
       cookie
     )
     expect(response.status).toBe(422)
     expect(await response.text()).toContain('请填写项目名称。')
   })
 
-  it('没选模板时原页重显，写明要选一个', async () => {
+  it('建项目不问用哪个模型：表单上根本没有这一项', async () => {
     const { cookie } = await verifiedPerson()
-    const response = await postForm(
-      env,
-      '/projects/new',
-      { templateVersionId: '', name: '没选模板', summary: '一句话简介', background: '' },
-      cookie
-    )
-    expect(response.status).toBe(422)
-    expect(await response.text()).toContain('请选择一个模板版本。')
+    const page = await getPage(env, '/projects/new', cookie)
+    const html = await page.text()
+    expect(html).not.toContain('templateVersionId')
+    expect(html).toContain('自己从零搭')
+  })
+
+  it('不给模板也建得出来，建出来就是一个空项目，没有出处', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await createProjectVia(cookie, '先建了再说')
+    const page = await getPage(env, `/p/${projectId}`, cookie)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain('自建项目 · 未套用模型')
   })
 
   it('简介超过 200 个字时原页重显', async () => {
@@ -228,28 +234,11 @@ describe('POST /projects/new 建立项目', () => {
     const response = await postForm(
       env,
       '/projects/new',
-      { templateVersionId, name: '简介太长', summary: '长'.repeat(201), background: '' },
+      { name: '简介太长', summary: '长'.repeat(201), background: '' },
       cookie
     )
     expect(response.status).toBe(422)
     expect(await response.text()).toContain('简介不要超过 200 个字。')
-  })
-
-  it('拿一个不存在的模板编号提交，说明模板不能用，不建出项目', async () => {
-    const { cookie } = await verifiedPerson()
-    const response = await postForm(
-      env,
-      '/projects/new',
-      {
-        templateVersionId: '00000000-0000-4000-8000-000000000000',
-        name: '模板不存在',
-        summary: '一句话简介',
-        background: ''
-      },
-      cookie
-    )
-    expect(response.status).toBe(422)
-    expect(await response.text()).toContain('项目只能依据已发布的模板版本。')
   })
 
   it('没实名的人提交，被带去认证，建不出项目', async () => {
@@ -257,7 +246,7 @@ describe('POST /projects/new 建立项目', () => {
     const response = await postForm(
       env,
       '/projects/new',
-      { templateVersionId, name: '没实名', summary: '一句话简介', background: '' },
+      { name: '没实名', summary: '一句话简介', background: '' },
       cookie
     )
     expect(response.status).toBe(303)
