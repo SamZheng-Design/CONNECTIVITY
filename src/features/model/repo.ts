@@ -1,0 +1,312 @@
+/**
+ * 项目模型的数据库访问。三张表的 SQL 在这里：
+ * project_quantities、project_parameters、project_roles。
+ *
+ * 负责：读，以及生成写入用的语句。
+ * 不负责：业务判断和整批提交（见 service.ts）；算账本身（见 src/domain/model、src/domain/terms）。
+ */
+import { newId } from '../../platform/crypto'
+
+/**
+ * 下面几个联合类型，和建表时的 CHECK 约束是同一套词
+ * （见 migrations/0009_project_model.sql）。
+ *
+ * 写成联合类型而不是 string，是为了不在上层再写一遍「万一不是这几个词怎么办」的兜底。
+ * 那种兜底永远走不到——数据库先一步就拒了——留着只会让人以为它在起作用（DR-017）。
+ * 改 CHECK 的那一天，这里也要跟着改，tests/platform/migrations.test.ts 会提醒。
+ */
+export type ParameterFlowValue = 'revenue' | 'cost' | 'investment' | 'info'
+export type RoleStageValue = 'cost' | 'distribution'
+export type RoleRewardValue = 'fixed' | 'share_of_base' | 'residual'
+export type RoleBaseValue = 'revenue' | 'profit' | 'distributable'
+
+/** 一个量：这个项目用什么描述规模。 */
+export type QuantityRow = {
+  id: string
+  project_id: string
+  key: string
+  label: string
+  unit: string
+  base_value: number
+  current_value: number
+  position: number
+}
+
+/** 一条经营账参数。 */
+export type ParameterRow = {
+  id: string
+  project_id: string
+  position: number
+  label: string
+  flow: ParameterFlowValue
+  amount_cents: number
+  unit: string
+  source: string
+  driver: string | null
+  period: number | null
+  origin: string
+  origin_amount_cents: number | null
+  note: string
+}
+
+/** 一个角色及其条款。这张表里没有主体：条款只挂在角色上（R1）。 */
+export type RoleRow = {
+  id: string
+  project_id: string
+  position: number
+  name: string
+  category: string
+  stage: RoleStageValue
+  reward: RoleRewardValue
+  amount_cents: number | null
+  per_mille: number | null
+  base: RoleBaseValue | null
+  weight: number | null
+  priority: number
+  contribution: string
+  benefit: string
+  basis: string
+  origin: string
+}
+
+// ---------------------------------------------------------------- 读
+
+/** 一个项目的全部量，按顺序。 */
+export async function listQuantities(database: D1Database, projectId: string): Promise<QuantityRow[]> {
+  const result = await database
+    .prepare(`SELECT * FROM project_quantities WHERE project_id = ? ORDER BY position, key`)
+    .bind(projectId)
+    .all<QuantityRow>()
+  return result.results
+}
+
+/** 一个项目的全部参数，按顺序。 */
+export async function listParameters(database: D1Database, projectId: string): Promise<ParameterRow[]> {
+  const result = await database
+    .prepare(`SELECT * FROM project_parameters WHERE project_id = ? ORDER BY position, rowid`)
+    .bind(projectId)
+    .all<ParameterRow>()
+  return result.results
+}
+
+/** 一个项目的全部角色。成本段在前、分配段在后，段内按分配顺序。 */
+export async function listRoles(database: D1Database, projectId: string): Promise<RoleRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT * FROM project_roles WHERE project_id = ?
+        ORDER BY CASE stage WHEN 'cost' THEN 0 ELSE 1 END, priority, position, rowid`
+    )
+    .bind(projectId)
+    .all<RoleRow>()
+  return result.results
+}
+
+// ---------------------------------------------------------------- 写
+
+/** 新增一个量要填的东西。 */
+export type QuantityInput = {
+  key: string
+  label: string
+  unit: string
+  baseValue: number
+  currentValue: number
+  position: number
+}
+
+/**
+ * 加一个量。项目还在、而且没有终止时才写得进去。
+ * 条件写在 SQL 里而不是先查后写，所以同时来的两个请求不会都成功。
+ */
+export function insertQuantityStatement(
+  database: D1Database,
+  projectId: string,
+  input: QuantityInput
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_quantities
+         (id, project_id, key, label, unit, base_value, current_value, position)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(
+      newId(),
+      projectId,
+      input.key,
+      input.label,
+      input.unit,
+      input.baseValue,
+      input.currentValue,
+      input.position,
+      projectId
+    )
+}
+
+/** 改一个量现在的取值。拉参数试算动的就是它，基准值不动。 */
+export function updateQuantityValueStatement(
+  database: D1Database,
+  projectId: string,
+  key: string,
+  currentValue: number
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_quantities SET current_value = ?
+        WHERE project_id = ? AND key = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(currentValue, projectId, key, projectId)
+}
+
+/** 新增一条参数要填的东西。 */
+export type ParameterInput = {
+  label: string
+  flow: string
+  amountCents: number
+  unit: string
+  source: string
+  driver: string | null
+  period: number | null
+  origin: string
+  originAmountCents: number | null
+  note: string
+  position: number
+}
+
+/** 加一条参数。 */
+export function insertParameterStatement(
+  database: D1Database,
+  projectId: string,
+  input: ParameterInput
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_parameters
+         (id, project_id, position, label, flow, amount_cents, unit, source,
+          driver, period, origin, origin_amount_cents, note)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(
+      newId(),
+      projectId,
+      input.position,
+      input.label,
+      input.flow,
+      input.amountCents,
+      input.unit,
+      input.source,
+      input.driver,
+      input.period,
+      input.origin,
+      input.originAmountCents,
+      input.note,
+      projectId
+    )
+}
+
+/**
+ * 改一条参数的金额。
+ *
+ * 顺带把 origin 从「沿用模板」改成「已修改」：这样页面上能显示
+ * 「标准假设 → 本案」改了哪几项（核心规则 R10）。本来就是新增的保持新增。
+ */
+export function updateParameterAmountStatement(
+  database: D1Database,
+  projectId: string,
+  parameterId: string,
+  amountCents: number
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_parameters
+          SET amount_cents = ?,
+              origin = CASE WHEN origin = 'added' THEN 'added' ELSE 'modified' END
+        WHERE id = ? AND project_id = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(amountCents, parameterId, projectId, projectId)
+}
+
+/** 删一条参数。 */
+export function deleteParameterStatement(
+  database: D1Database,
+  projectId: string,
+  parameterId: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `DELETE FROM project_parameters
+        WHERE id = ? AND project_id = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(parameterId, projectId, projectId)
+}
+
+/** 新增一个角色要填的东西。 */
+export type RoleInput = {
+  name: string
+  category: string
+  stage: string
+  reward: string
+  amountCents: number | null
+  perMille: number | null
+  base: string | null
+  weight: number | null
+  priority: number
+  contribution: string
+  benefit: string
+  basis: string
+  origin: string
+  position: number
+}
+
+/** 加一个角色。这里不写谁承担它：角色可以先于人存在。 */
+export function insertRoleStatement(
+  database: D1Database,
+  projectId: string,
+  input: RoleInput
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_roles
+         (id, project_id, position, name, category, stage, reward, amount_cents,
+          per_mille, base, weight, priority, contribution, benefit, basis, origin)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(
+      newId(),
+      projectId,
+      input.position,
+      input.name,
+      input.category,
+      input.stage,
+      input.reward,
+      input.amountCents,
+      input.perMille,
+      input.base,
+      input.weight,
+      input.priority,
+      input.contribution,
+      input.benefit,
+      input.basis,
+      input.origin,
+      projectId
+    )
+}
+
+/** 删一个角色。 */
+export function deleteRoleStatement(
+  database: D1Database,
+  projectId: string,
+  roleId: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `DELETE FROM project_roles
+        WHERE id = ? AND project_id = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(roleId, projectId, projectId)
+}

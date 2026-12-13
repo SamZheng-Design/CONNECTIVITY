@@ -129,23 +129,26 @@ export type ParticipationInput = {
   participations?: readonly Participation[]
 }
 
-/** 按条款算出这个角色总共要拿多少。 */
-function roleTotal(role: RoleTerms, basis: AccountBasis, available: number): number {
+/**
+ * 按条款算出这个角色**想拿**多少，不管够不够。
+ *
+ * 够不够由调用方夹断：成本段在经营账里已经扣过，不夹；分配段按顺序付到没有为止。
+ * 原先这里多一个 available 参数做夹断，但两处调用都传 Number.MAX_SAFE_INTEGER，
+ * 等于那段夹断代码永远走不到——留着只会让人以为它在起作用。删掉。
+ */
+function wantedOf(role: RoleTerms, basis: AccountBasis): number {
   if (role.reward === 'fixed') {
-    const wanted = role.amountCents ?? 0
-    // 钱不够时付到没有为止，不透支。
-    return available <= 0 ? 0 : Math.min(wanted, available)
+    return role.amountCents ?? 0
   }
   if (role.reward === 'share_of_base') {
-    const perMille = role.perMille ?? 0
     const base =
       role.base === 'revenue'
         ? basis.revenueCents
         : role.base === 'profit'
           ? basis.profitCents
           : basis.distributableCents
-    const wanted = Math.floor((base * perMille) / 1000)
-    return available <= 0 ? 0 : Math.min(wanted, Math.max(0, available))
+    // 向下取整：宁可少分一分，也不能把钱分超。
+    return Math.max(0, Math.floor((base * (role.perMille ?? 0)) / 1000))
   }
   return 0
 }
@@ -215,7 +218,7 @@ export function calculateParticipation(input: ParticipationInput): Participation
   // 成本段：经营账里已经扣过了，这里只摊到人头上。
   let costStageCents = 0
   for (const role of sorted('cost')) {
-    const total = roleTotal(role, input.basis, Number.MAX_SAFE_INTEGER)
+    const total = wantedOf(role, input.basis)
     costStageCents += total
     spread(role, total, basisTextOf(role, true))
   }
@@ -229,10 +232,8 @@ export function calculateParticipation(input: ParticipationInput): Participation
       residual.push(role)
       continue
     }
-    const wanted =
-      role.reward === 'fixed'
-        ? (role.amountCents ?? 0)
-        : roleTotal(role, input.basis, Number.MAX_SAFE_INTEGER)
+    const wanted = wantedOf(role, input.basis)
+    // 分配段真正动可分配现金：钱不够时按顺序付到没有为止，不透支。
     const total = left <= 0 ? 0 : Math.min(wanted, left)
     left -= total
     spread(role, total, basisTextOf(role, total >= wanted))

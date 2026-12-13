@@ -82,18 +82,29 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '经营账',
     summary: '这门生意本身赚不赚钱。全体成员看同一份，可以各自试算。',
     bricks: ['B06'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/model',
     responsibilities: [
-      '维护项目的经营账参数，每个参数标明来源和与模板的关系',
-      '展示收入、利润、现金、回本期等指标，以及三种情景',
-      '试算：成员在浏览器里调参数看结果，不影响正式数据',
-      '由上传的资料生成参数草稿，经发起方确认后生效'
+      '项目自己的量、参数、角色：apply 一个模板是把那一版抄一份进来，抄完两边各走各的',
+      '量由数据定义：网球的项目建网球的量，演唱会的项目建演唱会的量',
+      '每条参数标明来源，以及与抄来那一版的差异（沿用／已修改／新增）',
+      '先算经营账、再算参与账，参与账引用一个确定的经营账版本（R4）',
+      '试算：改一个量，跟着它变的收入和成本一起动',
+      '由上传的资料生成参数草稿，经发起方确认后生效（还没做）'
     ],
     pages: [{ path: '/p/:projectId/model', name: '项目页 · 生意', access: '成员' }],
     dataObjects: ['经营账草稿'],
     rules: ['R4', 'R9', 'R10', 'R11'],
-    dependsOn: ['projects', 'library', 'domain-model', 'providers'],
+    dependsOn: ['projects', 'library', 'domain-model', 'domain-terms'],
+    files: [
+      { path: 'src/features/model/index.ts', role: '对外出口' },
+      { path: 'src/features/model/repo.ts', role: '量、参数、角色三张表的读写语句' },
+      {
+        path: 'src/features/model/service.ts',
+        role: 'apply 即复制；维护量与参数；把两本账算好交给页面'
+      }
+    ],
+    tests: ['tests/features/model/service.test.ts'],
     simulated: ['“资料转参数”先用预置结果，模型密钥恢复后改为真实调用']
   }),
   defineModule({

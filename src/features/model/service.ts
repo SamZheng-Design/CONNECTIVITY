@@ -1,0 +1,420 @@
+/**
+ * 项目模型的业务流程：量、参数、角色，以及 apply 一个模板。
+ *
+ * 负责：把模板抄一份进项目；维护项目自己的量、参数、角色；把算好的两本账整理成页面要的内容。
+ * 不负责：算账本身（见 src/domain/model、src/domain/terms）；数据库语句（见 repo.ts）。
+ *
+ * 这一块的核心是一句话：**apply 是复制，不是引用**（docs/PRE-SETTING.md 第 1.2 节）。
+ * 抄完之后两边各走各的：SBU 改版不动已有项目，项目改参数也不会回头改 SBU。
+ */
+import { calculateAccount } from '../../domain/model'
+import type { Account, AccountParameter, ParameterFlow, Quantities } from '../../domain/model'
+import { calculateParticipation } from '../../domain/terms'
+import type { Participation_Account, RewardKind, RoleTerms, SettlementStage } from '../../domain/terms'
+import { auditStatement } from '../../platform/repo'
+import type { Operation } from '../../platform/operation'
+import type { Viewer } from '../../platform/viewer'
+import type { ParameterView, RoleView } from '../library'
+import {
+  deleteParameterStatement,
+  deleteRoleStatement,
+  insertParameterStatement,
+  insertQuantityStatement,
+  insertRoleStatement,
+  listParameters,
+  listQuantities,
+  listRoles,
+  updateParameterAmountStatement,
+  updateQuantityValueStatement
+} from './repo'
+import type { ParameterRow, QuantityRow, RoleRow } from './repo'
+
+/** 一次写入的结果。 */
+export type ModelWriteResult = { status: 'done' } | { status: 'not_found' } | { status: 'not_allowed' }
+
+/** 页面上的一个量。 */
+export type QuantityView = {
+  key: string
+  label: string
+  unit: string
+  baseValue: number
+  currentValue: number
+  /** 现在的规模相对基准是不是动过。动过的在页面上标出来。 */
+  changed: boolean
+}
+
+/** 页面上的一条参数。 */
+export type ParameterItemView = {
+  id: string
+  label: string
+  flow: ParameterFlow
+  flowLabel: string
+  amountCents: number
+  unit: string
+  source: string
+  /** 标着「待补」的不当作零（R10）。 */
+  pending: boolean
+  driver: string | null
+  driverLabel: string | null
+  period: number | null
+  origin: string
+  /** 抄过来时的原值。显示「标准假设 → 本案」用。没改过或自建的为 null。 */
+  originAmountCents: number | null
+}
+
+/** 页面上的一个角色。条款挂在角色上，不挂在人身上（R1）。 */
+export type RoleItemView = {
+  id: string
+  name: string
+  category: string
+  stage: SettlementStage
+  stageLabel: string
+  reward: RewardKind
+  amountCents: number | null
+  perMille: number | null
+  base: string | null
+  weight: number | null
+  priority: number
+  contribution: string
+  benefit: string
+  basis: string
+}
+
+/** 项目页·生意要显示的全部内容。 */
+export type ModelView = {
+  quantities: QuantityView[]
+  parameters: ParameterItemView[]
+  roles: RoleItemView[]
+  /** 经营账：这门生意本身赚不赚钱。 */
+  account: Account
+  /** 参与账：各方分多少。引用上面那份经营账（R4）。 */
+  participation: Participation_Account
+  /** 有没有标着「待补」的参数。有的话页面上要提醒。 */
+  hasPending: boolean
+}
+
+const FLOW_LABELS: Record<ParameterFlow, string> = {
+  revenue: '收入',
+  cost: '成本',
+  investment: '一次性投入',
+  info: '备注'
+}
+
+const STAGE_LABELS: Record<SettlementStage, string> = {
+  cost: '成本段',
+  distribution: '分配段'
+}
+
+/** 把量的行整理成「量的 key → 取值」，交给引擎。 */
+function quantitiesOf(rows: QuantityRow[], pick: (row: QuantityRow) => number): Quantities {
+  const result: Record<string, number> = {}
+  for (const row of rows) {
+    result[row.key] = pick(row)
+  }
+  return result
+}
+
+/** 把参数的行整理成引擎要的形状。 */
+function toAccountParameter(row: ParameterRow): AccountParameter {
+  return {
+    id: row.id,
+    label: row.label,
+    flow: row.flow,
+    amountCents: row.amount_cents,
+    driver: row.driver,
+    source: row.source === 'todo' ? 'todo' : undefined,
+    period: row.period ?? undefined
+  }
+}
+
+/** 把角色的行整理成引擎要的形状。 */
+function toRoleTerms(row: RoleRow): RoleTerms {
+  return {
+    id: row.id,
+    name: row.name,
+    stage: row.stage,
+    reward: row.reward,
+    amountCents: row.amount_cents ?? undefined,
+    perMille: row.per_mille ?? undefined,
+    base: row.base ?? undefined,
+    weight: row.weight ?? undefined,
+    priority: row.priority
+  }
+}
+
+/**
+ * 取项目页·生意要显示的全部内容：两本账一起算好。
+ *
+ * 顺序是规定死的（核心规则 R4）：先算经营账，再拿它算参与账。
+ * @param projectId 项目编号
+ * @param versionId 这份经营账的版本号，参与账要引用它
+ */
+export async function getModel(
+  database: D1Database,
+  projectId: string,
+  options: { versionId?: string; periodCount?: number } = {}
+): Promise<ModelView> {
+  const [quantityRows, parameterRows, roleRows] = await Promise.all([
+    listQuantities(database, projectId),
+    listParameters(database, projectId),
+    listRoles(database, projectId)
+  ])
+
+  const account = calculateAccount({
+    parameters: parameterRows.map(toAccountParameter),
+    quantities: quantitiesOf(quantityRows, (row) => row.current_value),
+    baseQuantities: quantitiesOf(quantityRows, (row) => row.base_value),
+    periodCount: options.periodCount
+  })
+
+  const participation = calculateParticipation({
+    basis: {
+      versionId: options.versionId ?? `live:${projectId}`,
+      revenueCents: account.revenueCents,
+      profitCents: account.profitCents,
+      distributableCents: account.distributableCents
+    },
+    roles: roleRows.map(toRoleTerms)
+  })
+
+  const labelOf = (key: string | null): string | null =>
+    key === null ? null : (quantityRows.find((row) => row.key === key)?.label ?? key)
+
+  return {
+    quantities: quantityRows.map((row) => ({
+      key: row.key,
+      label: row.label,
+      unit: row.unit,
+      baseValue: row.base_value,
+      currentValue: row.current_value,
+      changed: row.current_value !== row.base_value
+    })),
+    parameters: parameterRows.map((row) => ({
+      id: row.id,
+      label: row.label,
+      flow: row.flow,
+      flowLabel: FLOW_LABELS[row.flow],
+      amountCents: row.amount_cents,
+      unit: row.unit,
+      source: row.source,
+      pending: row.source === 'todo',
+      driver: row.driver,
+      driverLabel: labelOf(row.driver),
+      period: row.period,
+      origin: row.origin,
+      originAmountCents: row.origin_amount_cents
+    })),
+    roles: roleRows.map((row) => {
+      return {
+        id: row.id,
+        name: row.name,
+        category: row.category,
+        stage: row.stage,
+        stageLabel: STAGE_LABELS[row.stage],
+        reward: row.reward,
+        amountCents: row.amount_cents,
+        perMille: row.per_mille,
+        base: row.base,
+        weight: row.weight,
+        priority: row.priority,
+        contribution: row.contribution,
+        benefit: row.benefit,
+        basis: row.basis
+      }
+    }),
+    account,
+    participation,
+    hasPending: parameterRows.some((row) => row.source === 'todo')
+  }
+}
+
+/** apply 一个模板版本时，把那一版的内容整理成要抄进项目的东西。 */
+export type TemplateContent = {
+  parameters: readonly ParameterView[]
+  roles: readonly RoleView[]
+}
+
+/**
+ * 把一个模板版本抄一份进项目：**apply 即复制**。
+ *
+ * 抄完之后两边各走各的。模板改版不影响这个项目（R5），项目改参数也不会回头改模板。
+ * 每一条都标上 origin='inherited'，之后改过的会变成 'modified'，
+ * 这样页面上能显示「标准假设 → 本案」改了哪几项（R10）。
+ *
+ * 量不在模板里（模板的 driver 是旧的固定枚举），所以由调用方另外给。
+ * 这是刻意的：量属于项目，不属于模板。
+ *
+ * @returns 要放进同一批提交的语句。一条都没有时返回空数组
+ */
+export function applyTemplateStatements(
+  database: D1Database,
+  projectId: string,
+  content: TemplateContent,
+  quantities: readonly { key: string; label: string; unit: string; value: number }[]
+): D1PreparedStatement[] {
+  const statements: D1PreparedStatement[] = []
+
+  quantities.forEach((quantity, index) => {
+    statements.push(
+      insertQuantityStatement(database, projectId, {
+        key: quantity.key,
+        label: quantity.label,
+        unit: quantity.unit,
+        baseValue: quantity.value,
+        currentValue: quantity.value,
+        position: index
+      })
+    )
+  })
+
+  content.parameters.forEach((parameter, index) => {
+    // 模板的参数只标了来源和旧的 driver，没标它在账上是收入还是成本。
+    // 抄过来时一律先当成本：宁可让人改一下，也不要凭空把一笔钱算成收入。
+    const amountCents = parameter.amountCents ?? 0
+    statements.push(
+      insertParameterStatement(database, projectId, {
+        label: parameter.label,
+        flow: 'cost',
+        amountCents,
+        unit: parameter.unit,
+        source: parameter.source,
+        driver: parameter.driver === 'none' ? null : parameter.driver,
+        period: null,
+        origin: 'inherited',
+        originAmountCents: amountCents,
+        note: '',
+        position: index
+      })
+    )
+  })
+
+  content.roles.forEach((role, index) => {
+    // 模板的四种收益形式映射到引擎的三种：
+    // 固定报酬和债权都是先拿走一个确定的数；收入分成按基数；股权分剩下的。
+    const reward: RewardKind =
+      role.reward === 'fixed' || role.reward === 'debt'
+        ? 'fixed'
+        : role.reward === 'revenue_share'
+          ? 'share_of_base'
+          : 'residual'
+    statements.push(
+      insertRoleStatement(database, projectId, {
+        name: role.name,
+        category: role.category,
+        stage: role.stage,
+        reward,
+        // 模板只写了口径（basis 那句话），没有具体的数：抄过来之后由发起方填。
+        amountCents: reward === 'fixed' ? 0 : null,
+        perMille: reward === 'share_of_base' ? 0 : null,
+        base: reward === 'share_of_base' ? 'revenue' : null,
+        weight: reward === 'residual' ? 1 : null,
+        priority: role.priority,
+        contribution: role.contribution,
+        benefit: role.benefit,
+        basis: role.basis,
+        origin: 'inherited',
+        position: index
+      })
+    )
+  })
+
+  return statements
+}
+
+/** 改一个量现在的取值：拉参数试算。基准值不动，所以随时看得出改了多少。 */
+export async function setQuantity(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  key: string,
+  value: number,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    updateQuantityValueStatement(database, projectId, key, value),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.quantity.set',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { key, value },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/** 改一条参数的金额。顺带把它标成「已修改」。 */
+export async function setParameterAmount(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  parameterId: string,
+  amountCents: number,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    updateParameterAmountStatement(database, projectId, parameterId, amountCents),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.parameter.set',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { parameterId, amountCents },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/** 删一条参数。 */
+export async function removeParameter(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  parameterId: string,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    deleteParameterStatement(database, projectId, parameterId),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.parameter.remove',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { parameterId },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/** 删一个角色。 */
+export async function removeRole(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  roleId: string,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    deleteRoleStatement(database, projectId, roleId),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.role.remove',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { roleId },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}

@@ -9,9 +9,19 @@
  * getFeed            首页项目流
  * getBoard           个人看板：按参与方式分组
  * getProjectsOfSbu   一个店型下已经公开的项目
+ * createProject      建一个项目。供「apply 一个模板」这条路使用
  */
 export { ProjectCard, ProjectCardGrid } from './components/ProjectCard'
 export { PROJECT_PATHS } from './paths'
 export { projectRoutes } from './routes'
-export { BOARD_LIMIT, FEED_LIMIT, getBoard, getFeed, getProject, getProjectsOfSbu, roleOf } from './service'
+export {
+  BOARD_LIMIT,
+  createProject,
+  FEED_LIMIT,
+  getBoard,
+  getFeed,
+  getProject,
+  getProjectsOfSbu,
+  roleOf
+} from './service'
 export type { BoardGroup, ProjectCard as ProjectCardData, ProjectView } from './service'

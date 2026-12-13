@@ -390,6 +390,82 @@ describe('钱不够、亏损、没人分的时候', () => {
   })
 })
 
+describe('成本段的角色也会有人认领、也会由几个人分担', () => {
+  const basis = {
+    versionId: 'v1',
+    revenueCents: yuan(100_000),
+    profitCents: yuan(40_000),
+    distributableCents: yuan(40_000)
+  }
+
+  it('两位教练分担同一个教练角色，各拿一半，合计等于这个角色的总额', () => {
+    const account = calculateParticipation({
+      basis,
+      roles: [
+        { id: 'coach', name: '教练', stage: 'cost', reward: 'fixed', amountCents: yuan(24_000), priority: 10 }
+      ],
+      participations: [
+        { roleId: 'coach', subjectId: 'c1', subjectName: '李教练', units: 1 },
+        { roleId: 'coach', subjectId: 'c2', subjectName: '王教练', units: 1 }
+      ]
+    })
+    expect(account.lines).toHaveLength(2)
+    expect(account.lines.map((line) => line.amountCents)).toEqual([yuan(12_000), yuan(12_000)])
+    expect(account.costStageCents).toBe(yuan(24_000))
+    // 几个人分担时，每一行写明各自占几份。
+    expect(account.lines[0]?.basis).toContain('份')
+    expect(account.unclaimedRoles).toEqual([])
+  })
+
+  it('分配段的固定角色有人认领时，钱落到那个人头上', () => {
+    const account = calculateParticipation({
+      basis,
+      roles: [
+        {
+          id: 'debt',
+          name: '债权方',
+          stage: 'distribution',
+          reward: 'fixed',
+          amountCents: yuan(10_000),
+          priority: 10
+        }
+      ],
+      participations: [{ roleId: 'debt', subjectId: 'd1', subjectName: '某银行', units: 1 }]
+    })
+    expect(account.lines[0]?.subjectName).toBe('某银行')
+    expect(account.lines[0]?.amountCents).toBe(yuan(10_000))
+    expect(totalForSubject(account, 'd1')).toBe(yuan(10_000))
+  })
+
+  it('亏损时成本段照付，分配段的分成角色一分没有', () => {
+    const loss = {
+      versionId: 'v1',
+      revenueCents: yuan(100_000),
+      profitCents: yuan(-5_000),
+      distributableCents: yuan(-5_000)
+    }
+    const account = calculateParticipation({
+      basis: loss,
+      roles: [
+        { id: 'rent', name: '房东', stage: 'cost', reward: 'fixed', amountCents: yuan(30_000), priority: 10 },
+        {
+          id: 'share',
+          name: '分成方',
+          stage: 'distribution',
+          reward: 'share_of_base',
+          perMille: 50,
+          base: 'revenue',
+          priority: 20
+        }
+      ]
+    })
+    // 房东是成本：生意亏钱也照付。
+    expect(account.costStageCents).toBe(yuan(30_000))
+    // 可分配现金是负的，分配段拿不到钱。
+    expect(account.distributedCents).toBe(0)
+  })
+})
+
 describe('发起方没有专属收益通道（核心规则 R13）', () => {
   it('引擎里没有「发起方」这个概念：要拿钱只能承担一个角色', () => {
     const account = calculateParticipation({
