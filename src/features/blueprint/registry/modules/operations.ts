@@ -71,7 +71,11 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
       { path: 'src/features/admin/components/RequestFacts.tsx', role: '一份申请的全部内容，供审核的人核对' },
       { path: 'src/features/admin/components/DecisionForms.tsx', role: '通过和驳回两张表单' }
     ],
-    tests: ['tests/features/admin/service.test.ts', 'tests/features/admin/routes.test.ts'],
+    tests: [
+      'tests/features/admin/service.test.ts',
+      'tests/features/admin/routes.test.ts',
+      'tests/features/admin/templates.routes.test.ts'
+    ],
     simulated: ['认证审核是人工点通过：演示版本里没有接入真实的认证服务']
   }),
   defineModule({

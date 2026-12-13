@@ -101,7 +101,8 @@ async function afterWrite(
   if (result.status === 'done') {
     return context.redirect(appendNotice(href, success), SEE_OTHER)
   }
-  return await showList(context, { notice: failureOf(result) })
+  // 没办成就原页重新显示，并且必须是 422：返回 200 会让浏览器把失败的写入当成功。
+  return await showList(context, { notice: failureOf(result), status: UNPROCESSABLE })
 }
 
 /** 模板管理首页，可以带上提示和填过一半的表单。 */
