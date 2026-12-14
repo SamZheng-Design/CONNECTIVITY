@@ -23,6 +23,19 @@ export const PROJECT_PATHS = {
   addParameter: (projectId: string): string => `/p/${projectId}/model/parameters`,
   /** 自己加一个角色（提交表单）。 */
   addRole: (projectId: string): string => `/p/${projectId}/model/roles`,
+  /**
+   * 项目页 · 各方：每个角色这一项总共多少钱，由谁分担、各自分到多少。
+   *
+   * 和「生意」分成两页：那一页说条款（挂在角色上，没有人名，R1），
+   * 这一页说人（谁承担了哪个角色，R2 R3）。
+   */
+  roles: (projectId: string): string => `/p/${projectId}/roles`,
+  /** 把一方指派到一个角色上（提交表单）。 */
+  addParticipation: (projectId: string): string => `/p/${projectId}/roles/participations`,
+  /** 改一方承担的份数（提交表单）。 */
+  setParticipationUnits: (projectId: string): string => `/p/${projectId}/roles/units`,
+  /** 把一方从一个角色上去掉（提交表单）。 */
+  removeParticipation: (projectId: string): string => `/p/${projectId}/roles/remove`,
   /** 发布项目（提交表单）。 */
   publish: (projectId: string): string => `/p/${projectId}/publish`,
   /** 申请加入（提交表单）。 */

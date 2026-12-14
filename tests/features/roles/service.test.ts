@@ -9,11 +9,11 @@
  *       但不能合并成一行——合并了就看不出哪部分是租金、哪部分是投资回报。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { getModel } from '../../../src/features/model'
 import { insertQuantityStatement, insertRoleStatement } from '../../../src/features/model/repo'
 import { createProject } from '../../../src/features/projects'
 import {
   addParticipation,
+  getModelWithParticipations,
   getParticipations,
   removeParticipation,
   setParticipationUnits
@@ -116,7 +116,7 @@ describe('角色可以先于人存在（R1）', () => {
 
     expect(await getParticipations(database, projectId)).toEqual([])
 
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     // 账算得出来，只是这一行记着「还没有人承担」。
     expect(model.participation.unclaimedRoles).toEqual(['房东'])
     expect(model.participation.costStageCents).toBe(yuan(129_600))
@@ -148,7 +148,7 @@ describe('角色可以先于人存在（R1）', () => {
     )
     expect(result.status).toBe('done')
 
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     expect(model.participation.unclaimedRoles).toEqual([])
     const line = model.participation.lines.find((item) => item.roleName === '房东')
     expect(line?.subjectId).toBe(landlord.acting.id)
@@ -187,7 +187,7 @@ describe('同一个角色由几方分担，按份数线性换算（R2）', () =>
       ).toBe('done')
     }
 
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     const lines = model.participation.lines.filter((item) => item.roleName === '投资人')
     expect(lines).toHaveLength(2)
     expect(lines.map((item) => item.amountCents)).toEqual([yuan(50_000), yuan(50_000)])
@@ -219,7 +219,7 @@ describe('同一个角色由几方分担，按份数线性换算（R2）', () =>
       ).toBe('done')
     }
 
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     const lines = model.participation.lines.filter((item) => item.roleName === '投资人')
     // 20 : 60 = 1 : 3，所以是 2 万和 6 万。单位条件一样，不因为谁出得多就另给条件。
     expect(lines.map((item) => item.amountCents)).toEqual([yuan(20_000), yuan(60_000)])
@@ -255,7 +255,7 @@ describe('同一个角色由几方分担，按份数线性换算（R2）', () =>
       ).toBe('done')
     }
 
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     const lines = model.participation.lines.filter((item) => item.roleName === '合伙人')
     expect(lines.map((item) => item.amountCents)).toEqual([34, 33, 33])
     expect(lines.reduce((sum, item) => sum + item.amountCents, 0)).toBe(100)
@@ -341,7 +341,7 @@ describe('一个主体兼几个角色，分开算、分开列行（R3）', () =>
       ).toBe('done')
     }
 
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     const mine = model.participation.lines.filter((item) => item.subjectId === landlord.acting.id)
     // 同一个主体，两行，**不合并**：合并了就看不出哪部分是租金、哪部分是投资回报，
     // 签约时也说不清签的是哪一份。
@@ -409,13 +409,15 @@ describe('改份数和去掉人', () => {
     }
     const before = await getParticipations(database, projectId)
     ids.push(...before.map((item) => item.id))
-    expect((await getModel(database, projectId)).participation.lines[0]?.amountCents).toBe(yuan(45_000))
+    expect(
+      (await getModelWithParticipations(database, projectId)).model.participation.lines[0]?.amountCents
+    ).toBe(yuan(45_000))
 
     // 甲追加到 2 份：2 : 1，所以 6 万和 3 万。
     expect(
       (await setParticipationUnits(database, owner, projectId, ids[0] ?? '', 2, operation())).status
     ).toBe('done')
-    const after = await getModel(database, projectId)
+    const after = (await getModelWithParticipations(database, projectId)).model
     expect(after.participation.lines.map((item) => item.amountCents)).toEqual([yuan(60_000), yuan(30_000)])
   })
 
@@ -448,7 +450,7 @@ describe('改份数和去掉人', () => {
     ).toBe('done')
 
     expect(await getParticipations(database, projectId)).toEqual([])
-    const model = await getModel(database, projectId)
+    const model = (await getModelWithParticipations(database, projectId)).model
     // 角色没被删掉，条款还在，只是没人承担。
     expect(model.roles.map((item) => item.name)).toEqual(['房东'])
     expect(model.participation.unclaimedRoles).toEqual(['房东'])

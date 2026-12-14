@@ -82,6 +82,7 @@ function projectOf(view: ProjectView) {
 function pathsOf(projectId: string) {
   return {
     model: PROJECT_PATHS.model(projectId),
+    roles: PROJECT_PATHS.roles(projectId),
     applyTemplate: PROJECT_PATHS.applyTemplate(projectId),
     addQuantity: PROJECT_PATHS.addQuantity(projectId),
     addParameter: PROJECT_PATHS.addParameter(projectId),

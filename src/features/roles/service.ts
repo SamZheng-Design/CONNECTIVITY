@@ -16,6 +16,8 @@
 import { auditStatement } from '../../platform/repo'
 import type { Operation } from '../../platform/operation'
 import type { Viewer } from '../../platform/viewer'
+import { getModel } from '../model'
+import type { ModelView } from '../model'
 import { projectEventStatement } from '../projects'
 import { newId } from '../../platform/crypto'
 import {
@@ -77,6 +79,31 @@ export async function getParticipations(
 ): Promise<ParticipationView[]> {
   const rows = await listParticipations(database, projectId)
   return rows.map(toView)
+}
+
+/**
+ * 把参与接上经营账，算出完整的两本账。
+ *
+ * **依赖方向是单向的：这里调 model，model 不回头调这里。**
+ * R4 说的就是这个顺序——先算经营账，再算参与账，参与账引用一份确定的经营账。
+ * 一旦反过来（model 去读参与），「各方」这一页要读条款时就会绕成一个环。
+ */
+export async function getModelWithParticipations(
+  database: D1Database,
+  projectId: string
+): Promise<{ model: ModelView; participations: ParticipationView[] }> {
+  const participations = await getParticipations(database, projectId)
+  const model = await getModel(database, projectId, {
+    // 一个主体兼几个角色就有几条，各自分开算（R3）；
+    // 同一个角色由几方分担时按份数线性换算（R2）。
+    participations: participations.map((item) => ({
+      roleId: item.roleId,
+      subjectId: item.subjectId,
+      subjectName: item.subjectName,
+      units: item.units
+    }))
+  })
+  return { model, participations }
 }
 
 /**

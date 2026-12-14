@@ -120,14 +120,26 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     pages: [{ path: '/p/:projectId/roles', name: '项目页 · 角色与分配', access: '成员' }],
     dataObjects: ['角色', '参与'],
     rules: ['R1', 'R2', 'R3', 'R4', 'R12', 'R13'],
-    dependsOn: ['projects', 'domain-terms'],
+    dependsOn: ['projects', 'model', 'domain-terms'],
     files: [
       { path: 'src/features/roles/index.ts', role: '对外出口' },
       { path: 'src/features/roles/repo.ts', role: 'project_participations 一张表的读写语句' },
       {
         path: 'src/features/roles/service.ts',
         role: '记下和改动「谁承担了哪个角色」；一人兼多角色分开算（R3）'
-      }
+      },
+      { path: 'src/features/roles/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/roles/schema.ts', role: '份数和附言填得对不对' },
+      { path: 'src/features/roles/routes.tsx', role: '项目页 · 各方的网址' },
+      {
+        path: 'src/features/roles/pages/ProjectRolesPage.tsx',
+        role: '一个角色一块：这一项多少钱，由谁分担、各自分到多少'
+      },
+      {
+        path: 'src/features/roles/components/RoleParties.tsx',
+        role: '一个角色下面的几方，带份数和金额'
+      },
+      { path: 'src/features/roles/components/AssignForm.tsx', role: '把一位已加入的成员指派到这个角色上' }
     ],
     tests: ['tests/features/roles/service.test.ts']
   }),

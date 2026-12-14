@@ -46,6 +46,8 @@ type ProjectModelPageProps = {
   /** 本页地址与提交地址，由 projects 功能给出，这里不自己拼。 */
   paths: {
     model: string
+    /** 各方那一页：这里只说每项多少钱，人在那一页。 */
+    roles: string
     applyTemplate: string
     addQuantity: string
     addParameter: string
@@ -63,21 +65,21 @@ type ProjectModelPageProps = {
 type ShareRow = {
   roleName: string
   stageLabel: string
-  subjectName: string | null
   amountCents: number
   basis: string
 }
 
+/**
+ * 这张表写的是**每个角色这一项总共多少钱**，不写人名。
+ *
+ * 一个角色就是这门生意里的一项支出或一笔分配：「房租」这一项总共 8 万，
+ * 数额由这门生意决定，和「有几个房东」无关。碰到两个房东分这 8 万，
+ * 那是下一页的事（各方）；要是他们各收各的，那本来就该是两个角色、两项。
+ */
 const SHARE_COLUMNS: TableColumn<ShareRow>[] = [
   { key: 'role', header: '角色', cell: (row) => row.roleName },
   { key: 'stage', header: '哪一段', cell: (row) => <Tag variant="soft">{row.stageLabel}</Tag> },
-  {
-    key: 'subject',
-    header: '谁承担',
-    cell: (row) =>
-      row.subjectName === null ? <span class="text-xs text-ink-mute">还没有人</span> : row.subjectName
-  },
-  { key: 'amount', header: '分多少', align: 'right', cell: (row) => <Money cents={row.amountCents} /> },
+  { key: 'amount', header: '这一项多少', align: 'right', cell: (row) => <Money cents={row.amountCents} /> },
   {
     key: 'basis',
     header: '怎么算的',
@@ -90,10 +92,11 @@ const STAGE_LABELS: Record<'cost' | 'distribution', string> = { cost: '成本段
 export function ProjectModelPage(props: ProjectModelPageProps) {
   const view = props.view
   const account = view.account
+  // 这一页只算到「每个角色这一项多少钱」为止，不传参与进来，
+  // 所以每个角色正好一行。谁分担这一项是「各方」那一页的事。
   const shareRows: ShareRow[] = view.participation.lines.map((line) => ({
     roleName: line.roleName,
     stageLabel: STAGE_LABELS[line.stage],
-    subjectName: line.subjectName,
     amountCents: line.amountCents,
     basis: line.basis
   }))
@@ -207,19 +210,16 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
             <Section
               id="participation"
               eyebrow="02"
-              title="参与账"
-              description="在上面那份经营账的基础上，各方分多少。条款挂在角色上，不挂在人身上。"
+              title="各项怎么分"
+              description="在上面那份经营账的基础上，每一项该付多少、该分多少。条款挂在角色上，不挂在人身上。"
+              aside={
+                <ButtonLink href={props.paths.roles} variant="secondary" size="sm">
+                  看各方 →
+                </ButtonLink>
+              }
             >
-              {view.participation.unclaimedRoles.length > 0 && (
-                <div class="mb-6">
-                  <Notice tone="info" title="有角色还没有人承担。">
-                    {`${view.participation.unclaimedRoles.join('、')} 的条款已经定了，人还没到。条款先于人存在，不影响算账。`}
-                  </Notice>
-                </div>
-              )}
-
               <Table
-                caption="各方分多少"
+                caption="每一项多少钱"
                 columns={SHARE_COLUMNS}
                 rows={shareRows}
                 emptyText="还没有角色，所以还没有分账。"

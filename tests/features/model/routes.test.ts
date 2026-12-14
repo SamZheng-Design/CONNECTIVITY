@@ -364,15 +364,19 @@ describe('GET /p/:projectId/model 套用之后', () => {
     expect(page).toContain('可分配现金')
   })
 
-  it('角色还没有人承担时明说一句：条款先于人存在，不影响算账', async () => {
+  it('这一页只说每项多少钱，不出现人名；要看人去「各方」那一页', async () => {
     const { cookie } = await verifiedPerson()
     const projectId = await newProject(cookie, '角色还没有人')
     expect((await postForm(env, `/p/${projectId}/model/apply`, { templateVersionId }, cookie)).status).toBe(
       303
     )
     const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
-    expect(page).toContain('有角色还没有人承担')
-    expect(page).toContain('条款先于人存在')
+    // 一个角色就是这门生意里的一项：房租这一项总共多少钱，由这门生意决定，
+    // 和「有几个房东」无关。所以这张表没有「谁承担」这一列。
+    expect(page).toContain('这一项多少')
+    expect(page).not.toContain('谁承担')
+    // 人在另一页，这里只给一个入口。
+    expect(page).toContain(`/p/${projectId}/roles`)
   })
 })
 

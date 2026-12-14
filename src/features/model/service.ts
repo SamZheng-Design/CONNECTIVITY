@@ -10,14 +10,19 @@
 import { calculateAccount } from '../../domain/model'
 import type { Account, AccountParameter, ParameterFlow, Quantities } from '../../domain/model'
 import { calculateParticipation } from '../../domain/terms'
-import type { Participation_Account, RewardKind, RoleTerms, SettlementStage } from '../../domain/terms'
+import type {
+  Participation,
+  Participation_Account,
+  RewardKind,
+  RoleTerms,
+  SettlementStage
+} from '../../domain/terms'
 import { newId } from '../../platform/crypto'
 import { auditStatement } from '../../platform/repo'
 import type { Operation } from '../../platform/operation'
 import type { Viewer } from '../../platform/viewer'
 import type { ParameterView, RoleView } from '../library'
 import { projectEventStatement } from '../projects'
-import { getParticipations } from '../roles'
 import {
   deleteParameterStatement,
   deleteRoleStatement,
@@ -149,21 +154,30 @@ function toRoleTerms(row: RoleRow): RoleTerms {
  * 取项目页·生意要显示的全部内容：两本账一起算好。
  *
  * 顺序是规定死的（核心规则 R4）：先算经营账，再拿它算参与账。
+ *
+ * **「谁承担了哪个角色」由调用方传进来，这一层自己不去读。**
+ * 本来这里直接调 roles 功能取参与，但那样依赖是反的：
+ * R4 说参与账依赖经营账，不是经营账依赖参与。方向一反，
+ * 「各方」那一页要读条款时就会绕成一个环（model → roles → model）。
+ * 所以参与从外面传进来：不传就是「条款已定、人还没到」，照样算得出账。
+ *
  * @param projectId 项目编号
- * @param versionId 这份经营账的版本号，参与账要引用它
+ * @param options.versionId 这份经营账的版本号，参与账要引用它
+ * @param options.participations 谁承担了哪个角色。不传表示还没有人承担
  */
 export async function getModel(
   database: D1Database,
   projectId: string,
-  options: { versionId?: string; periodCount?: number } = {}
+  options: {
+    versionId?: string
+    periodCount?: number
+    participations?: readonly Participation[]
+  } = {}
 ): Promise<ModelView> {
-  const [quantityRows, parameterRows, roleRows, participations] = await Promise.all([
+  const [quantityRows, parameterRows, roleRows] = await Promise.all([
     listQuantities(database, projectId),
     listParameters(database, projectId),
-    listRoles(database, projectId),
-    // 谁承担了哪个角色（B07）。没有人时参与账照样算得出来，
-    // 只是每个角色记一行「还没有人承担」——条款先于人存在。
-    getParticipations(database, projectId)
+    listRoles(database, projectId)
   ])
 
   const account = calculateAccount({
@@ -183,12 +197,7 @@ export async function getModel(
     roles: roleRows.map(toRoleTerms),
     // 一个主体兼几个角色就有几条，各自分开算（R3）；
     // 同一个角色由几方分担时按份数线性换算（R2）。
-    participations: participations.map((item) => ({
-      roleId: item.roleId,
-      subjectId: item.subjectId,
-      subjectName: item.subjectName,
-      units: item.units
-    }))
+    participations: options.participations ?? []
   })
 
   const labelOf = (key: string | null): string | null =>
@@ -450,16 +459,26 @@ export type ProjectModelView = ModelView & {
   empty: boolean
 }
 
-/** 取项目页·生意的内容。看不到这个项目时返回 null，不透露它的存在。 */
+/**
+ * 取项目页·生意的内容。看不到这个项目时返回 null，不透露它的存在。
+ *
+ * @param access.participations 谁承担了哪个角色。由路由从 roles 功能取好传进来——
+ *   这一层不反过来调 roles，否则依赖方向和 R4 相反（见 getModel 的说明）。
+ */
 export async function getProjectModel(
   database: D1Database,
   projectId: string,
-  access: { canView: boolean; canEdit: boolean; templateVersionId: string | null }
+  access: {
+    canView: boolean
+    canEdit: boolean
+    templateVersionId: string | null
+    participations?: readonly Participation[]
+  }
 ): Promise<ProjectModelView | null> {
   if (!access.canView) {
     return null
   }
-  const model = await getModel(database, projectId)
+  const model = await getModel(database, projectId, { participations: access.participations })
   return {
     ...model,
     appliedTemplateId: access.templateVersionId,

@@ -13,6 +13,7 @@ import { libraryRoutes } from './features/library'
 import { meRoutes } from './features/me'
 import { modelRoutes } from './features/model'
 import { projectRoutes } from './features/projects'
+import { rolesRoutes } from './features/roles'
 import { showcaseRoutes } from './features/showcase'
 import { systemRoutes } from './features/system'
 import { verificationRoutes } from './features/verification'
@@ -48,6 +49,7 @@ app.route('/', libraryRoutes)
 app.route('/', projectRoutes)
 // 项目页 · 生意。排在项目之后：它是项目的子页。
 app.route('/', modelRoutes)
+app.route('/', rolesRoutes)
 app.route('/', meRoutes)
 // 模板管理排在后台之前：/admin/templates 要先匹配，否则会被 /admin 的路由吃掉。
 app.route('/', templateRoutes)
