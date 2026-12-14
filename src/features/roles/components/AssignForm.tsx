@@ -30,10 +30,41 @@ type AssignFormProps = {
   roleId: string
   roleName: string
   action: string
+  /** 发邀请的提交地址。管理人谈完一方之后，最自然的下一步就是把人请进来。 */
+  inviteAction: string
   candidates: AssignCandidate[]
   /** 已经在这个角色上的主体。同一个人在同一个角色上只占一行，所以这些不再列出。 */
   taken: string[]
   errors?: Record<string, string>
+}
+
+/**
+ * 发一封**冲着这个角色去的**邀请。
+ *
+ * 这是整条路径上唯一一处本来会卡住的地方：管理人线下跟房东谈定，
+ * 想立刻把这件事记下来，但房东还没注册，指派不了。
+ *
+ * 解法不是造一个假人，而是让邀请带上角色意向：
+ * 占位的是邀请（本来就会过期、会被撤销的轻量东西），不是主体。
+ * 对方点开链接会看到「发起方希望你承担〈房东〉」，一眼知道这是什么事。
+ *
+ * 但**接受邀请不等于承担**：他只是成为成员，还要管理人在这一页再确认一次（R13）。
+ * 否则链接一转发，谁点谁就成房东了。
+ */
+function InviteForRole(props: { roleId: string; roleName: string; action: string }) {
+  return (
+    <form method="post" action={props.action} class="space-y-2" data-invite-for-role={props.roleId}>
+      <input type="hidden" name="roleId" value={props.roleId} />
+      <input type="hidden" name="note" value={`请你承担「${props.roleName}」`} />
+      <Button type="submit" size="sm" variant="secondary">
+        发一封邀请，请人来承担「{props.roleName}」
+      </Button>
+      <p class="text-xs leading-relaxed text-ink-faint">
+        链接生成在项目页的「邀请」里。对方打开会看到这是冲着哪个角色来的；
+        他加入之后你再回这里确认指派——点链接不等于签约。
+      </p>
+    </form>
+  )
 }
 
 export function AssignForm(props: AssignFormProps) {
@@ -46,17 +77,21 @@ export function AssignForm(props: AssignFormProps) {
       label: `${candidate.subjectName}（${candidate.subjectKind === 'company' ? '机构' : '个人'}）`
     }))
 
+  const errors = props.errors ?? {}
+
   if (options.length === 0) {
     return (
-      <p class="text-xs leading-relaxed text-ink-mute" data-assign-empty={props.roleId}>
-        没有可以指派的人了。
-        <span class="text-ink">先把人请进项目</span>
-        ——发个邀请链接，他注册、登录、加入之后，就能在这里选到他。
-      </p>
+      <div class="space-y-3" data-assign-empty={props.roleId}>
+        <p class="text-xs leading-relaxed text-ink-mute">
+          没有可以指派的人了。
+          <span class="text-ink">先把人请进项目</span>
+          ——发一封冲着这个角色去的邀请，他注册、登录、加入之后，就能在这里选到他。
+        </p>
+        <InviteForRole roleId={props.roleId} roleName={props.roleName} action={props.inviteAction} />
+      </div>
     )
   }
 
-  const errors = props.errors ?? {}
   return (
     <form method="post" action={props.action} class="space-y-3" data-assign-form={props.roleId}>
       <input type="hidden" name="roleId" value={props.roleId} />
@@ -93,5 +128,17 @@ export function AssignForm(props: AssignFormProps) {
         指派
       </Button>
     </form>
+  )
+}
+
+/** 指派表单下面再给一个发邀请的入口：想找的人还没进来时用。 */
+export function AssignOrInvite(props: AssignFormProps) {
+  return (
+    <div class="space-y-4">
+      <AssignForm {...props} />
+      <div class="border-t border-line pt-3">
+        <InviteForRole roleId={props.roleId} roleName={props.roleName} action={props.inviteAction} />
+      </div>
+    </div>
   )
 }

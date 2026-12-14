@@ -31,6 +31,8 @@ type ProjectRolesPageProps = {
     addParticipation: string
     setUnits: string
     remove: string
+    /** 发邀请：管理人谈完一方之后，把人请进来的那一步。 */
+    invite: string
   }
   /** 成本段在前、分配段在后，和「生意」那一页同一个顺序。 */
   roles: RoleBlock[]
@@ -163,7 +165,8 @@ export function ProjectRolesPage(props: ProjectRolesPageProps) {
                 paths={{
                   addParticipation: props.paths.addParticipation,
                   setUnits: props.paths.setUnits,
-                  remove: props.paths.remove
+                  remove: props.paths.remove,
+                  invite: props.paths.invite
                 }}
                 errors={props.errors}
               />

@@ -77,6 +77,21 @@ export function JoinPage(props: JoinPageProps) {
           title="这是什么项目"
           description={`发起方 ${project.initiatorName}。生意：${project.template === null ? '自建，未套用模型' : project.template.label}。`}
         >
+          {/*
+            这封邀请冲着哪个角色去的。被动方（线下已经谈定的房东、员工）
+            最该先看到的就是这一句：这是什么事、跟我有什么关系。
+            但它只是意图——接受邀请只是成为成员，还要发起方再确认一次才算数（R13）。
+          */}
+          {check.roleName !== null && (
+            <div class="mb-4 border border-line bg-sunken px-4 py-3">
+              <p class="text-xs text-ink-mute">发起方希望你承担</p>
+              <p class="mt-1 text-base font-medium text-ink">{check.roleName}</p>
+              <p class="mt-2 text-xs leading-relaxed text-ink-mute">
+                加入之后你就看得到这个角色的条款和这门生意的全部账目。
+                正式承担还要发起方确认一次，之后再签字——点这个链接不等于签约。
+              </p>
+            </div>
+          )}
           {check.note !== '' && <p class="mb-4 text-sm text-ink-soft">发起方的说明：{check.note}</p>}
           <Card title={props.signedIn ? '加入这个项目' : '先登录'}>
             {props.signedIn ? (

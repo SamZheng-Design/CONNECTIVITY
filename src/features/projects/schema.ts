@@ -47,6 +47,14 @@ export const inviteNoteSchema = z
   .transform((input) => input.trim())
   .pipe(z.string().max(60, '说明不要超过 60 个字。'))
 
+/**
+ * 邀请的角色意向：这封邀请冲着哪个角色去的。
+ *
+ * 可以不选——“随便拉个人进来看看”也是正当的邀请。
+ * 表单里没选时提交的是空串，这里换成 null 交给下一层。
+ */
+export const inviteRoleSchema = z.string().transform((input) => (input.trim() === '' ? null : input.trim()))
+
 /** 项目的公开范围。 */
 export const VISIBILITIES = ['invite_only', 'public'] as const
 export type Visibility = (typeof VISIBILITIES)[number]

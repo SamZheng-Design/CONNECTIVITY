@@ -47,7 +47,10 @@ function pathsOf(projectId: string) {
     roles: PROJECT_PATHS.roles(projectId),
     addParticipation: PROJECT_PATHS.addParticipation(projectId),
     setUnits: PROJECT_PATHS.setParticipationUnits(projectId),
-    remove: PROJECT_PATHS.removeParticipation(projectId)
+    remove: PROJECT_PATHS.removeParticipation(projectId),
+    // 发邀请那条路由归 projects 功能，这里只借它的地址：
+    // 管理人谈完一方之后，最自然的下一步就是把人请进来。
+    invite: PROJECT_PATHS.invite(projectId)
   }
 }
 

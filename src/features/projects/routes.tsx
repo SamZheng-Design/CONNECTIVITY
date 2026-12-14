@@ -52,6 +52,7 @@ import {
   applyNoteSchema,
   backgroundSchema,
   inviteNoteSchema,
+  inviteRoleSchema,
   isVisibility,
   projectNameSchema,
   projectSummarySchema,
@@ -324,11 +325,14 @@ projectRoutes.post(PROJECT_PATHS.invite(':projectId'), async (context) => {
   }
   const form = await readForm(context)
   const note = parseField(inviteNoteSchema, form('note'))
+  // 角色意向可以不选，所以这里不挡：选了就带上，没选就是一封普通邀请。
+  // 选了一个不属于本项目的角色时，写入语句自己会挡住（见 insertInviteStatement）。
+  const roleId = inviteRoleSchema.parse(form('roleId'))
   const result = await createInvite(
     context.env.DB,
     viewer,
     projectId,
-    { note: note.ok ? note.value : '', maxUses: null, expiresAt: null },
+    { note: note.ok ? note.value : '', maxUses: null, expiresAt: null, roleId },
     operationOf(context)
   )
   return afterWrite(context, projectId, result, 'invited')

@@ -67,6 +67,16 @@ export type InviteRow = {
   expires_at: string | null
   revoked_at: string | null
   created_at: string
+  /**
+   * 这封邀请冲着哪个角色去的。没有角色意向时为空。
+   *
+   * 它只是**意图**，不是指派：对方接受邀请只是成为成员，
+   * 还要发起方再点一下「确认指派」才算数（R13）。
+   * 否则链接一转发，谁点谁就成房东了。
+   */
+  role_id: string | null
+  /** 那个角色叫什么。连出来方便页面直接显示，没有角色意向时为空。 */
+  role_name: string | null
 }
 
 /** 项目里的一条动态。 */
@@ -221,13 +231,21 @@ export async function findMembership(
   return result.results
 }
 
+/**
+ * 邀请的那几列，连上角色意向的名字。
+ * 角色是可空的，所以用 LEFT JOIN：没有角色意向的邀请照样查得出来。
+ */
+const INVITE_COLUMNS = `i.id AS id, i.project_id AS project_id, i.code AS code, i.note AS note,
+         i.max_uses AS max_uses, i.used_count AS used_count, i.expires_at AS expires_at,
+         i.revoked_at AS revoked_at, i.created_at AS created_at,
+         i.role_id AS role_id, r.name AS role_name
+    FROM project_invites AS i
+    LEFT JOIN project_roles AS r ON r.id = i.role_id`
+
 /** 一个项目的邀请链接，新的在前。 */
 export async function listInvites(database: D1Database, projectId: string): Promise<InviteRow[]> {
   const result = await database
-    .prepare(
-      `SELECT id, project_id, code, note, max_uses, used_count, expires_at, revoked_at, created_at
-         FROM project_invites WHERE project_id = ? ORDER BY created_at DESC`
-    )
+    .prepare(`SELECT ${INVITE_COLUMNS} WHERE i.project_id = ? ORDER BY i.created_at DESC`)
     .bind(projectId)
     .all<InviteRow>()
   return result.results
@@ -240,10 +258,7 @@ export async function findInvite(
   code: string
 ): Promise<InviteRow | null> {
   return await database
-    .prepare(
-      `SELECT id, project_id, code, note, max_uses, used_count, expires_at, revoked_at, created_at
-         FROM project_invites WHERE project_id = ? AND code = ?`
-    )
+    .prepare(`SELECT ${INVITE_COLUMNS} WHERE i.project_id = ? AND i.code = ?`)
     .bind(projectId, code)
     .first<InviteRow>()
 }
@@ -440,15 +455,22 @@ export function insertInviteStatement(
     note: string
     maxUses: number | null
     expiresAt: string | null
+    /** 这封邀请冲着哪个角色去的。没有角色意向时传 null。 */
+    roleId: string | null
     createdByAccountId: string
     at: string
   }
 ): D1PreparedStatement {
+  // 角色意向必须是这个项目自己的角色。条件写在 SQL 里而不是先查后写：
+  // 同时来的两个请求不会一个删角色、一个发邀请，留下一封指向别处的邀请。
+  // 触发器也拦这一条，但在这里挡住的话，返回的是「没写进去」而不是一句数据库报错。
   return database
     .prepare(
       `INSERT INTO project_invites
-         (id, project_id, code, note, max_uses, expires_at, created_by_account_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, project_id, code, note, max_uses, expires_at, role_id, created_by_account_id, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE ? IS NULL
+           OR EXISTS (SELECT 1 FROM project_roles WHERE id = ? AND project_id = ?)`
     )
     .bind(
       invite.id,
@@ -457,8 +479,12 @@ export function insertInviteStatement(
       invite.note,
       invite.maxUses,
       invite.expiresAt,
+      invite.roleId,
       invite.createdByAccountId,
-      invite.at
+      invite.at,
+      invite.roleId,
+      invite.roleId,
+      invite.projectId
     )
 }
 

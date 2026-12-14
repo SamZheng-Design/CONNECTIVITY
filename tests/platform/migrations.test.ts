@@ -157,6 +157,7 @@ describe('迁移建出来的表', () => {
     expect(rows.results.map((row) => row.name)).toEqual([
       'audit_logs_no_delete',
       'audit_logs_no_update',
+      'invite_role_must_match_project',
       'participation_project_must_be_live',
       'participation_role_must_match_project',
       'project_events_no_delete',

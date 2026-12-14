@@ -127,6 +127,12 @@ export type InviteView = {
   maxUses: number | null
   usedCount: number
   revoked: boolean
+  /**
+   * 这封邀请冲着哪个角色去的。没有角色意向时为空。
+   * 只是意图，不是指派：对方接受邀请只是成为成员，还要发起方再确认一次（R13）。
+   */
+  roleId: string | null
+  roleName: string | null
 }
 
 /** 项目页需要的全部内容。 */
@@ -254,7 +260,9 @@ function toInvite(row: InviteRow): InviteView {
     note: row.note,
     maxUses: row.max_uses,
     usedCount: row.used_count,
-    revoked: row.revoked_at !== null
+    revoked: row.revoked_at !== null,
+    roleId: row.role_id,
+    roleName: row.role_name
   }
 }
 
@@ -765,12 +773,22 @@ export async function terminateProject(
   return changed(results) ? { status: 'done', id: projectId } : { status: 'conflict' }
 }
 
-/** 发出一个邀请链接。 */
+/**
+ * 发出一个邀请链接。
+ *
+ * `roleId` 是**角色意向**：这封邀请是冲着哪个角色去的。
+ * 它解决的是这条真实路径上唯一一处卡顿——管理人线下跟房东谈定，
+ * 想立刻把这件事记下来，但房东还没注册，指派不了。
+ *
+ * 占位的是邀请，不是人：平台里不存在一个本人从没登录过的「人」。
+ * 而且接受邀请**不会**自动指派，对方只是成为成员，
+ * 还要发起方再点一下确认（R13）——否则链接一转发，谁点谁就成房东了。
+ */
 export async function createInvite(
   database: D1Database,
   actor: Viewer,
   projectId: string,
-  input: { note: string; maxUses: number | null; expiresAt: string | null },
+  input: { note: string; maxUses: number | null; expiresAt: string | null; roleId?: string | null },
   operation: Operation
 ): Promise<ProjectWriteResult & { code?: string }> {
   const checked = await guard(database, projectId, actor, 'invite')
@@ -788,6 +806,7 @@ export async function createInvite(
       note: input.note,
       maxUses: input.maxUses,
       expiresAt: input.expiresAt,
+      roleId: input.roleId ?? null,
       createdByAccountId: actor.accountId,
       at
     }),
@@ -797,7 +816,7 @@ export async function createInvite(
       action: 'project.invite.create',
       targetType: 'project',
       targetId: projectId,
-      detail: { note: input.note, maxUses: input.maxUses },
+      detail: { note: input.note, maxUses: input.maxUses, roleId: input.roleId ?? null },
       requestId: operation.requestId,
       occurredAt: operation.now
     })
@@ -836,7 +855,8 @@ export async function revokeInvite(
 
 /** 拿着邀请码进来时，先看看这个邀请能不能用。 */
 export type InviteCheck =
-  | { status: 'ok'; project: ProjectCard; note: string }
+  /** roleName 是这封邀请的角色意向，没有意向时为 null。只是意图，不是指派。 */
+  | { status: 'ok'; project: ProjectCard; note: string; roleName: string | null }
   | { status: 'not_found' }
   | { status: 'unusable'; reason: string }
 
@@ -864,7 +884,7 @@ export async function checkInvite(
   if (row.stage === 'terminated' || row.stage === 'closed') {
     return { status: 'unusable', reason: '这个项目已经结束，不再接受新的成员。' }
   }
-  return { status: 'ok', project: toCard(row), note: invite.note }
+  return { status: 'ok', project: toCard(row), note: invite.note, roleName: invite.role_name }
 }
 
 /**

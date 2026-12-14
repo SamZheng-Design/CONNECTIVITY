@@ -14,6 +14,7 @@ import {
   createSector,
   publishDraft
 } from '../../../src/features/library'
+import { insertRoleStatement } from '../../../src/features/model/repo'
 import { sampleIdNumber } from '../../../src/features/verification/samples'
 import type { Operation } from '../../../src/platform/operation'
 import type { Viewer } from '../../../src/platform/viewer'
@@ -519,6 +520,130 @@ describe('邀请链接', () => {
     const location = response.headers.get('location') ?? ''
     expect(location).toContain('/login')
     expect(location).toContain(encodeURIComponent(`/p/${projectId}/join/${code}`))
+  })
+})
+
+/**
+ * 邀请带角色意向，解决的是这条真实路径上唯一一处卡顿：
+ * 管理人线下跟房东谈定，想立刻把这件事记下来，但房东还没注册，指派不了。
+ *
+ * 占位的是**邀请**，不是人：平台里不存在一个本人从没登录过的「人」。
+ */
+describe('邀请带角色意向', () => {
+  /** 在项目里加一个角色，返回它的编号。条款归「生意」那一页管，这里当前置条件摆好。 */
+  async function addRole(projectId: string, name: string): Promise<string> {
+    await database.batch([
+      insertRoleStatement(database, projectId, {
+        name,
+        category: 'resource',
+        stage: 'cost',
+        reward: 'fixed',
+        amountCents: 8_000_000,
+        perMille: null,
+        base: null,
+        weight: null,
+        priority: 10,
+        contribution: '线下谈定',
+        benefit: '按约定拿',
+        basis: '线下谈定的条款',
+        origin: 'added',
+        position: 0
+      })
+    ])
+    const row = await database
+      .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = ?`)
+      .bind(projectId, name)
+      .first<{ id: string }>()
+    if (row === null) {
+      throw new Error(`没有建成角色：${name}`)
+    }
+    return row.id
+  }
+
+  it('冲着某个角色发的邀请，对方打开就知道这是什么事', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '带角色的邀请')
+    const roleId = await addRole(projectId, '房租')
+
+    const created = await postForm(env, `/p/${projectId}/invites`, { note: '线下谈定', roleId }, cookie)
+    expect(created.status).toBe(303)
+
+    const row = await database
+      .prepare(`SELECT code FROM project_invites WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ code: string }>()
+
+    // 没登录就看得到：先让他知道这是什么事，再引导他注册。
+    const page = await (await getPage(env, `/p/${projectId}/join/${row?.code ?? ''}`)).text()
+    expect(page).toContain('发起方希望你承担')
+    expect(page).toContain('房租')
+    // 但要说清这只是意图：点链接不等于签约。
+    expect(page).toContain('点这个链接不等于签约')
+  })
+
+  it('接受邀请只是成为成员，不会自动承担那个角色', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '接受不等于承担')
+    const roleId = await addRole(projectId, '房租')
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '', roleId }, ownerCookie)).status).toBe(
+      303
+    )
+    const row = await database
+      .prepare(`SELECT code FROM project_invites WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ code: string }>()
+
+    const guestCookie = await registeredPerson()
+    expect((await postForm(env, `/p/${projectId}/join/${row?.code ?? ''}`, {}, guestCookie)).status).toBe(303)
+
+    // 他进来了，但参与表里一行都没有：链接一转发谁点谁就成房东，那不行。
+    // 必须留发起方那一道确认（R13）。
+    const participations = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_participations WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(participations?.n).toBe(0)
+  })
+
+  it('不带角色的邀请照常能发：随便拉个人进来看看也是正当的', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '不带角色的邀请')
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '随便看看' }, cookie)).status).toBe(303)
+
+    const row = await database
+      .prepare(`SELECT role_id FROM project_invites WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ role_id: string | null }>()
+    expect(row?.role_id).toBeNull()
+
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).not.toContain('请人来承担')
+  })
+
+  it('别的项目的角色塞不进来：邀请的角色必须是本项目自己的', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '本项目的邀请')
+    const { cookie: otherCookie } = await verifiedPerson()
+    const otherProject = await publishedProject(otherCookie, '别人的项目')
+    const foreignRole = await addRole(otherProject, '别人的房租')
+
+    // 写入语句自己挡住，不是靠调用方自觉。挡住之后这封邀请压根没建出来。
+    await postForm(env, `/p/${projectId}/invites`, { note: '', roleId: foreignRole }, cookie)
+    const row = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_invites WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(row?.n).toBe(0)
+  })
+
+  it('项目页的邀请清单上写明这封是冲着哪个角色去的', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '邀请清单带角色')
+    const roleId = await addRole(projectId, '教练')
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '', roleId }, cookie)).status).toBe(303)
+
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).toContain('请人来承担「教练」')
   })
 })
 

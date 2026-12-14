@@ -23,7 +23,7 @@ import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
 import { Tag } from '../../../design/ui/Tag'
 import { TextInput } from '../../../design/ui/TextInput'
-import { AssignForm } from './AssignForm'
+import { AssignOrInvite } from './AssignForm'
 import type { AssignCandidate } from './AssignForm'
 
 /** 这一方在这个角色上的一行。 */
@@ -58,7 +58,7 @@ type RolePartiesProps = {
   candidates: AssignCandidate[]
   /** 访问者是不是发起方。不是的话只看得到，加不了人也改不了份数。 */
   editable: boolean
-  paths: { addParticipation: string; setUnits: string; remove: string }
+  paths: { addParticipation: string; setUnits: string; remove: string; invite: string }
   errors?: Record<string, string>
 }
 
@@ -248,10 +248,11 @@ export function RoleParties(props: RolePartiesProps) {
 
               {props.editable && (
                 <div class="mt-5 border-t border-line pt-4">
-                  <AssignForm
+                  <AssignOrInvite
                     roleId={role.roleId}
                     roleName={role.roleName}
                     action={props.paths.addParticipation}
+                    inviteAction={props.paths.invite}
                     candidates={props.candidates}
                     taken={role.parties.map((party) => party.subjectId)}
                     errors={errors}

@@ -268,6 +268,13 @@ export function ProjectPage(props: ProjectPageProps) {
                   {view.invites.map((invite) => (
                     <li class="text-xs" data-invite={invite.id}>
                       <p class="truncate font-mono text-[11px] text-ink-soft">{invite.href}</p>
+                      {/*
+                        这封邀请冲着哪个角色去的。只是意图，不是指派——
+                        对方接受邀请只是成为成员，还要发起方在「各方」那一页再确认一次（R13）。
+                      */}
+                      {invite.roleName !== null && (
+                        <p class="mt-0.5 text-ink">请人来承担「{invite.roleName}」</p>
+                      )}
                       <p class="mt-0.5 text-ink-mute">
                         {invite.note === '' ? '没写说明' : invite.note}
                         {invite.revoked && ' · 已收回'}
