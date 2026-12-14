@@ -141,7 +141,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       },
       { path: 'src/features/roles/components/AssignForm.tsx', role: '把一位已加入的成员指派到这个角色上' }
     ],
-    tests: ['tests/features/roles/service.test.ts']
+    tests: ['tests/features/roles/service.test.ts', 'tests/features/roles/routes.test.ts']
   }),
   defineModule({
     id: 'proposal',
