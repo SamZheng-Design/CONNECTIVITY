@@ -19,6 +19,7 @@ export type ParameterFlowValue = 'revenue' | 'cost' | 'investment' | 'info'
 export type RoleStageValue = 'cost' | 'distribution'
 export type RoleRewardValue = 'fixed' | 'share_of_base' | 'residual'
 export type RoleBaseValue = 'revenue' | 'profit' | 'distributable'
+export type RoleCategoryValue = 'capital' | 'labor' | 'resource' | 'coordination'
 
 /** 一个量：这个项目用什么描述规模。 */
 export type QuantityRow = {
@@ -55,7 +56,7 @@ export type RoleRow = {
   project_id: string
   position: number
   name: string
-  category: string
+  category: RoleCategoryValue
   stage: RoleStageValue
   reward: RoleRewardValue
   amount_cents: number | null

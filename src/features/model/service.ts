@@ -29,7 +29,7 @@ import {
   updateParameterAmountStatement,
   updateQuantityValueStatement
 } from './repo'
-import type { ParameterRow, QuantityRow, RoleRow } from './repo'
+import type { ParameterRow, QuantityRow, RoleBaseValue, RoleCategoryValue, RoleRow } from './repo'
 
 /** 一次写入的结果。 */
 export type ModelWriteResult = { status: 'done' } | { status: 'not_found' } | { status: 'not_allowed' }
@@ -68,13 +68,13 @@ export type ParameterItemView = {
 export type RoleItemView = {
   id: string
   name: string
-  category: string
+  category: RoleCategoryValue
   stage: SettlementStage
   stageLabel: string
   reward: RewardKind
   amountCents: number | null
   perMille: number | null
-  base: string | null
+  base: RoleBaseValue | null
   weight: number | null
   priority: number
   contribution: string

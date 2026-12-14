@@ -25,13 +25,13 @@ const REWARD_LABELS: Record<RoleItemView['reward'], string> = {
   residual: '分剩下的'
 }
 
-const BASE_LABELS: Record<string, string | undefined> = {
+const BASE_LABELS: Record<NonNullable<RoleItemView['base']>, string> = {
   revenue: '营业收入',
   profit: '净利润',
   distributable: '可分配现金'
 }
 
-const CATEGORY_LABELS: Record<string, string | undefined> = {
+const CATEGORY_LABELS: Record<RoleItemView['category'], string> = {
   capital: '出资',
   labor: '出力',
   resource: '出资源',
@@ -66,7 +66,7 @@ const COLUMNS: TableColumn<RoleItemView>[] = [
   {
     key: 'category',
     header: '类别',
-    cell: (row) => <Tag>{CATEGORY_LABELS[row.category] ?? row.category}</Tag>
+    cell: (row) => <Tag>{CATEGORY_LABELS[row.category]}</Tag>
   },
   {
     key: 'reward',

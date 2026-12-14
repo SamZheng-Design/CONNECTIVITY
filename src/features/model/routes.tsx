@@ -72,7 +72,9 @@ async function modelChoices(context: Context<AppEnv>): Promise<ModelChoice[]> {
 }
 
 modelRoutes.get(PROJECT_PATHS.model(':projectId'), async (context) => {
-  const projectId = context.req.param('projectId') ?? ''
+  // 路由匹配上了，:projectId 就必定在，所以这里直接取。
+  // 不写 `?? ''` 兜底：那段代码永远走不到，留着只会让人以为它在起作用（DR-017）。
+  const { projectId } = context.req.param() as { projectId: string }
   const project = await openProject(context, projectId)
   if (project === null) {
     throw notFoundError()
@@ -100,7 +102,8 @@ modelRoutes.get(PROJECT_PATHS.model(':projectId'), async (context) => {
 })
 
 modelRoutes.post(PROJECT_PATHS.applyTemplate(':projectId'), async (context) => {
-  const projectId = context.req.param('projectId') ?? ''
+  // 同上：路由匹配上了，:projectId 就必定在。
+  const { projectId } = context.req.param() as { projectId: string }
   const viewer = viewerOf(context)
   if (viewer === null) {
     return loginRedirect(context)

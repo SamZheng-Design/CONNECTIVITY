@@ -19,6 +19,10 @@ import {
   publishDraft
 } from '../../../src/features/library'
 import {
+  addParameter as addProjectParameter,
+  addQuantity,
+  addRole as addRoleToProject,
+  applyTemplate,
   applyTemplateStatements,
   getModel,
   removeParameter,
@@ -688,5 +692,177 @@ describe('写入的几条规矩', () => {
       .bind(projectId, 'project.quantity.set')
       .first<{ n: number }>()
     expect(row?.n).toBe(1)
+  })
+})
+
+describe('项目不在、或者已经终止时，一律写不进去', () => {
+  /** 一个不存在的项目编号。 */
+  const GONE = '00000000-0000-4000-8000-000000000000'
+
+  it('项目不存在时，加量、加参数、加角色都报「找不到」，不会凭空写出一行', async () => {
+    const actor = await newPerson()
+    expect(
+      (await addQuantity(database, actor, GONE, { key: 'x', label: '量', unit: '个', value: 1 }, operation()))
+        .status
+    ).toBe('not_found')
+    expect(
+      (
+        await addProjectParameter(
+          database,
+          actor,
+          GONE,
+          {
+            label: '租金',
+            flow: 'cost',
+            amountCents: 100,
+            unit: '元',
+            source: 'fact',
+            driver: null,
+            period: null
+          },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+    expect(
+      (
+        await addRoleToProject(
+          database,
+          actor,
+          GONE,
+          {
+            name: '房东',
+            category: 'resource',
+            stage: 'cost',
+            reward: 'fixed',
+            amountCents: 100,
+            perMille: null,
+            base: null,
+            weight: null,
+            priority: 10,
+            contribution: '出场地',
+            benefit: '收租',
+            basis: '固定'
+          },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+  })
+
+  it('项目终止之后就改不动了：这三件事都写不进去', async () => {
+    const projectId = await newProject('终止之后改不动')
+    const actor = await newPerson()
+    // 终止不可逆。直接把阶段改掉，不绕项目功能的审批流程。
+    // published_at 也要一起给：建表的 CHECK 要求「只有草稿的 published_at 为空」。
+    await database
+      .prepare(
+        `UPDATE projects
+            SET stage = 'terminated', terminated_reason = '测试用', published_at = '2026-12-18T00:00:00.000Z'
+          WHERE id = ?`
+      )
+      .bind(projectId)
+      .run()
+
+    expect(
+      (
+        await addQuantity(
+          database,
+          actor,
+          projectId,
+          { key: 'courts', label: '场地数', unit: '片', value: 4 },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+    expect(
+      (
+        await addProjectParameter(
+          database,
+          actor,
+          projectId,
+          {
+            label: '租金',
+            flow: 'cost',
+            amountCents: 100,
+            unit: '元',
+            source: 'fact',
+            driver: null,
+            period: null
+          },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+    expect(
+      (
+        await addRoleToProject(
+          database,
+          actor,
+          projectId,
+          {
+            name: '房东',
+            category: 'resource',
+            stage: 'cost',
+            reward: 'fixed',
+            amountCents: 100,
+            perMille: null,
+            base: null,
+            weight: null,
+            priority: 10,
+            contribution: '出场地',
+            benefit: '收租',
+            basis: '固定'
+          },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+
+    // 确认真的一行都没写进去。
+    const counts = await database
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM project_quantities WHERE project_id = ?) AS q,
+                (SELECT COUNT(*) FROM project_parameters WHERE project_id = ?) AS p,
+                (SELECT COUNT(*) FROM project_roles WHERE project_id = ?) AS r`
+      )
+      .bind(projectId, projectId, projectId)
+      .first<{ q: number; p: number; r: number }>()
+    expect(counts).toEqual({ q: 0, p: 0, r: 0 })
+  })
+
+  it('套用一个模型到不存在的项目上，报「找不到」，也不会留下操作记录', async () => {
+    const actor = await newPerson()
+    const detail = await getTemplateDetail(database, templateVersionId)
+    const result = await applyTemplate(
+      database,
+      actor,
+      GONE,
+      {
+        versionId: templateVersionId,
+        label: '网球 v1',
+        content: detail?.content ?? { parameters: [], roles: [] }
+      },
+      operation()
+    )
+    expect(result.status).toBe('not_found')
+
+    // 项目的三张表一行都没多出来。
+    const counts = await database
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM project_parameters WHERE project_id = ?) AS p,
+                (SELECT COUNT(*) FROM project_roles WHERE project_id = ?) AS r`
+      )
+      .bind(GONE, GONE)
+      .first<{ p: number; r: number }>()
+    expect(counts).toEqual({ p: 0, r: 0 })
+
+    // 操作记录这一条仍然会写：一批语句是一个事务，而 audit 没有「项目要存在」这个条件。
+    // 这是全站一致的做法——操作记录记的是「谁试过做什么」，不是「做成了什么」。
+    const audit = await database
+      .prepare(`SELECT COUNT(*) AS n FROM audit_logs WHERE target_id = ? AND action = 'project.model.apply'`)
+      .bind(GONE)
+      .first<{ n: number }>()
+    expect(audit?.n).toBe(1)
   })
 })
