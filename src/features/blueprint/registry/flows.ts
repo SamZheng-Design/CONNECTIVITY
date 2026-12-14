@@ -14,7 +14,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '草稿',
         description: '发起方选模板、改模型、填背景、设角色。项目不公开。',
-        moduleIds: ['wizard', 'library', 'model', 'roles', 'domain-lifecycle']
+        moduleIds: ['projects', 'library', 'model', 'roles', 'domain-lifecycle']
       },
       {
         name: '组局',
@@ -91,7 +91,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '台账',
         description: '分配的执行记入项目账户，只追加、不修改。',
-        moduleIds: ['ledger', 'domain-money']
+        moduleIds: ['ledger', 'domain-model']
       },
       {
         name: '积分',
@@ -128,7 +128,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '按合约分配',
         description: '可分配现金按合约约定的顺序和比例分到每个参与，各方之和等于总额。',
-        moduleIds: ['settlement', 'ledger', 'domain-money']
+        moduleIds: ['settlement', 'ledger', 'domain-model']
       },
       {
         name: '到账与查看',

@@ -8,6 +8,16 @@
  */
 import { newId } from '../../platform/crypto'
 
+/**
+ * 这两个联合类型和建表时的 CHECK 约束是同一套词
+ * （project_roles.stage 见迁移 0009，subjects.kind 见迁移 0002）。
+ *
+ * 写成联合类型而不是 string，是为了不在上层再写一遍「万一不是这几个词怎么办」的兜底。
+ * 那种兜底永远走不到——数据库先一步就拒了（DR-017）。
+ */
+export type RoleStageValue = 'cost' | 'distribution'
+export type SubjectKindValue = 'person' | 'company'
+
 /** 一条参与：某个主体在某个角色上承担多少份。 */
 export type ParticipationRow = {
   id: string
@@ -19,9 +29,9 @@ export type ParticipationRow = {
   created_at: string
   /** 下面几项从角色表和主体表连出来，方便页面直接显示。 */
   role_name: string
-  role_stage: string
+  role_stage: RoleStageValue
   subject_name: string
-  subject_kind: string
+  subject_kind: SubjectKindValue
 }
 
 const SELECT_COLUMNS = `p.id AS id, p.project_id AS project_id, p.role_id AS role_id,
@@ -49,26 +59,6 @@ export async function listParticipations(
         ORDER BY CASE r.stage WHEN 'cost' THEN 0 ELSE 1 END, r.priority, r.position, p.created_at`
     )
     .bind(projectId)
-    .all<ParticipationRow>()
-  return result.results
-}
-
-/** 一个主体在哪些项目里承担了角色。个人主页「我的权益」要用。 */
-export async function listParticipationsOfSubject(
-  database: D1Database,
-  subjectIds: readonly string[]
-): Promise<ParticipationRow[]> {
-  if (subjectIds.length === 0) {
-    return []
-  }
-  const placeholders = subjectIds.map(() => '?').join(', ')
-  const result = await database
-    .prepare(
-      `SELECT ${SELECT_COLUMNS} ${SELECT_FROM}
-        WHERE p.subject_id IN (${placeholders})
-        ORDER BY p.created_at DESC`
-    )
-    .bind(...subjectIds)
     .all<ParticipationRow>()
   return result.results
 }

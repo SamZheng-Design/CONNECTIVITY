@@ -53,14 +53,14 @@ export const BRICKS: BrickDefinition[] = [
     name: '经营账',
     scope: '计算引擎；参数来源标注；试算；发起向导前三步。',
     outcome: '调一个参数，各项指标当场变化。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B07',
     name: '角色与参与账',
     scope: '角色条款；参与；参与账；各方并排展示；发起向导后两步。',
     outcome: '能从模板发起一个完整项目；改一个角色的条件，各方的账同步变化。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B08',

@@ -7,27 +7,12 @@ import type { ModuleDefinition } from '../types'
 
 export const ENGINE_MODULES: ModuleDefinition[] = [
   defineModule({
-    id: 'domain-money',
-    systemId: 'engines',
-    name: '金额与分摊',
-    summary: '金额的表示，以及把一笔钱分给多方的算法。',
-    bricks: ['B06'],
-    status: 'planned',
-    directory: 'src/domain/money',
-    responsibilities: [
-      '金额统一用整数“分”表示',
-      '按权重分摊，保证各方之和严格等于总额',
-      '金额的格式化与解析'
-    ],
-    rules: ['R7']
-  }),
-  defineModule({
     id: 'domain-model',
     systemId: 'engines',
     name: '经营账计算',
     summary: '由参数算出收入、成本、利润、现金和回收指标。',
     bricks: ['B06'],
-    status: 'building',
+    status: 'built',
     directory: 'src/domain/model',
     responsibilities: [
       '两段结算：成本段（房东、教练、员工）先结，分配段（投资人、发起方）从可分配收入里分',
@@ -95,7 +80,7 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       '应得与已付的差异计算'
     ],
     rules: ['R2', 'R3', 'R7', 'R9'],
-    dependsOn: ['domain-money', 'domain-terms']
+    dependsOn: ['domain-model', 'domain-terms']
   }),
   defineModule({
     id: 'domain-lifecycle',

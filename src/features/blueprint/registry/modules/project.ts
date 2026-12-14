@@ -59,30 +59,12 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     simulated: []
   }),
   defineModule({
-    id: 'wizard',
-    systemId: 'project',
-    name: '发起向导',
-    summary: '发起方创设项目的五步：选模板、改模型、填背景、设角色、发布。',
-    bricks: ['B06', 'B07'],
-    status: 'planned',
-    directory: 'src/features/wizard',
-    responsibilities: [
-      '从生意库选一个已认证的模板版本',
-      '继承模板的经营账参数并修改，标出与模板的差异',
-      '填写项目背景',
-      '决定开放哪些角色、各开多少、条款是什么',
-      '发布前检查，选择仅邀请或公开'
-    ],
-    pages: [{ path: '/projects/new', name: '发起向导', access: '已实名' }],
-    dependsOn: ['library', 'projects', 'model', 'roles', 'verification']
-  }),
-  defineModule({
     id: 'model',
     systemId: 'project',
     name: '经营账',
     summary: '这门生意本身赚不赚钱。全体成员看同一份，可以各自试算。',
     bricks: ['B06'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/model',
     responsibilities: [
       '项目自己的量、参数、角色：apply 一个模板是把那一版抄一份进来，抄完两边各走各的',
@@ -127,7 +109,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '角色与参与账',
     summary: '每个角色贡献什么、得什么；谁承担了哪个角色、多少。',
     bricks: ['B07'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/roles',
     responsibilities: [
       '维护角色及其条款：贡献、责任、收益、总量、单位',
@@ -138,7 +120,16 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     pages: [{ path: '/p/:projectId/roles', name: '项目页 · 角色与分配', access: '成员' }],
     dataObjects: ['角色', '参与'],
     rules: ['R1', 'R2', 'R3', 'R4', 'R12', 'R13'],
-    dependsOn: ['projects', 'model', 'domain-terms', 'domain-money']
+    dependsOn: ['projects', 'domain-terms'],
+    files: [
+      { path: 'src/features/roles/index.ts', role: '对外出口' },
+      { path: 'src/features/roles/repo.ts', role: 'project_participations 一张表的读写语句' },
+      {
+        path: 'src/features/roles/service.ts',
+        role: '记下和改动「谁承担了哪个角色」；一人兼多角色分开算（R3）'
+      }
+    ],
+    tests: ['tests/features/roles/service.test.ts']
   }),
   defineModule({
     id: 'proposal',
@@ -224,7 +215,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     pages: [{ path: '/p/:projectId/account', name: '项目页 · 账户', access: '成员' }],
     dataObjects: ['虚拟 SPV', '项目账户', '台账流水'],
     rules: ['R7', 'R8'],
-    dependsOn: ['contracts', 'proposal', 'domain-money', 'domain-lifecycle', 'providers'],
+    dependsOn: ['contracts', 'proposal', 'domain-model', 'domain-lifecycle', 'providers'],
     simulated: ['没有真实资金流动，全部是平台内部台账的记录']
   }),
   defineModule({
@@ -244,7 +235,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     pages: [{ path: '/p/:projectId/periods/:periodId', name: '分账单', access: '成员' }],
     dataObjects: ['结算期', '分账明细'],
     rules: ['R2', 'R3', 'R7', 'R9'],
-    dependsOn: ['ledger', 'contracts', 'domain-settlement', 'domain-money'],
+    dependsOn: ['ledger', 'contracts', 'domain-settlement', 'domain-model'],
     simulated: ['经营数据由人工录入或一键生成示意数据，不接真实经营系统']
   })
 ]

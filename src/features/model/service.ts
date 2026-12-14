@@ -17,6 +17,7 @@ import type { Operation } from '../../platform/operation'
 import type { Viewer } from '../../platform/viewer'
 import type { ParameterView, RoleView } from '../library'
 import { projectEventStatement } from '../projects'
+import { getParticipations } from '../roles'
 import {
   deleteParameterStatement,
   deleteRoleStatement,
@@ -156,10 +157,13 @@ export async function getModel(
   projectId: string,
   options: { versionId?: string; periodCount?: number } = {}
 ): Promise<ModelView> {
-  const [quantityRows, parameterRows, roleRows] = await Promise.all([
+  const [quantityRows, parameterRows, roleRows, participations] = await Promise.all([
     listQuantities(database, projectId),
     listParameters(database, projectId),
-    listRoles(database, projectId)
+    listRoles(database, projectId),
+    // 谁承担了哪个角色（B07）。没有人时参与账照样算得出来，
+    // 只是每个角色记一行「还没有人承担」——条款先于人存在。
+    getParticipations(database, projectId)
   ])
 
   const account = calculateAccount({
@@ -176,7 +180,15 @@ export async function getModel(
       profitCents: account.profitCents,
       distributableCents: account.distributableCents
     },
-    roles: roleRows.map(toRoleTerms)
+    roles: roleRows.map(toRoleTerms),
+    // 一个主体兼几个角色就有几条，各自分开算（R3）；
+    // 同一个角色由几方分担时按份数线性换算（R2）。
+    participations: participations.map((item) => ({
+      roleId: item.roleId,
+      subjectId: item.subjectId,
+      subjectName: item.subjectName,
+      units: item.units
+    }))
   })
 
   const labelOf = (key: string | null): string | null =>

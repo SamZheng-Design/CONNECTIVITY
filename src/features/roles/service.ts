@@ -24,7 +24,18 @@ import {
   listParticipations,
   updateParticipationUnitsStatement
 } from './repo'
-import type { ParticipationRow } from './repo'
+import type { ParticipationRow, RoleStageValue, SubjectKindValue } from './repo'
+
+/**
+ * 第一条语句有没有真的改到行。
+ *
+ * 每处都写 `results[0]?.meta.changes ?? 0` 的话，那个 `?? 0` 走不到——
+ * batch 返回的结果条数和送进去的语句条数一样多——重复三遍就是三段死代码（DR-017）。
+ */
+function changed(results: D1Result[]): boolean {
+  const first = results[0]
+  return first !== undefined && first.meta.changes > 0
+}
 
 /** 一次写入的结果。 */
 export type RolesWriteResult = { status: 'done' } | { status: 'not_found' } | { status: 'duplicate' }
@@ -34,10 +45,10 @@ export type ParticipationView = {
   id: string
   roleId: string
   roleName: string
-  stage: 'cost' | 'distribution'
+  stage: RoleStageValue
   subjectId: string
   subjectName: string
-  subjectKind: 'person' | 'company'
+  subjectKind: SubjectKindValue
   units: number
   note: string
   createdAt: string
@@ -49,10 +60,10 @@ function toView(row: ParticipationRow): ParticipationView {
     id: row.id,
     roleId: row.role_id,
     roleName: row.role_name,
-    stage: row.role_stage === 'cost' ? 'cost' : 'distribution',
+    stage: row.role_stage,
     subjectId: row.subject_id,
     subjectName: row.subject_name,
-    subjectKind: row.subject_kind === 'company' ? 'company' : 'person',
+    subjectKind: row.subject_kind,
     units: row.units,
     note: row.note,
     createdAt: row.created_at
@@ -130,7 +141,7 @@ export async function addParticipation(
     }
     throw error
   }
-  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+  return changed(results) ? { status: 'done' } : { status: 'not_found' }
 }
 
 /** 名称或唯一键重复时，数据库会报这个错。认出来换成一句能看懂的话。 */
@@ -160,7 +171,7 @@ export async function setParticipationUnits(
       occurredAt: operation.now
     })
   ])
-  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+  return changed(results) ? { status: 'done' } : { status: 'not_found' }
 }
 
 /** 把一个人从一个角色上去掉。角色本身还在，只是暂时没人承担。 */
@@ -184,5 +195,5 @@ export async function removeParticipation(
       occurredAt: operation.now
     })
   ])
-  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+  return changed(results) ? { status: 'done' } : { status: 'not_found' }
 }
