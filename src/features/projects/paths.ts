@@ -30,6 +30,17 @@ export const PROJECT_PATHS = {
    * 这一页说人（谁承担了哪个角色，R2 R3）。
    */
   roles: (projectId: string): string => `/p/${projectId}/roles`,
+  /**
+   * 项目页 · 方案：把谈定的条件定格成一个版本，各成员逐人确认。
+   *
+   * 和「生意」「各方」的分工：那两页是**活的**，发起方随时改；
+   * 这一页是**冻住的**——发布那一刻抄一份快照，之后不可修改（R5）。
+   */
+  proposal: (projectId: string): string => `/p/${projectId}/proposal`,
+  /** 发布一个方案版本（提交表单）。 */
+  publishProposal: (projectId: string): string => `/p/${projectId}/proposal/versions`,
+  /** 确认一件事（提交表单）。 */
+  confirmProposal: (projectId: string): string => `/p/${projectId}/proposal/confirmations`,
   /** 把一方指派到一个角色上（提交表单）。 */
   addParticipation: (projectId: string): string => `/p/${projectId}/roles/participations`,
   /** 改一方承担的份数（提交表单）。 */

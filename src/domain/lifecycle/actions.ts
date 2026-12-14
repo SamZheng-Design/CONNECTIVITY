@@ -36,6 +36,8 @@ export const PROJECT_ACTIONS = [
   'apply',
   'discuss',
   'edit_model',
+  'publish_proposal',
+  'confirm_proposal',
   'publish',
   'invite',
   'review_application',
@@ -51,6 +53,8 @@ export const PROJECT_ACTION_LABELS: Record<ProjectAction, string> = {
   apply: '申请加入',
   discuss: '讨论',
   edit_model: '改这门生意怎么算',
+  publish_proposal: '把谈定的结果定格成一版方案',
+  confirm_proposal: '确认这一版方案',
   publish: '发布项目',
   invite: '邀请',
   review_application: '审批申请',
@@ -110,9 +114,12 @@ export function allowedActions(role: ProjectRole, stage: ProjectStage, isPublic:
     actions.push('follow')
   }
 
-  // 项目里的人可以讨论。
+  // 项目里的人可以讨论，也可以对当前那一版方案逐人确认。
+  //
+  // 确认谁都能做（只要是项目里的人），发布只有发起方能做：
+  // 这正是 R13 的分界——条款线下谈定、由发起方录入，但认不认要各方自己点头。
   if (isInsider(role)) {
-    actions.push('discuss')
+    actions.push('discuss', 'confirm_proposal')
   }
 
   // 发起方的权限：改模型、邀请、审批、推进、终止。
@@ -121,7 +128,7 @@ export function allowedActions(role: ProjectRole, stage: ProjectStage, isPublic:
   // 别人看得到、拉得动自己那份试算，但改不了这个项目本身的数——
   // 否则一份方案会有好几个版本同时在跑，谁也说不清签的是哪一版。
   if (role === 'initiator') {
-    actions.push('edit_model', 'invite', 'review_application', 'advance', 'terminate')
+    actions.push('edit_model', 'publish_proposal', 'invite', 'review_application', 'advance', 'terminate')
   }
 
   return actions

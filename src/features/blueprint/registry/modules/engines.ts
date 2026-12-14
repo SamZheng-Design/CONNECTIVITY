@@ -44,7 +44,7 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     // 内核在 B06 拆两本账时就落地了：不先有参与账，经营账就甩不掉「谁出钱」这件事（R4）。
     // B07 再补项目自己的角色表和界面。
     bricks: ['B06', 'B07'],
-    status: 'building',
+    status: 'built',
     directory: 'src/domain/terms',
     responsibilities: [
       '引用一份确定的经营账版本，自己不算生意（R4）',

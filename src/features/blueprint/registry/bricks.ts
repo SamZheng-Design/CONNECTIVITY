@@ -60,14 +60,14 @@ export const BRICKS: BrickDefinition[] = [
     name: '角色与参与账',
     scope: '角色条款；参与；参与账；各方并排展示；发起向导后两步。',
     outcome: '能从模板发起一个完整项目；改一个角色的条件，各方的账同步变化。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B08',
     name: '方案与确认',
     scope: '方案版本快照；双确认；新版本清零旧确认；资料上传；纪要转方案草稿。',
     outcome: '发布方案后各成员逐人确认；改方案后确认清零。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B09',

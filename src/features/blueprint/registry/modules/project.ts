@@ -109,7 +109,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '角色与参与账',
     summary: '每个角色贡献什么、得什么；谁承担了哪个角色、多少。',
     bricks: ['B07'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/roles',
     responsibilities: [
       '维护角色及其条款：贡献、责任、收益、总量、单位',
@@ -149,18 +149,50 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '方案与确认',
     summary: '把谈定的条件定格成一个版本，并让每个成员逐人确认。',
     bricks: ['B08'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/proposal',
     responsibilities: [
-      '发布方案版本：经营账参数、全部角色条款、实施安排、支出计划的快照',
-      '双确认：成员分别确认“认可事”和“认可利”',
-      '出新版本时，旧版本的确认全部失效',
-      '项目资料的上传与查看',
-      '由线下沟通纪要生成方案草稿，经发起方确认后才能发布'
+      '发布方案版本：发布那一刻把两本账和各方条款整份抄成快照，之后不可修改（R5）',
+      '双确认：成员分别确认“认可事”和“认可利”。这两件事会分开出问题，所以分开问',
+      '确认绑定版本号，所以出新版本不需要清任何东西——新版本天然带零条确认',
+      '项目资料的上传与查看（还没做）',
+      '由线下沟通纪要生成方案草稿，经发起方确认后才能发布（还没做）'
     ],
+    pages: [{ path: '/p/:projectId/proposal', name: '项目页 · 方案', access: '成员' }],
     dataObjects: ['方案版本', '确认记录', '资料', '支出计划'],
-    rules: ['R5', 'R11'],
+    rules: ['R5', 'R11', 'R12', 'R13'],
     dependsOn: ['projects', 'model', 'roles', 'domain-lifecycle', 'providers'],
+    files: [
+      { path: 'src/features/proposal/index.ts', role: '对外出口' },
+      {
+        path: 'src/features/proposal/repo.ts',
+        role: 'proposal_versions、proposal_confirmations 两张表的读写语句'
+      },
+      {
+        path: 'src/features/proposal/service.ts',
+        role: '发布即抄一份快照；双确认；算确认进度'
+      },
+      { path: 'src/features/proposal/schema.ts', role: '改动说明和确认附言填得对不对' },
+      {
+        path: 'src/features/proposal/kinds.ts',
+        role: '双确认那两件事的名字和说明。单放一处，页面和组件都引用得到（依赖规则 5）'
+      },
+      { path: 'src/features/proposal/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/proposal/routes.tsx', role: '项目页 · 方案的网址' },
+      {
+        path: 'src/features/proposal/pages/ProjectProposalPage.tsx',
+        role: '当前这一版、确认进度、这一版的内容、历史版本'
+      },
+      {
+        path: 'src/features/proposal/components/SnapshotView.tsx',
+        role: '一个版本的内容：发布那一刻的两本账和各方条款'
+      },
+      {
+        path: 'src/features/proposal/components/ConfirmPanel.tsx',
+        role: '双确认：认可事、认可利分开问'
+      }
+    ],
+    tests: ['tests/features/proposal/routes.test.ts'],
     simulated: ['“纪要转方案草稿”先用预置结果，模型密钥恢复后改为真实调用']
   }),
   defineModule({
