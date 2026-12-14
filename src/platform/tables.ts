@@ -25,5 +25,6 @@ export const REQUIRED_TABLES: readonly string[] = [
   'project_events',
   'project_quantities',
   'project_parameters',
-  'project_roles'
+  'project_roles',
+  'project_participations'
 ]

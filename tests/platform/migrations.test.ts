@@ -150,13 +150,15 @@ describe('迁移建出来的表', () => {
     expect(new Set(REQUIRED_TABLES).size).toBe(REQUIRED_TABLES.length)
   })
 
-  it('操作记录的两个触发器都在，生意库的只增不改触发器也都在', async () => {
+  it('操作记录、生意库、项目、参与的触发器都在', async () => {
     const rows = await database
       .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
       .all<{ name: string }>()
     expect(rows.results.map((row) => row.name)).toEqual([
       'audit_logs_no_delete',
       'audit_logs_no_update',
+      'participation_project_must_be_live',
+      'participation_role_must_match_project',
       'project_events_no_delete',
       'project_events_no_update',
       'projects_no_delete',
