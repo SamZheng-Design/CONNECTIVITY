@@ -516,3 +516,494 @@ describe('页面把该让人看见的都显示出来', () => {
     }
   })
 })
+
+describe('自己从零搭：加量', () => {
+  it('加好之后量出现在页面上，而且留下操作记录', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '自己加量')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/quantities`,
+      { key: 'courts', label: '场地数', unit: '片', value: '4' },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('quantity_added')
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('场地数')
+
+    const audit = await database
+      .prepare(`SELECT COUNT(*) AS n FROM audit_logs WHERE target_id = ? AND action = 'project.quantity.add'`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(audit?.n).toBe(1)
+  })
+
+  it('标识不合规时原页重显，写明哪里不对，填过的内容还在', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '标识不合规')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/quantities`,
+      { key: '场地数', label: '场地数', unit: '片', value: '4' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('标识只能用小写字母和数字')
+    // 填过的内容放回表单里，不让人重打一遍。
+    expect(page).toContain('value="场地数"')
+  })
+
+  it('取值不是整数时报错，不写进去', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '取值不是整数')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/quantities`,
+      { key: 'courts', label: '场地数', unit: '片', value: '4.5' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请填 0 到 999999 的整数。')
+
+    const row = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_quantities WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(row?.n).toBe(0)
+  })
+
+  it('不是发起方的人加不了量', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '成员加不了量')
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '' }, ownerCookie)).status).toBe(303)
+    const row = await database
+      .prepare(`SELECT code FROM project_invites WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ code: string }>()
+    const { cookie: memberCookie } = await verifiedPerson()
+    expect((await postForm(env, `/p/${projectId}/join/${row?.code ?? ''}`, {}, memberCookie)).status).toBe(
+      303
+    )
+
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/quantities`,
+      { key: 'courts', label: '场地数', unit: '片', value: '4' },
+      memberCookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('你改不了这个项目的模型')
+  })
+
+  it('没登录的人被带去登录', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '没登录加不了量')
+    const response = await postForm(env, `/p/${projectId}/model/quantities`, {
+      key: 'courts',
+      label: '场地数',
+      unit: '片',
+      value: '4'
+    })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('/login')
+  })
+})
+
+describe('自己从零搭：加参数', () => {
+  /** 先加一个量，好让参数有东西可以跟着变。 */
+  async function projectWithCourts(cookie: string, name: string): Promise<string> {
+    const projectId = await newProject(cookie, name)
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/quantities`,
+          { key: 'courts', label: '场地数', unit: '片', value: '4' },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+    return projectId
+  }
+
+  it('加一条跟着量变的成本，页面上算进经营账', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await projectWithCourts(cookie, '加一条成本')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/parameters`,
+      {
+        label: '月租金',
+        flow: 'cost',
+        amount: '129600',
+        unit: '元 / 月',
+        source: 'fact',
+        driver: 'courts',
+        period: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('parameter_added')
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('月租金')
+    expect(page).toContain('随场地数变')
+    // 自己加的标成「本项目新增」，不是「沿用模型」。
+    expect(page).toContain('本项目新增')
+  })
+
+  it('来源选「待补」时可以不填金额：待补不当作零（R10）', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await projectWithCourts(cookie, '待补可以不填')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/parameters`,
+      { label: '水电费', flow: 'cost', amount: '', unit: '', source: 'todo', driver: '', period: '' },
+      cookie
+    )
+    expect(response.status).toBe(303)
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('水电费')
+    expect(page).toContain('待补')
+  })
+
+  it('不是待补却没填金额时报错', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await projectWithCourts(cookie, '没填金额')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/parameters`,
+      { label: '月租金', flow: 'cost', amount: '', unit: '', source: 'fact', driver: '', period: '' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('金额请填数字')
+  })
+
+  it('指一个本项目没有的量，拦住：不然算账时会被悄悄当成不随规模变', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await projectWithCourts(cookie, '量不存在')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/parameters`,
+      {
+        label: '艺人费',
+        flow: 'cost',
+        amount: '1000',
+        unit: '',
+        source: 'fact',
+        driver: 'shows',
+        period: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('这个量不在本项目里')
+  })
+
+  it('没选「算在哪」时报错', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await projectWithCourts(cookie, '没选算在哪')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/parameters`,
+      { label: '月租金', flow: '', amount: '100', unit: '', source: 'fact', driver: '', period: '' },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请选择这一项算在哪。')
+  })
+
+  it('期数填得不对时报错', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await projectWithCourts(cookie, '期数不对')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/parameters`,
+      {
+        label: '装修',
+        flow: 'investment',
+        amount: '500000',
+        unit: '',
+        source: 'fact',
+        driver: '',
+        period: 'x'
+      },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('期数请填 0 到 999 的整数')
+  })
+})
+
+describe('自己从零搭：加角色', () => {
+  it('加一个固定金额的成本段角色，页面上出现在成本段', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '加房东')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/roles`,
+      {
+        name: '房东',
+        category: 'resource',
+        stage: 'cost',
+        reward: 'fixed',
+        amount: '129600',
+        percent: '',
+        base: '',
+        priority: '10',
+        basis: '每月固定 129,600 元',
+        contribution: '提供场地',
+        benefit: '每月收租'
+      },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('role_added')
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('房东')
+    expect(page).toContain('每月固定 129,600 元')
+  })
+
+  it('加一个按比例分成的角色，比例和基数都显示得出来', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '加投资人')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/roles`,
+      {
+        name: '投资人',
+        category: 'capital',
+        stage: 'distribution',
+        reward: 'share_of_base',
+        amount: '',
+        percent: '20',
+        base: 'revenue',
+        priority: '20',
+        basis: '',
+        contribution: '',
+        benefit: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(303)
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('投资人')
+    expect(page).toContain('20.0%')
+    expect(page).toContain('营业收入')
+  })
+
+  it('选了「固定金额」却没填数，拦在这里，而不是让数据库报错', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '固定金额没填数')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/roles`,
+      {
+        name: '房东',
+        category: 'resource',
+        stage: 'cost',
+        reward: 'fixed',
+        amount: '',
+        percent: '',
+        base: '',
+        priority: '10',
+        basis: '',
+        contribution: '',
+        benefit: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('金额请填数字')
+  })
+
+  it('选了「按比例分成」却没选基数，报错说明要选哪个数', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '没选基数')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/roles`,
+      {
+        name: '投资人',
+        category: 'capital',
+        stage: 'distribution',
+        reward: 'share_of_base',
+        amount: '',
+        percent: '20',
+        base: '',
+        priority: '20',
+        basis: '',
+        contribution: '',
+        benefit: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请选择按哪个数分成。')
+  })
+
+  it('角色名空着、类别和段都没选时，几处错误一起说出来', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '多处都没填')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/roles`,
+      {
+        name: '  ',
+        category: '',
+        stage: '',
+        reward: '',
+        amount: '',
+        percent: '',
+        base: '',
+        priority: 'x',
+        basis: '',
+        contribution: '',
+        benefit: ''
+      },
+      cookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('请填写角色叫什么。')
+    expect(page).toContain('请选择这一方出的是什么。')
+    expect(page).toContain('请选择在哪一段结算。')
+    expect(page).toContain('请选择怎么拿钱。')
+    expect(page).toContain('顺序请填 0 到 999 的整数。')
+  })
+})
+
+describe('从零搭出一门全新的生意：不改一行代码', () => {
+  it('一个演唱会项目，量、参数、角色全部自己填，两本账算得出来', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await newProject(cookie, '成都站演唱会')
+
+    // 一、这门生意用什么描述规模。引擎不认识「场次」这个词。
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/quantities`,
+          { key: 'shows', label: '场次', unit: '场', value: '2' },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+
+    // 二、收入和成本，都跟着场次走。
+    //
+    // 这里填的是**当前规模下的合计**，不是单场的数：
+    // driver 的作用是「改了场次之后按比例跟着动」，不是「拿这个数乘以场次」。
+    // 两场合计票房 6000 万、艺人费 2400 万。
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/parameters`,
+          {
+            label: '票房收入',
+            flow: 'revenue',
+            amount: '60000000',
+            unit: '元',
+            source: 'assumption',
+            driver: 'shows',
+            period: ''
+          },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/parameters`,
+          {
+            label: '艺人费',
+            flow: 'cost',
+            amount: '24000000',
+            unit: '元',
+            source: 'fact',
+            driver: 'shows',
+            period: ''
+          },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+
+    // 三、有哪几方。
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/roles`,
+          {
+            name: '投资人',
+            category: 'capital',
+            stage: 'distribution',
+            reward: 'share_of_base',
+            amount: '',
+            percent: '80',
+            base: 'distributable',
+            priority: '10',
+            basis: '可分配现金的 80%',
+            contribution: '出资',
+            benefit: '分成'
+          },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/roles`,
+          {
+            name: '主办方',
+            category: 'coordination',
+            stage: 'distribution',
+            reward: 'residual',
+            amount: '',
+            percent: '',
+            base: '',
+            priority: '20',
+            basis: '剩下的',
+            contribution: '牵头',
+            benefit: '剩余'
+          },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('场次')
+    expect(page).toContain('票房收入')
+    expect(page).toContain('投资人')
+    expect(page).toContain('主办方')
+    expect(page).toContain('经营账')
+    expect(page).toContain('参与账')
+
+    // 真正要守的那一条：两本账的数对得上。
+    const model = await getModel(database, projectId)
+    expect(model.account.revenueCents).toBe(6_000_000_000)
+    expect(model.account.costCents).toBe(2_400_000_000)
+    expect(model.account.distributableCents).toBe(3_600_000_000)
+    // 投资人拿可分配的 80%，主办方分剩下的 20%，合计不多不少（R7）。
+    const investor = model.participation.lines.find((line) => line.roleName === '投资人')
+    const host = model.participation.lines.find((line) => line.roleName === '主办方')
+    expect(investor?.amountCents).toBe(2_880_000_000)
+    expect(host?.amountCents).toBe(720_000_000)
+    expect((investor?.amountCents ?? 0) + (host?.amountCents ?? 0)).toBe(model.account.distributableCents)
+  })
+})

@@ -10,6 +10,17 @@ const NOTICES = {
     tone: 'success',
     title: '已经把这一版抄一份进来了。',
     text: '从现在起两边各走各的：模型改版不动这个项目，你在这里改数也不会回头改模型。'
+  },
+  quantity_added: {
+    tone: 'success',
+    title: '量加好了。',
+    text: '接下来可以加收入和成本，让它们跟着这个量变。'
+  },
+  parameter_added: { tone: 'success', title: '这一项加好了。' },
+  role_added: {
+    tone: 'success',
+    title: '角色加好了。',
+    text: '条款先定下来，谁承担这个角色以后再说。'
   }
 } as const satisfies Record<string, NoticeMessage>
 
@@ -42,5 +53,10 @@ export const MODEL_FAILURES = {
     tone: 'error',
     title: '选的这一版不能用。',
     text: '只能套用已发布的版本。草稿随时会变，不能作为依据。'
+  },
+  invalid: {
+    tone: 'error',
+    title: '有几栏还没填对。',
+    text: '下面标红的地方改一下再提交。已经填的内容都还在。'
   }
 } as const satisfies Record<string, NoticeMessage>

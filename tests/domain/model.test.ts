@@ -69,6 +69,30 @@ describe('按比例分钱：一分都不能差（核心规则 R7）', () => {
     expect(perMilleOf(yuan(686_000), 50)).toBe(3_430_000)
     expect(perMilleOf(999, 1)).toBe(0)
   })
+
+  it('一个人都没有时返回空，不报错：没有角色的项目也要算得下去', () => {
+    expect(splitByWeights(1000, [])).toEqual([])
+  })
+
+  it('权重是负数时当场报错：分钱没有「负的份额」这回事', () => {
+    expect(() => splitByWeights(1000, [1, -1])).toThrow('不能是负数')
+  })
+
+  it('总额是 0 时每个人都分到 0，而不是报错', () => {
+    expect(splitByWeights(0, [3, 5, 7])).toEqual([0, 0, 0])
+  })
+
+  it('权重有 0 也有正数时，0 的那一方一分都不分', () => {
+    expect(splitByWeights(100, [0, 1])).toEqual([0, 100])
+  })
+
+  it('基数不是整数分时报错，不悄悄抹掉零头', () => {
+    expect(() => perMilleOf(100.5, 50)).toThrow('整数分')
+  })
+
+  it('千分数是负数时报错：条款里不该出现负的比例', () => {
+    expect(() => perMilleOf(1000, -1)).toThrow('不能是负数')
+  })
 })
 
 describe('量：规模由数据定义，不写在代码里', () => {

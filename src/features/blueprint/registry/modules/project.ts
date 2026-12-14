@@ -105,6 +105,11 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       },
       { path: 'src/features/model/notices.ts', role: '办完一件事之后显示的那句话' },
       { path: 'src/features/model/routes.tsx', role: '项目页 · 生意的网址' },
+      { path: 'src/features/model/schema.ts', role: '自己从零搭时填的那几样东西合不合规' },
+      {
+        path: 'src/features/model/components/BuildForms.tsx',
+        role: '自己从零搭的三张表单：先量、再参数、最后角色'
+      },
       {
         path: 'src/features/model/pages/ProjectModelPage.tsx',
         role: '空项目给两个口子；填过之后两本账分开摆'

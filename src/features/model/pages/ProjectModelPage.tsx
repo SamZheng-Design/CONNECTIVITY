@@ -27,6 +27,7 @@ import { Tabs } from '../../../design/ui/Tabs'
 import { Tag } from '../../../design/ui/Tag'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
+import { BuildForms } from '../components/BuildForms'
 import { ParameterList } from '../components/ParameterList'
 import { QuantityPanel } from '../components/QuantityPanel'
 import { RoleList } from '../components/RoleList'
@@ -43,12 +44,20 @@ type ProjectModelPageProps = {
   /** 这是哪个项目。页头和页签用。 */
   project: { id: string; name: string; code: string; href: string }
   /** 本页地址与提交地址，由 projects 功能给出，这里不自己拼。 */
-  paths: { model: string; applyTemplate: string }
+  paths: {
+    model: string
+    applyTemplate: string
+    addQuantity: string
+    addParameter: string
+    addRole: string
+  }
   view: ProjectModelView
   /** 可以套用的模型。只在空项目、而且访问者改得了时才用得上。 */
   choices: ModelChoice[]
   notice?: NoticeMessage | null
   errors?: Record<string, string>
+  /** 填错时把原来填的内容放回表单里，不让人重打一遍。 */
+  values?: Record<string, string>
 }
 
 type ShareRow = {
@@ -121,8 +130,8 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
         <EmptyChoices
           editable={view.editable}
           choices={props.choices}
-          applyTemplate={props.paths.applyTemplate}
-          error={props.errors?.['templateVersionId']}
+          paths={props.paths}
+          errors={props.errors}
         />
       ) : (
         <>
@@ -239,6 +248,20 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
           </div>
         </>
       )}
+
+      {/*
+        三张表单一直挂在这里，不管项目空不空：
+        加完第一个量之后项目就不空了，表单要是跟着消失，就没法加第二个。
+        只有改得了的人看得到——别人看得到这门生意怎么算，但改不了（R13）。
+      */}
+      {view.editable && (
+        <BuildForms
+          paths={props.paths}
+          quantities={view.quantities}
+          errors={props.errors}
+          values={props.values}
+        />
+      )}
     </SiteShell>
   )
 }
@@ -246,8 +269,8 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
 type EmptyChoicesProps = {
   editable: boolean
   choices: ModelChoice[]
-  applyTemplate: string
-  error?: string
+  paths: ProjectModelPageProps['paths']
+  errors?: Record<string, string>
 }
 
 /**
@@ -288,7 +311,7 @@ function EmptyChoices(props: EmptyChoicesProps) {
               options.length === 0 ? (
                 <p class="text-xs leading-relaxed text-ink-mute">生意库里还没有已发布的模型。</p>
               ) : (
-                <form method="post" action={props.applyTemplate} class="space-y-3">
+                <form method="post" action={props.paths.applyTemplate} class="space-y-3">
                   <Select
                     name="templateVersionId"
                     id="model-template"
@@ -296,7 +319,7 @@ function EmptyChoices(props: EmptyChoicesProps) {
                     required
                     options={options}
                     placeholder="请选择"
-                    error={props.error}
+                    error={props.errors?.['templateVersionId']}
                   />
                   <Button type="submit" variant="primary" size="sm" block>
                     抄一份进这个项目
@@ -319,7 +342,7 @@ function EmptyChoices(props: EmptyChoicesProps) {
             aside={<Tag variant="soft">自由</Tag>}
             footer={
               <ButtonLink href="#build" variant="secondary" size="sm" block>
-                自己加量、参数和角色
+                往下走，自己加量、参数和角色
               </ButtonLink>
             }
           >

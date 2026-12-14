@@ -17,6 +17,12 @@ export const PROJECT_PATHS = {
   model: (projectId: string): string => `/p/${projectId}/model`,
   /** 套用一个已有的模型（提交表单）。 */
   applyTemplate: (projectId: string): string => `/p/${projectId}/model/apply`,
+  /** 自己加一个量（提交表单）。 */
+  addQuantity: (projectId: string): string => `/p/${projectId}/model/quantities`,
+  /** 自己加一条参数（提交表单）。 */
+  addParameter: (projectId: string): string => `/p/${projectId}/model/parameters`,
+  /** 自己加一个角色（提交表单）。 */
+  addRole: (projectId: string): string => `/p/${projectId}/model/roles`,
   /** 发布项目（提交表单）。 */
   publish: (projectId: string): string => `/p/${projectId}/publish`,
   /** 申请加入（提交表单）。 */
