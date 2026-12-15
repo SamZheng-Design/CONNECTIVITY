@@ -726,3 +726,56 @@ describe('没登录的人也看得到机会', () => {
     expect(page).toContain('认购需要先完成实名或企业认证')
   })
 })
+
+describe('编号格式不对时当场拦住', () => {
+  it('停止认购：要约编号不是编号', async () => {
+    const { projectId, owner } = await readyProject('停止的编号不对')
+    const response = await postForm(env, `/p/${projectId}/funding/close`, { offerId: '不是编号' }, owner)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+
+  it('认购：要约编号不是编号', async () => {
+    const { projectId } = await readyProject('认购的编号不对')
+    const investor = await verifiedPerson('编号填错的人')
+    const response = await subscribe(projectId, investor.cookie, '不是编号', '1')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+
+  it('撤回：认购编号不是编号', async () => {
+    const { projectId, owner } = await readyProject('撤回的编号不对')
+    const response = await withdraw(projectId, owner, '不是编号')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+
+  it('开要约：角色编号不是编号', async () => {
+    const { projectId, owner } = await readyProject('开要约的编号不对')
+    const response = await openOffer(projectId, owner, '不是编号')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+
+  it('开要约：角色编号格式对但这个项目里没有', async () => {
+    const { projectId, owner } = await readyProject('角色不属于这个项目')
+    const response = await openOffer(projectId, owner, '00000000-0000-4000-8000-000000000000')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+
+  it('认一份不存在的要约，返回「没找到」', async () => {
+    const { projectId } = await readyProject('认不存在的要约')
+    const investor = await verifiedPerson('认错了的人')
+    const response = await subscribe(projectId, investor.cookie, '00000000-0000-4000-8000-000000000000', '1')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+
+  it('停一份不存在的要约，返回「没找到」', async () => {
+    const { projectId, owner } = await readyProject('停不存在的要约')
+    const response = await closeOffer(projectId, owner, '00000000-0000-4000-8000-000000000000')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一份要约')
+  })
+})

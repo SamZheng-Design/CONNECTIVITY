@@ -77,7 +77,8 @@ export function parseNumber(schema: z.ZodType<number, number>, input: number | n
   if (parsed.success) {
     return { ok: true, value: parsed.data }
   }
-  // 校验没过就一定至少有一条 issue，所以不写 `?? '…'` 的兜底（DR-017）。
-  const issue = parsed.error.issues[0]
-  return { ok: false, message: issue === undefined ? '填写有误。' : issue.message }
+  // 校验没过就一定至少有一条 issue。不写 `issue === undefined ? … : …`
+  // 那个三元：它的前一支永远走不到，留着只会让人以为它在起作用（DR-017）。
+  const [issue] = parsed.error.issues
+  return { ok: false, message: String(issue?.message) }
 }
