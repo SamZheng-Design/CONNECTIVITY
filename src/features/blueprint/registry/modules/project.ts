@@ -149,7 +149,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '方案与确认',
     summary: '把谈定的条件定格成一个版本，并让每个成员逐人确认。',
     bricks: ['B08'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/proposal',
     responsibilities: [
       '发布方案版本：发布那一刻把两本账和各方条款整份抄成快照，之后不可修改（R5）',
@@ -218,26 +218,51 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     id: 'contracts',
     systemId: 'project',
     name: '合约',
-    summary: '把方案落成合约：一个参与一张，逐张确认和签署。',
+    summary: '把方案落成合约：一行参与一份，逐份签署。签约本身外接机构。',
     bricks: ['B09'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/contracts',
     responsibilities: [
-      '按方案版本为每个参与生成一张合约',
-      '用一句话提出修改，系统改写成合约条款并标出改动',
-      '修改涉及经济条款时，回到方案出新版本并重新确认',
-      '签署前核对合约与角色条款是否一致',
-      '签署并留存签署记录'
+      '按方案版本为每一行参与生成一份合约。一个主体兼两个角色就是两份，分开签（R3）',
+      '经济条款从方案快照里抄，不读项目当前的数（R6）——合约上写的必须是签字那一刻双方看到的那一份',
+      '出新方案版本时作废「待签」的合约；**已签的不动**，这是治理的分水岭',
+      '签字只有当事方本人能做。发起方权限再大也不能替别人签',
+      '签约本身送去电子签机构，平台只存条款内容、签署状态和对方给的编号',
+      '用一句话提出修改（还没做）',
+      '签署前核对合约与角色条款是否一致（还没做）'
     ],
-    pages: [
-      { path: '/p/:projectId/contracts', name: '项目页 · 合约', access: '成员' },
-      { path: '/p/:projectId/contracts/:contractId', name: '合约详情', access: '合约当事方与发起方' }
-    ],
+    pages: [{ path: '/p/:projectId/contracts', name: '项目页 · 合约', access: '成员' }],
     dataObjects: ['合约', '合约修改', '签署记录'],
-    rules: ['R3', 'R6', 'R11'],
-    dependsOn: ['proposal', 'roles', 'verification', 'providers', 'domain-lifecycle'],
+    rules: ['R3', 'R6', 'R11', 'R12', 'R13'],
+    dependsOn: ['projects', 'proposal', 'roles', 'providers', 'domain-lifecycle'],
+    files: [
+      { path: 'src/features/contracts/index.ts', role: '对外出口' },
+      {
+        path: 'src/features/contracts/repo.ts',
+        role: 'contracts、contract_signatures 两张表的读写语句'
+      },
+      {
+        path: 'src/features/contracts/draft.ts',
+        role: '把方案里的一行写成合约正文。纯计算，单独可测'
+      },
+      {
+        path: 'src/features/contracts/service.ts',
+        role: '按方案生成合约；送去电子签并记下结果；签过的不再可动'
+      },
+      { path: 'src/features/contracts/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/contracts/routes.tsx', role: '项目页 · 合约的网址' },
+      {
+        path: 'src/features/contracts/pages/ProjectContractsPage.tsx',
+        role: '签署进度、合约清单、生成入口、作废的那些'
+      },
+      {
+        path: 'src/features/contracts/components/ContractCard.tsx',
+        role: '一份合约：正文、状态，以及当事方本人的签署入口'
+      }
+    ],
+    tests: ['tests/features/contracts/draft.test.ts', 'tests/features/contracts/routes.test.ts'],
     simulated: [
-      '电子签不接真实服务，点击即视为签署',
+      '电子签不接真实服务，点一下即视为签署，界面上带「示意」。真实签约由易签宝一类的机构承担，平台只发指令、接结果（第 12.0 节）',
       '“一句话改合约”和“签前核对”先用预置结果，模型密钥恢复后改为真实调用'
     ]
   }),

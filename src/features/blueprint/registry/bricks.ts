@@ -67,14 +67,14 @@ export const BRICKS: BrickDefinition[] = [
     name: '方案与确认',
     scope: '方案版本快照；双确认；新版本清零旧确认；资料上传；纪要转方案草稿。',
     outcome: '发布方案后各成员逐人确认；改方案后确认清零。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B09',
     name: '合约',
     scope: '按方案生成合约；一句话修改；经济条款回流到方案；签署；签前核对。',
     outcome: '一人三个角色得到三张合约，逐张签署。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B10',

@@ -41,6 +41,16 @@ export const PROJECT_PATHS = {
   publishProposal: (projectId: string): string => `/p/${projectId}/proposal/versions`,
   /** 确认一件事（提交表单）。 */
   confirmProposal: (projectId: string): string => `/p/${projectId}/proposal/confirmations`,
+  /**
+   * 项目页 · 合约：按方案版本生成的合约，各方逐张签署。
+   *
+   * 签字是分水岭：之前发起方一个人说了算，之后一个人说了不算。
+   */
+  contracts: (projectId: string): string => `/p/${projectId}/contracts`,
+  /** 按当前方案生成合约（提交表单）。 */
+  generateContracts: (projectId: string): string => `/p/${projectId}/contracts/generate`,
+  /** 签一份合约（提交表单）。 */
+  signContract: (projectId: string): string => `/p/${projectId}/contracts/sign`,
   /** 把一方指派到一个角色上（提交表单）。 */
   addParticipation: (projectId: string): string => `/p/${projectId}/roles/participations`,
   /** 改一方承担的份数（提交表单）。 */
