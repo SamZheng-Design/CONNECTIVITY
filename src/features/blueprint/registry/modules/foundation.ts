@@ -88,18 +88,23 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       { path: 'src/providers/identity/index.ts', role: '实名核验服务的出口：业务代码从这里取' },
       { path: 'src/providers/esign/types.ts', role: '电子签服务的接口：发签署指令、接回结果' },
       { path: 'src/providers/esign/simulated.ts', role: '电子签的模拟实现：点一下即视为签署' },
-      { path: 'src/providers/esign/index.ts', role: '电子签服务的出口：业务代码从这里取' }
+      { path: 'src/providers/esign/index.ts', role: '电子签服务的出口：业务代码从这里取' },
+      { path: 'src/providers/payment/types.ts', role: '支付与虚拟账户的接口：发开户和收款指令、接回结果' },
+      { path: 'src/providers/payment/simulated.ts', role: '支付的模拟实现：点一下即视为开户、到账' },
+      { path: 'src/providers/payment/index.ts', role: '支付服务的出口：业务代码从这里取' }
     ],
     tests: [
       'tests/providers/sms.test.ts',
       'tests/providers/identity.test.ts',
-      'tests/providers/esign.test.ts'
+      'tests/providers/esign.test.ts',
+      'tests/providers/payment.test.ts'
     ],
     simulated: [
       '短信：不发短信，验证码直接显示在登录页上（B02）',
       '实名核验：不联系任何外部服务，一律回答“没有结论，请人工审核”（B03）',
       '电子签：不联系任何外部服务，点一下即视为签署（B09）。真实签约由易签宝一类的机构承担，平台只发指令、接结果',
-      '支付、模型两类服务随对应的积木加入，届时同样先配模拟实现'
+      '支付与虚拟账户：不联系任何外部机构，点一下即视为开户、到账（B11）。资金托管由持牌支付机构承担，平台只发指令、接结果',
+      '模型服务随对应的积木加入，届时同样先配模拟实现'
     ]
   }),
   defineModule({

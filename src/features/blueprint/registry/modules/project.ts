@@ -201,7 +201,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '募资',
     summary: '资金角色开放认购，资金方自己认领份数。认购就是自助版的指派。',
     bricks: ['B10'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/funding',
     responsibilities: [
       '发起方给一个资金角色挂出要约：每份多少钱、总共几份、起认几份、哪天截止',
@@ -211,14 +211,17 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       '认购人还不是成员时，认购本身就是他加入项目的理由',
       '撤回只有本人能做。要约停了之后撤不了',
       '**认购不是付款**。钱什么时候进项目账户是 B11 的事，而且走第三方支付机构（第 12.0 节）',
-      '项目对比、Marketplace 页（还没做）'
+      'Marketplace：只列还收得进钱的项目，按还差多少排——快募满的不缺人了，差得多的排前面',
+      'Marketplace 列表所有人可见，详情和认购要实名。拦在列表这一层的话，路过的人连「有没有机会」都看不到',
+      '项目对比（还没做）'
     ],
     pages: [
       {
         path: '/p/:projectId/funding',
         name: '项目页 · 募资',
         access: '看得到这个项目的人都能看条件和剩余份数；已认名单只有成员看得到'
-      }
+      },
+      { path: '/marketplace', name: 'Marketplace', access: '列表所有人可见，详情需实名' }
     ],
     dataObjects: ['募资要约', '认购'],
     rules: ['R1', 'R2', 'R3', 'R7', 'R12', 'R13'],
@@ -240,6 +243,14 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/funding/notices.ts', role: '办完一件事之后显示的那句话' },
       { path: 'src/features/funding/routes.tsx', role: '项目页 · 募资的网址' },
       {
+        path: 'src/features/funding/marketplace.tsx',
+        role: 'Marketplace 的网址：现在有哪些项目在募'
+      },
+      {
+        path: 'src/features/funding/pages/MarketplacePage.tsx',
+        role: 'Marketplace：正在募资的项目，按还差多少排'
+      },
+      {
         path: 'src/features/funding/pages/ProjectFundingPage.tsx',
         role: '募资进度、要约清单、开要约的表单'
       },
@@ -251,7 +262,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     tests: ['tests/features/funding/routes.test.ts'],
     simulated: [
       '认购只记一个承诺，不发生真实资金流动。收款与账户管控由第三方支付机构承担（第 12.0 节）',
-      'Marketplace 页和项目对比还没做'
+      '项目对比还没做'
     ]
   }),
   defineModule({
@@ -309,23 +320,52 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
   defineModule({
     id: 'ledger',
     systemId: 'project',
-    name: '项目账户',
-    summary: '虚拟 SPV 和它名下的两本台账：投入款、经营收款。',
+    name: '到位与项目账户',
+    summary: '虚拟 SPV，以及「谁该出什么、到没到」的那份清单。平台不碰钱。',
     bricks: ['B11'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/ledger',
     responsibilities: [
-      '签约完成后设立虚拟 SPV 和项目账户',
-      '记录出资、支出、收入、分配的每一笔流水',
-      '非现金贡献的交付与核验',
-      '支出只能按方案里的支出计划执行',
-      '余额由流水推算，不单独存储'
+      '签约完成后设立虚拟 SPV：账户开在第三方支付机构，平台只存对方给的编号（第 12.0 节）',
+      '按已签的合约列出应到位的清单。一行参与一项，和合约同一个粒度（R3）',
+      '出钱的金额**只能来自认购**，不让手填——手填的话会和已经签死的合约对不上（R10）',
+      '出钱的打到项目账户，出场地、时间、手艺的交付之后标一下。两者完成方式不同，分开记',
+      '说「我交了」只有本人做得了；核验和打回是发起方的事（R13 的分界）',
+      '**核验过的到位改不动了**——这是治理规矩在钱这一侧的落点',
+      '余额由已核验的那几笔加总推算，不单独存储（R7）',
+      '支出计划、经营收款那一本台账（还没做，等 B12）'
     ],
-    pages: [{ path: '/p/:projectId/account', name: '项目页 · 账户', access: '成员' }],
-    dataObjects: ['虚拟 SPV', '项目账户', '台账流水'],
-    rules: ['R7', 'R8'],
-    dependsOn: ['contracts', 'proposal', 'domain-model', 'domain-lifecycle', 'providers'],
-    simulated: ['没有真实资金流动，全部是平台内部台账的记录']
+    pages: [{ path: '/p/:projectId/ledger', name: '项目页 · 到位', access: '成员' }],
+    dataObjects: ['虚拟 SPV', '项目账户', '应到位'],
+    rules: ['R3', 'R7', 'R10', 'R12', 'R13'],
+    dependsOn: ['projects', 'contracts', 'roles', 'model', 'providers', 'domain-lifecycle'],
+    files: [
+      { path: 'src/features/ledger/index.ts', role: '对外出口' },
+      {
+        path: 'src/features/ledger/repo.ts',
+        role: 'project_accounts、contributions 两张表的读写语句'
+      },
+      { path: 'src/features/ledger/schema.ts', role: '入参结构：交付说明' },
+      {
+        path: 'src/features/ledger/service.ts',
+        role: '开户、按合约列清单、交付、核验、打回；余额由记录推算'
+      },
+      { path: 'src/features/ledger/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/ledger/routes.tsx', role: '项目页 · 到位的网址' },
+      {
+        path: 'src/features/ledger/pages/ProjectLedgerPage.tsx',
+        role: '账户、到位进度、应到位清单、列清单的入口'
+      },
+      {
+        path: 'src/features/ledger/components/ContributionCard.tsx',
+        role: '一项应到位：该出什么、到没到、以及对应那个人的操作入口'
+      }
+    ],
+    tests: ['tests/features/ledger/routes.test.ts'],
+    simulated: [
+      '不发生真实资金流动。虚拟账户和划转由持牌支付机构承担，平台只发指令、接结果（第 12.0 节）',
+      '支出计划和经营收款那一本台账还没做'
+    ]
   }),
   defineModule({
     id: 'settlement',

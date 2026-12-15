@@ -81,14 +81,14 @@ export const BRICKS: BrickDefinition[] = [
     name: '募资与 Marketplace',
     scope: '认购；总量封顶；项目对比；Marketplace 页。',
     outcome: '两个人按同一条件共同认满一个资金角色。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B11',
     name: '到位与项目账户',
     scope: '虚拟 SPV；两本台账；出资；非现金贡献交付和核验；支出计划。',
     outcome: '出资后项目账户出现流水，全部到位后进入运营。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B12',

@@ -8,5 +8,12 @@
  * 所以 B09 合约不用改一行代码——它从参与生成合约，而认购产出的就是参与。
  */
 export { fundingRoutes } from './routes'
-export { closeOffer, getFunding, openOffer, subscribe, withdraw } from './service'
-export type { FundingView, FundingWriteResult, OfferView, SubscriptionView } from './service'
+export { marketplaceRoutes } from './marketplace'
+export { closeOffer, getFunding, getMarketplace, openOffer, subscribe, withdraw } from './service'
+export type {
+  FundingView,
+  FundingWriteResult,
+  MarketplaceEntry,
+  OfferView,
+  SubscriptionView
+} from './service'

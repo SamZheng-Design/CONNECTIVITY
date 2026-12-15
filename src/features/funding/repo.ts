@@ -354,3 +354,41 @@ export function joinAsMemberStatement(
     )
     .bind(input.id, input.projectId, input.subjectId, input.at, input.projectId)
 }
+
+/**
+ * 正在募资的那些项目，以及各自的募资进度。
+ *
+ * Marketplace 用它。为什么只回编号和几个数、不回项目本身：
+ * 项目的卡片归 projects 功能出（依赖规则 3），这里只回答
+ * 「哪几个项目在募、募到什么程度了」——那是募资这一侧的问题。
+ */
+export type MarketplaceRow = {
+  project_id: string
+  /** 这个项目还开着几份要约。 */
+  open_offers: number
+  /** 全部开着的要约加起来要募多少。 */
+  target_cents: number
+  /** 已经认下多少。 */
+  taken_cents: number
+}
+
+export async function listMarketplaceRows(database: D1Database): Promise<MarketplaceRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT o.project_id AS project_id,
+              COUNT(*) AS open_offers,
+              SUM(o.total_units * o.unit_price_cents) AS target_cents,
+              SUM(
+                o.unit_price_cents *
+                COALESCE(
+                  (SELECT SUM(s.units) FROM funding_subscriptions AS s WHERE s.offer_id = o.id),
+                  0
+                )
+              ) AS taken_cents
+         FROM funding_offers AS o
+        WHERE o.status = 'open'
+        GROUP BY o.project_id`
+    )
+    .all<MarketplaceRow>()
+  return result.results
+}

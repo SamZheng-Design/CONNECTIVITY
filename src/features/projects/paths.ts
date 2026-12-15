@@ -67,6 +67,23 @@ export const PROJECT_PATHS = {
   generateContracts: (projectId: string): string => `/p/${projectId}/contracts/generate`,
   /** 签一份合约（提交表单）。 */
   signContract: (projectId: string): string => `/p/${projectId}/contracts/sign`,
+  /**
+   * 项目页 · 到位：合约签完之后，钱和东西真正进场。
+   *
+   * 和「募资」的分工：那一页是「我认下这几份」的承诺，这一页是真的出。
+   * 平台两边都不碰钱——账户和划转都在第三方支付机构（第 12.0 节）。
+   */
+  ledger: (projectId: string): string => `/p/${projectId}/ledger`,
+  /** 开立项目账户（提交表单）。 */
+  openAccount: (projectId: string): string => `/p/${projectId}/ledger/account`,
+  /** 按已签的合约列出应到位的清单（提交表单）。 */
+  listContributions: (projectId: string): string => `/p/${projectId}/ledger/list`,
+  /** 说「我交了」（提交表单）。 */
+  deliverContribution: (projectId: string): string => `/p/${projectId}/ledger/deliver`,
+  /** 核验一项到位（提交表单）。 */
+  verifyContribution: (projectId: string): string => `/p/${projectId}/ledger/verify`,
+  /** 打回一项到位（提交表单）。 */
+  returnContribution: (projectId: string): string => `/p/${projectId}/ledger/return`,
   /** 把一方指派到一个角色上（提交表单）。 */
   addParticipation: (projectId: string): string => `/p/${projectId}/roles/participations`,
   /** 改一方承担的份数（提交表单）。 */

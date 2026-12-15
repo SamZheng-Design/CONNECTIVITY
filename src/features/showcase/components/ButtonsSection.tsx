@@ -69,8 +69,8 @@ export function ButtonsSection(props: ButtonsSectionProps) {
           <ButtonLink href="/showcase#buttons" variant="quiet">
             回到本节开头
           </ButtonLink>
-          <ButtonLink href="/marketplace" variant="secondary" disabled>
-            Marketplace（尚未开放）
+          <ButtonLink href="/track-record" variant="secondary" disabled>
+            Track record（尚未开放）
           </ButtonLink>
         </SpecimenRow>
       </Specimen>

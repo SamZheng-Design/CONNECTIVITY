@@ -35,6 +35,7 @@ import {
   insertSubscriptionParticipationStatement,
   insertSubscriptionStatement,
   joinAsMemberStatement,
+  listMarketplaceRows,
   listOffers,
   listSubscriptions
 } from './repo'
@@ -514,4 +515,37 @@ export async function withdraw(
     })
   ])
   return changed(results) ? { status: 'done', id: subscriptionId } : { status: 'not_found' }
+}
+
+/** Marketplace 上的一条：一个正在募资的项目。 */
+export type MarketplaceEntry = {
+  projectId: string
+  /** 还开着几份要约。 */
+  openOffers: number
+  targetCents: number
+  takenCents: number
+  /** 募到几成。页面上用它排序和画进度。 */
+  percent: number
+}
+
+/**
+ * 正在募资的那些项目，募得最少的排在前面。
+ *
+ * 为什么按「募得最少」排：Marketplace 是给资金方看机会的地方，
+ * 快募满的那些已经不缺人了。差得多的排前面，钱才流得到需要它的项目上。
+ *
+ * 这里只回项目编号和几个数，项目卡片由 projects 功能出（依赖规则 3）。
+ */
+export async function getMarketplace(database: D1Database): Promise<MarketplaceEntry[]> {
+  const rows = await listMarketplaceRows(database)
+  return rows
+    .map((row) => ({
+      projectId: row.project_id,
+      openOffers: row.open_offers,
+      targetCents: row.target_cents,
+      takenCents: row.taken_cents,
+      // 目标是零的要约开不出来（CHECK 钉着），所以这里不会除以零。
+      percent: Math.min(100, Math.round((row.taken_cents / row.target_cents) * 100))
+    }))
+    .sort((left, right) => left.percent - right.percent)
 }
