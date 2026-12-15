@@ -42,6 +42,22 @@ export const PROJECT_PATHS = {
   /** 确认一件事（提交表单）。 */
   confirmProposal: (projectId: string): string => `/p/${projectId}/proposal/confirmations`,
   /**
+   * 项目页 · 募资：资金角色开放认购，资金方自己认领份数。
+   *
+   * 和「各方」的分工：那一页是发起方把人指派到角色上；
+   * 这一页是发起方挂出要约、资金方自己认领。**认购就是自助版的指派**，
+   * 认完照样写一行参与，所以 R1 R2 R3 原封不动。
+   */
+  funding: (projectId: string): string => `/p/${projectId}/funding`,
+  /** 开一份募资要约（提交表单）。 */
+  openOffer: (projectId: string): string => `/p/${projectId}/funding/offers`,
+  /** 停止认购（提交表单）。 */
+  closeOffer: (projectId: string): string => `/p/${projectId}/funding/close`,
+  /** 认一笔（提交表单）。 */
+  subscribe: (projectId: string): string => `/p/${projectId}/funding/subscribe`,
+  /** 撤回自己的那一笔（提交表单）。 */
+  withdraw: (projectId: string): string => `/p/${projectId}/funding/withdraw`,
+  /**
    * 项目页 · 合约：按方案版本生成的合约，各方逐张签署。
    *
    * 签字是分水岭：之前发起方一个人说了算，之后一个人说了不算。

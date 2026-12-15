@@ -198,21 +198,61 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
   defineModule({
     id: 'funding',
     systemId: 'project',
-    name: '募资与 Marketplace',
-    summary: '方案就绪、只差资金的项目，向资金方开放认购。',
+    name: '募资',
+    summary: '资金角色开放认购，资金方自己认领份数。认购就是自助版的指派。',
     bricks: ['B10'],
-    status: 'planned',
+    status: 'building',
     directory: 'src/features/funding',
     responsibilities: [
-      'Marketplace：只列募资中的项目，支持对比',
-      '认购：资金方只选金额，条件就是资金角色的条款',
-      '按角色总量封顶，先到先得，超出部分拒绝',
-      '募资截止未满时，交给发起方选择延期、缩减或终止'
+      '发起方给一个资金角色挂出要约：每份多少钱、总共几份、起认几份、哪天截止',
+      '资金方自己认领份数。**认购只选份数，选不了条件**——条件写在角色条款上（R1），同一角色内按份数线性换算（R2）',
+      '认购一成立就写一行参与，和发起方手工指派出来的那一行完全一样。所以合约（B09）不用改一行代码',
+      '总量封顶，先到先得。封顶钉在数据库触发器上，不靠「先查再写」（BE3）',
+      '认购人还不是成员时，认购本身就是他加入项目的理由',
+      '撤回只有本人能做。要约停了之后撤不了',
+      '**认购不是付款**。钱什么时候进项目账户是 B11 的事，而且走第三方支付机构（第 12.0 节）',
+      '项目对比、Marketplace 页（还没做）'
     ],
-    pages: [{ path: '/marketplace', name: 'Marketplace', access: '列表所有人可见，详情需实名' }],
-    dataObjects: ['参与'],
-    rules: ['R1', 'R2'],
-    dependsOn: ['projects', 'roles', 'proposal', 'verification', 'domain-lifecycle']
+    pages: [
+      {
+        path: '/p/:projectId/funding',
+        name: '项目页 · 募资',
+        access: '看得到这个项目的人都能看条件和剩余份数；已认名单只有成员看得到'
+      }
+    ],
+    dataObjects: ['募资要约', '认购'],
+    rules: ['R1', 'R2', 'R3', 'R7', 'R12', 'R13'],
+    dependsOn: ['projects', 'roles', 'model', 'verification', 'domain-lifecycle', 'domain-permissions'],
+    files: [
+      { path: 'src/features/funding/index.ts', role: '对外出口' },
+      {
+        path: 'src/features/funding/repo.ts',
+        role: 'funding_offers、funding_subscriptions 两张表的读写语句，以及认购产出的那一行参与'
+      },
+      {
+        path: 'src/features/funding/schema.ts',
+        role: '入参结构：每份金额、总份数、起认份数、截止日、认购份数、附言'
+      },
+      {
+        path: 'src/features/funding/service.ts',
+        role: '开要约、停止认购、认购、撤回；把募资进度整理成页面要的内容'
+      },
+      { path: 'src/features/funding/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/funding/routes.tsx', role: '项目页 · 募资的网址' },
+      {
+        path: 'src/features/funding/pages/ProjectFundingPage.tsx',
+        role: '募资进度、要约清单、开要约的表单'
+      },
+      {
+        path: 'src/features/funding/components/OfferCard.tsx',
+        role: '一份要约：条件、进度、已认名单、认购与撤回入口'
+      }
+    ],
+    tests: ['tests/features/funding/routes.test.ts'],
+    simulated: [
+      '认购只记一个承诺，不发生真实资金流动。收款与账户管控由第三方支付机构承担（第 12.0 节）',
+      'Marketplace 页和项目对比还没做'
+    ]
   }),
   defineModule({
     id: 'contracts',
@@ -220,7 +260,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '合约',
     summary: '把方案落成合约：一行参与一份，逐份签署。签约本身外接机构。',
     bricks: ['B09'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/contracts',
     responsibilities: [
       '按方案版本为每一行参与生成一份合约。一个主体兼两个角色就是两份，分开签（R3）',

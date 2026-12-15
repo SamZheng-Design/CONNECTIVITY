@@ -74,14 +74,14 @@ export const BRICKS: BrickDefinition[] = [
     name: '合约',
     scope: '按方案生成合约；一句话修改；经济条款回流到方案；签署；签前核对。',
     outcome: '一人三个角色得到三张合约，逐张签署。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B10',
     name: '募资与 Marketplace',
     scope: '认购；总量封顶；项目对比；Marketplace 页。',
     outcome: '两个人按同一条件共同认满一个资金角色。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B11',
