@@ -118,7 +118,13 @@ describe('levelGuide 级别与能做的事', () => {
       '个人实名或企业认证通过',
       '电子签和支付机构开户完成'
     ])
-    expect(guide[1]?.actions).toEqual(['发起项目', '确认方案', '看 Marketplace 上项目的详情', '认购'])
+    expect(guide[1]?.actions).toEqual([
+      '发起项目',
+      '确认方案',
+      '看 Marketplace 上项目的详情',
+      '认购',
+      '评价共事过的人'
+    ])
     expect(guide[2]?.actions).toEqual(['签约', '出资', '收款'])
   })
 

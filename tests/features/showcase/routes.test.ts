@@ -148,8 +148,8 @@ describe('GET /showcase 陈列页', () => {
 
   it('不可用的链接样品不输出链接：写着“尚未开放”，没有指向它的地址', async () => {
     const page = await getPage('/showcase')
-    expect(page).toContain('Track record（尚未开放）')
-    expect(page).not.toContain('href="/track-record"')
+    expect(page).toContain('广场（尚未开放）')
+    expect(page).not.toContain('href="/plaza"')
   })
 
   it('调试开关的入口在页面上，脚本也加载了', async () => {

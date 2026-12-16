@@ -19,7 +19,7 @@
  *   **一个账户名下的全部身份合起来算。** 一个人以个人身份干砸过一次，
  *   换个企业壳子重新开始——不行。身份可以换，账户下的记录跟着走。
  */
-import { calculateReputation, isRoleCategory } from '../../domain/reputation'
+import { calculateReputation } from '../../domain/reputation'
 import type { PeerRating, PerformanceEvent, Reputation, RoleCategory } from '../../domain/reputation'
 import { newId } from '../../platform/crypto'
 import type { Operation } from '../../platform/operation'
@@ -85,9 +85,14 @@ function toEvent(row: { kind: string; kept: number }): PerformanceEvent[] {
   return [{ kind: row.kind as PerformanceEvent['kind'], kept: row.kept === 1 }]
 }
 
-/** 互评那一行，翻译成引擎认得的形状。不认得的类别整条丢掉。 */
-function toRating(row: { category: string; stars: number }): PeerRating[] {
-  return isRoleCategory(row.category) ? [{ category: row.category, stars: row.stars }] : []
+/**
+ * 互评那一行，翻译成引擎认得的形状。
+ *
+ * category 在建表时就有 CHECK 约束（迁移 0017），只可能是那四个词之一，
+ * 所以不写「认不出来就丢掉」的兜底分支——它永远走不到（DR-017）。
+ */
+function toRating(row: { category: string; stars: number }): PeerRating {
+  return { category: row.category as RoleCategory, stars: row.stars }
 }
 
 /**
@@ -104,7 +109,7 @@ export async function getReputation(database: D1Database, subjectIds: string[]):
 
   return calculateReputation({
     events: performance.flatMap(toEvent),
-    ratings: ratings.flatMap(toRating),
+    ratings: ratings.map(toRating),
     projectsCounted
   })
 }
@@ -133,36 +138,25 @@ export async function getCard(database: D1Database, subjectId: string): Promise<
   return {
     subjectId: subject.id,
     name: subject.name,
-    kind: subject.kind === 'company' ? 'company' : 'person',
+    kind: subject.kind as 'person' | 'company',
     verified: subject.level !== 'registered',
     reputation,
-    track: track.flatMap((row) =>
-      isRoleCategory(row.category)
-        ? [
-            {
-              projectId: row.project_id,
-              projectName: row.project_name,
-              projectCode: row.project_code,
-              roleName: row.role_name,
-              category: row.category
-            }
-          ]
-        : []
-    ),
-    ratings: ratings.flatMap((row) =>
-      isRoleCategory(row.category)
-        ? [
-            {
-              id: row.id,
-              projectName: row.project_name,
-              raterName: row.rater_name,
-              category: row.category,
-              stars: row.stars,
-              note: row.note
-            }
-          ]
-        : []
-    )
+    // 两处 category 都带着数据库的 CHECK 约束，不写认不出来的兜底分支（DR-017）。
+    track: track.map((row) => ({
+      projectId: row.project_id,
+      projectName: row.project_name,
+      projectCode: row.project_code,
+      roleName: row.role_name,
+      category: row.category as RoleCategory
+    })),
+    ratings: ratings.map((row) => ({
+      id: row.id,
+      projectName: row.project_name,
+      raterName: row.rater_name,
+      category: row.category as RoleCategory,
+      stars: row.stars,
+      note: row.note
+    }))
   }
 }
 
@@ -242,7 +236,8 @@ export async function getRateable(
   )
 
   return ratings.flatMap((row) => {
-    if (mySubjectIds.includes(row.subject_id) || !isRoleCategory(row.category)) {
+    // 自己评不了自己。category 带着数据库的 CHECK 约束，不另判（DR-017）。
+    if (mySubjectIds.includes(row.subject_id)) {
       return []
     }
     const already = mine.get(`${row.subject_id}:${row.category}`)
@@ -251,7 +246,7 @@ export async function getRateable(
         subjectId: row.subject_id,
         name: row.subject_name,
         roleName: row.role_name,
-        category: row.category,
+        category: row.category as RoleCategory,
         myStars: already === undefined ? null : already.stars,
         myNote: already === undefined ? '' : already.note
       }

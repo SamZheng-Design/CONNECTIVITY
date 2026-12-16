@@ -52,6 +52,7 @@ describe('动作与级别', () => {
       'proposal.confirm': 'verified',
       'marketplace.view_detail': 'verified',
       'funding.subscribe': 'verified',
+      'rating.give': 'verified',
       'contract.sign': 'onboarded',
       'funding.pay': 'onboarded',
       'payout.receive': 'onboarded'
@@ -88,7 +89,8 @@ describe('动作与级别', () => {
       'project.create',
       'proposal.confirm',
       'marketplace.view_detail',
-      'funding.subscribe'
+      'funding.subscribe',
+      'rating.give'
     ])
     expect(actionsUnlockedAt('onboarded')).toEqual(['contract.sign', 'funding.pay', 'payout.receive'])
     expect(LEVELS.flatMap((level) => actionsUnlockedAt(level)).sort()).toEqual([...GATED_ACTIONS].sort())

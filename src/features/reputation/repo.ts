@@ -34,9 +34,6 @@ export type PerformanceRow = {
  * 拿它去算守约率等于凭空造样本。所以每一段都要求这个项目至少有一期已结算。
  */
 export async function listPerformance(database: D1Database, subjectIds: string[]): Promise<PerformanceRow[]> {
-  if (subjectIds.length === 0) {
-    return []
-  }
   const slots = subjectIds.map(() => '?').join(', ')
   // 三段都要绑一次主体清单。
   const binds = [...subjectIds, ...subjectIds, ...subjectIds]
@@ -92,9 +89,6 @@ const RATING_COLUMNS = `r.id AS id, r.project_id AS project_id, p.name AS projec
 
 /** 一个主体收到的全部互评。 */
 export async function listRatingsOf(database: D1Database, subjectIds: string[]): Promise<RatingRow[]> {
-  if (subjectIds.length === 0) {
-    return []
-  }
   const slots = subjectIds.map(() => '?').join(', ')
   const result = await database
     .prepare(
@@ -173,9 +167,6 @@ export async function listTrack(database: D1Database, subjectId: string): Promis
 
 /** 有分账记录的项目数。只有走到分账的项目才计分。 */
 export async function countSettledProjects(database: D1Database, subjectIds: string[]): Promise<number> {
-  if (subjectIds.length === 0) {
-    return 0
-  }
   const slots = subjectIds.map(() => '?').join(', ')
   const row = await database
     .prepare(
