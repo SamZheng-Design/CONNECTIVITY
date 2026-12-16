@@ -88,14 +88,14 @@ export const BRICKS: BrickDefinition[] = [
     name: '到位与项目账户',
     scope: '虚拟 SPV；两本台账；出资；非现金贡献交付和核验；支出计划。',
     outcome: '出资后项目账户出现流水，全部到位后进入运营。',
-    status: 'building'
+    status: 'built'
   },
   {
     id: 'B12',
     name: '结算与分账',
     scope: '结算期五步；分账单；差异处理；我的权益。',
     outcome: '推进三期经营，每期生成分账单，各方之和等于可分配金额。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B13',

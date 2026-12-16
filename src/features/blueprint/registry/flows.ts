@@ -86,7 +86,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '分账单',
         description: '每个结算期按合约算出每个参与的应得金额。',
-        moduleIds: ['settlement', 'domain-settlement']
+        moduleIds: ['settlement', 'domain-terms']
       },
       {
         name: '台账',
@@ -123,7 +123,7 @@ export const FLOWS: FlowDefinition[] = [
       {
         name: '核算',
         description: '每期由收入算到利润，再算到可分配现金，三个数分开。',
-        moduleIds: ['settlement', 'domain-settlement']
+        moduleIds: ['settlement', 'domain-terms']
       },
       {
         name: '按合约分配',

@@ -84,6 +84,25 @@ export const PROJECT_PATHS = {
   verifyContribution: (projectId: string): string => `/p/${projectId}/ledger/verify`,
   /** 打回一项到位（提交表单）。 */
   returnContribution: (projectId: string): string => `/p/${projectId}/ledger/return`,
+  /**
+   * 项目页 · 结算：每一期按合约把钱分下去。
+   *
+   * 和「到位」的分工：那一页是钱**进来**（出资、交付），
+   * 这一页是钱**出去**（每一期把收入分给各方）。
+   */
+  settlement: (projectId: string): string => `/p/${projectId}/settlement`,
+  /** 开一期结算（提交表单）。 */
+  openPeriod: (projectId: string): string => `/p/${projectId}/settlement/periods`,
+  /** 录这一期的实际经营数据（提交表单）。 */
+  recordFigures: (projectId: string): string => `/p/${projectId}/settlement/figures`,
+  /** 按合约核算这一期（提交表单）。 */
+  computePeriod: (projectId: string): string => `/p/${projectId}/settlement/compute`,
+  /** 对自己那一行分账表态（提交表单）。 */
+  respondPayout: (projectId: string): string => `/p/${projectId}/settlement/respond`,
+  /** 退回重算（提交表单）。 */
+  reopenPeriod: (projectId: string): string => `/p/${projectId}/settlement/reopen`,
+  /** 执行分配（提交表单）。 */
+  settlePeriod: (projectId: string): string => `/p/${projectId}/settlement/settle`,
   /** 把一方指派到一个角色上（提交表单）。 */
   addParticipation: (projectId: string): string => `/p/${projectId}/roles/participations`,
   /** 改一方承担的份数（提交表单）。 */

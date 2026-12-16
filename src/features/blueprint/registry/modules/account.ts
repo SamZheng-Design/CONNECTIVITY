@@ -84,7 +84,7 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     name: '认证',
     summary: '个人实名、企业认证、经办人授权，以及申请的审核。',
     bricks: ['B03', 'B09', 'B11'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/verification',
     responsibilities: [
       '认证按身份办：个人办实名，每家企业各办各的企业认证；企业认证只能由管理员提交，而且他本人要先实名',
@@ -161,7 +161,7 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     name: '个人主页',
     summary: '一个人在平台上的全部事务：待办、项目看板、权益。',
     bricks: ['B05', 'B12'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/me',
     responsibilities: [
       '待办：待我确认、签署、出资、核对的事项',
@@ -176,8 +176,9 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     files: [
       { path: 'src/features/me/index.ts', role: '对外出口' },
       { path: 'src/features/me/paths.ts', role: '本功能的网址' },
-      { path: 'src/features/me/routes.tsx', role: '网址：个人主页' },
-      { path: 'src/features/me/pages/MePage.tsx', role: '个人主页：待办与项目看板' }
+      { path: 'src/features/me/routes.tsx', role: '网址：个人主页、我的权益' },
+      { path: 'src/features/me/pages/MePage.tsx', role: '个人主页：待办与项目看板' },
+      { path: 'src/features/me/pages/HoldingsPage.tsx', role: '我的权益：各项目各角色的应得与已得' }
     ],
     simulated: ['待办还是占位：真正的待办要等签署（B09）、出资（B10）、对账（B12）接上来']
   }),

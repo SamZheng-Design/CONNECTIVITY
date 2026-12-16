@@ -70,7 +70,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
     name: '外部服务接口',
     summary: '短信、实名、电子签、支付、模型五类外部服务的统一接口，各配一个模拟实现。',
     bricks: ['B02', 'B03', 'B06', 'B09', 'B11'],
-    status: 'building',
+    status: 'built',
     directory: 'src/providers',
     responsibilities: [
       '为每类外部服务定义一个接口',

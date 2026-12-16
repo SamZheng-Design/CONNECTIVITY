@@ -1,0 +1,397 @@
+/**
+ * 项目页 · 结算的网址。
+ *
+ * GET  /p/:projectId/settlement          结算期、分账单、台账
+ * POST /p/:projectId/settlement/periods  开一期（只有发起方）
+ * POST /p/:projectId/settlement/figures  录这一期的实际经营数据（只有发起方）
+ * POST /p/:projectId/settlement/compute  按合约核算（只有发起方）
+ * POST /p/:projectId/settlement/respond  认可或提异议（只有当事方本人）
+ * POST /p/:projectId/settlement/reopen   退回重算（只有发起方）
+ * POST /p/:projectId/settlement/settle   执行分配（只有发起方）
+ *
+ * 这一页是项目内部的事，要求 view_detail：谁分到多少不是对外的信息（R12）。
+ *
+ * **收款要求「已开户」**（payout.receive）。和出钱那一步同一个级别——
+ * 钱要打到你名下，就得有一个真实的、核过身份的收款账户。
+ */
+import { Hono } from 'hono'
+import type { Context } from 'hono'
+import { loginRedirect } from '../auth'
+import { getProject, PROJECT_PATHS } from '../projects'
+import type { ProjectView } from '../projects'
+import { getModelWithParticipations } from '../roles'
+import type { NoticeMessage } from '../../design/ui/Notice'
+import type { AppEnv } from '../../platform/env'
+import { notFoundError } from '../../platform/errors'
+import { idSchema, parseField, readForm } from '../../platform/forms'
+import { requireAction } from '../../platform/gate'
+import { operationOf, viewerOf, visitOf } from '../../platform/http'
+import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
+import type { Viewer } from '../../platform/viewer'
+import { SETTLEMENT_FAILURES, resolveSettlementNotice } from './notices'
+import { ProjectSettlementPage } from './pages/ProjectSettlementPage'
+import { parseNumber, payoutNoteSchema, periodAmountSchema, periodLabelSchema, sourceSchema } from './schema'
+import {
+  computePeriod,
+  getSettlement,
+  openPeriod,
+  recordFigures,
+  reopenPeriod,
+  respondToPayout,
+  settlePeriod
+} from './service'
+import type { SettlementBasis } from './service'
+
+export const settlementRoutes = new Hono<AppEnv>()
+
+const SEE_OTHER = 303
+const UNPROCESSABLE = 422
+
+/** 本页用到的全部地址。页面不自己拼网址。 */
+function pathsOf(projectId: string) {
+  return {
+    model: PROJECT_PATHS.model(projectId),
+    roles: PROJECT_PATHS.roles(projectId),
+    proposal: PROJECT_PATHS.proposal(projectId),
+    funding: PROJECT_PATHS.funding(projectId),
+    contracts: PROJECT_PATHS.contracts(projectId),
+    ledger: PROJECT_PATHS.ledger(projectId),
+    settlement: PROJECT_PATHS.settlement(projectId),
+    openPeriod: PROJECT_PATHS.openPeriod(projectId),
+    record: PROJECT_PATHS.recordFigures(projectId),
+    compute: PROJECT_PATHS.computePeriod(projectId),
+    respond: PROJECT_PATHS.respondPayout(projectId),
+    reopen: PROJECT_PATHS.reopenPeriod(projectId),
+    settle: PROJECT_PATHS.settlePeriod(projectId)
+  }
+}
+
+/** 渲染项目页 · 结算。正常打开和各种失败都走这一份。 */
+async function renderSettlement(
+  context: Context<AppEnv>,
+  project: ProjectView,
+  options: { notice?: NoticeMessage | null; status?: 422 } = {}
+): Promise<Response> {
+  // 谁分到多少是项目内部的事（R12）。只看得到摘要的人打不开这一页。
+  if (!project.actions.includes('view_detail')) {
+    throw notFoundError()
+  }
+  const projectId = project.project.id
+  const viewer = viewerOf(context)
+  const view = await getSettlement(context.env.DB, projectId, {
+    mySubjectIds: viewer === null ? [] : viewer.subjects.map((subject) => subject.id),
+    // 开期、录数、核算、执行和「改这门生意怎么算」同一条权限（R13）。
+    canManage: project.actions.includes('publish_proposal')
+  })
+
+  const page = (
+    <ProjectSettlementPage
+      visit={visitOf(context)}
+      project={{
+        id: projectId,
+        name: project.project.name,
+        code: project.project.code,
+        href: PROJECT_PATHS.project(projectId)
+      }}
+      paths={pathsOf(projectId)}
+      view={view}
+      notice={options.notice}
+    />
+  )
+  return options.status === undefined ? context.html(page) : context.html(page, options.status)
+}
+
+settlementRoutes.get(PROJECT_PATHS.settlement(':projectId'), async (context) => {
+  // 路由匹配上了，:projectId 就必定在，所以这里直接取（DR-017）。
+  const { projectId } = context.req.param() as { projectId: string }
+  const project = await getProject(context.env.DB, projectId, viewerOf(context))
+  if (project === null) {
+    throw notFoundError()
+  }
+  return await renderSettlement(context, project, {
+    notice: resolveSettlementNotice(context.req.query(NOTICE_PARAMETER))
+  })
+})
+
+/** 六条写入共用的开头：认人、找项目。权限各自判。 */
+async function openForWrite(
+  context: Context<AppEnv>,
+  projectId: string
+): Promise<{ ok: true; viewer: Viewer; project: ProjectView } | { ok: false; response: Response }> {
+  const viewer = viewerOf(context)
+  if (viewer === null) {
+    return { ok: false, response: loginRedirect(context) }
+  }
+  const project = await getProject(context.env.DB, projectId, viewer)
+  if (project === null) {
+    throw notFoundError()
+  }
+  return { ok: true, viewer, project }
+}
+
+/** 发起方才做得了的那几件事共用的判断。 */
+function notOwner(project: ProjectView): boolean {
+  return !project.actions.includes('publish_proposal')
+}
+
+/** 一段文字读成整数。读不出来返回 null。 */
+function readInteger(value: string): number | null {
+  if (value.trim() === '') {
+    return null
+  }
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** 一段文字按「元」读成「分」。页面上填的是元，库里存的是分（R7）。 */
+function readYuanAsCents(value: string): number | null {
+  const yuan = readInteger(value)
+  return yuan === null ? null : Math.round(yuan * 100)
+}
+
+/** 填错了：把那一项的原话端出去，而不是一句「格式错误」。 */
+async function badInput(
+  context: Context<AppEnv>,
+  project: ProjectView,
+  title: string,
+  message: string
+): Promise<Response> {
+  return await renderSettlement(context, project, {
+    notice: { tone: 'warning', title, text: message },
+    status: UNPROCESSABLE
+  })
+}
+
+settlementRoutes.post(PROJECT_PATHS.openPeriod(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  if (notOwner(opened.project)) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_allowed,
+      status: UNPROCESSABLE
+    })
+  }
+
+  const form = await readForm(context)
+  const label = parseField(periodLabelSchema, form('label'))
+  if (!label.ok) {
+    return await badInput(context, opened.project, '这一期开不了。', label.message)
+  }
+
+  const result = await openPeriod(context.env.DB, opened.viewer, projectId, label.value, operationOf(context))
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'opened'), SEE_OTHER)
+})
+
+settlementRoutes.post(PROJECT_PATHS.recordFigures(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  if (notOwner(opened.project)) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_allowed,
+      status: UNPROCESSABLE
+    })
+  }
+
+  const form = await readForm(context)
+  const periodId = parseField(idSchema, form('periodId'))
+  const revenue = parseNumber(periodAmountSchema, readYuanAsCents(form('revenueYuan')))
+  const cost = parseNumber(periodAmountSchema, readYuanAsCents(form('costYuan')))
+  const source = parseField(sourceSchema, form('source'))
+
+  if (!periodId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+  if (!revenue.ok) {
+    return await badInput(context, opened.project, '收入填得不对。', revenue.message)
+  }
+  if (!cost.ok) {
+    return await badInput(context, opened.project, '成本填得不对。', cost.message)
+  }
+  if (!source.ok) {
+    return await badInput(context, opened.project, '来源说明太长了。', source.message)
+  }
+
+  const result = await recordFigures(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    {
+      periodId: periodId.value,
+      revenueCents: revenue.value,
+      costCents: cost.value,
+      source: source.value
+    },
+    operationOf(context)
+  )
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'recorded'), SEE_OTHER)
+})
+
+settlementRoutes.post(PROJECT_PATHS.computePeriod(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  if (notOwner(opened.project)) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_allowed,
+      status: UNPROCESSABLE
+    })
+  }
+
+  const form = await readForm(context)
+  const periodId = parseField(idSchema, form('periodId'))
+  if (!periodId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+
+  // 角色条款和参与从「生意」「各方」两边取。核算用的就是这一套条款，
+  // 和当初签约时是同一份——不另存一份，也就不会漂移。
+  const { model, participations } = await getModelWithParticipations(context.env.DB, projectId)
+  const basis: SettlementBasis = {
+    roles: model.roles.map((role) => ({
+      id: role.id,
+      name: role.name,
+      stage: role.stage,
+      reward: role.reward,
+      amountCents: role.amountCents ?? undefined,
+      perMille: role.perMille ?? undefined,
+      base: role.base ?? undefined,
+      weight: role.weight ?? undefined,
+      priority: role.priority
+    })),
+    participations: participations.map((item) => ({
+      roleId: item.roleId,
+      subjectId: item.subjectId,
+      subjectName: item.subjectName,
+      units: item.units,
+      participationId: item.id
+    }))
+  }
+
+  const result = await computePeriod(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    periodId.value,
+    basis,
+    operationOf(context)
+  )
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'computed'), SEE_OTHER)
+})
+
+settlementRoutes.post(PROJECT_PATHS.respondPayout(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  // 钱要打到你名下，就得有一个核过身份的收款账户。和出钱那一步同一个级别。
+  const blocked = requireAction(context, 'payout.receive', PROJECT_PATHS.settlement(projectId))
+  if (blocked !== null) {
+    return blocked
+  }
+
+  const form = await readForm(context)
+  const payoutId = parseField(idSchema, form('payoutId'))
+  const note = parseField(payoutNoteSchema, form('note'))
+  if (!payoutId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+  if (!note.ok) {
+    return await badInput(context, opened.project, '说明太长了。', note.message)
+  }
+
+  const result = await respondToPayout(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    { payoutId: payoutId.value, agree: form('agree') === 'yes', note: note.value },
+    operationOf(context)
+  )
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'responded'), SEE_OTHER)
+})
+
+/** 退回重算和执行分配只差一个动作，其余完全一样，所以共用一段。 */
+async function advancePeriod(context: Context<AppEnv>, action: 'reopen' | 'settle'): Promise<Response> {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  if (notOwner(opened.project)) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_allowed,
+      status: UNPROCESSABLE
+    })
+  }
+
+  const form = await readForm(context)
+  const periodId = parseField(idSchema, form('periodId'))
+  if (!periodId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+
+  const run = action === 'reopen' ? reopenPeriod : settlePeriod
+  const result = await run(context.env.DB, opened.viewer, projectId, periodId.value, operationOf(context))
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  const notice = action === 'reopen' ? 'reopened' : 'settled'
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), notice), SEE_OTHER)
+}
+
+settlementRoutes.post(
+  PROJECT_PATHS.reopenPeriod(':projectId'),
+  async (context) => await advancePeriod(context, 'reopen')
+)
+
+settlementRoutes.post(
+  PROJECT_PATHS.settlePeriod(':projectId'),
+  async (context) => await advancePeriod(context, 'settle')
+)

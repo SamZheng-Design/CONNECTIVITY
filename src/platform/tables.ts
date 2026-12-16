@@ -34,5 +34,8 @@ export const REQUIRED_TABLES: readonly string[] = [
   'funding_offers',
   'funding_subscriptions',
   'project_accounts',
-  'contributions'
+  'contributions',
+  'settlement_periods',
+  'payout_lines',
+  'ledger_entries'
 ]

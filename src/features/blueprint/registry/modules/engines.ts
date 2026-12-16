@@ -67,22 +67,6 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     simulated: []
   }),
   defineModule({
-    id: 'domain-settlement',
-    systemId: 'engines',
-    name: '结算计算',
-    summary: '由一期的实际经营数据算出可分配现金和每个参与的应得。',
-    bricks: ['B12'],
-    status: 'planned',
-    directory: 'src/domain/settlement',
-    responsibilities: [
-      '由收入算到利润，再算到可分配现金',
-      '按合约条款算出每个参与本期的应得',
-      '应得与已付的差异计算'
-    ],
-    rules: ['R2', 'R3', 'R7', 'R9'],
-    dependsOn: ['domain-model', 'domain-terms']
-  }),
-  defineModule({
     id: 'domain-lifecycle',
     systemId: 'engines',
     name: '阶段流转',

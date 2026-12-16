@@ -323,7 +323,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     name: '到位与项目账户',
     summary: '虚拟 SPV，以及「谁该出什么、到没到」的那份清单。平台不碰钱。',
     bricks: ['B11'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/ledger',
     responsibilities: [
       '签约完成后设立虚拟 SPV：账户开在第三方支付机构，平台只存对方给的编号（第 12.0 节）',
@@ -371,20 +371,54 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     id: 'settlement',
     systemId: 'project',
     name: '结算与分账',
-    summary: '每个结算期按合约算出每个参与应得多少，并执行分配。',
+    summary: '每一期录实际经营数据，按合约算出各方应得，各方确认后执行分配。',
     bricks: ['B12'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/features/settlement',
     responsibilities: [
-      '结算期五步：汇集经营数据、核对、按合约核算、各方确认、执行分配并核对到账',
-      '生成分账单，一个参与一行',
-      '各方对分账单确认或提出差异',
-      '差异的处理记录'
+      '结算期三个状态：录数据 → 各方确认 → 已分配。对应 PRE-SETTING 第 4.2 节的五步，合并的只是人连着做的事',
+      '**和 B06 经营账用同一个引擎**：那边喂计划的收入成本，这里喂这一期真实的。所以分账口径和签约时必然一致',
+      '分账单一行参与一行（R3）。一人两角就是两行，分开算、分开确认、分开付',
+      '每一行都写明「凭什么」，例如「营业收入的 5%」——只给数字，人没法核对',
+      '认不认只有当事方本人说了算；有一行提异议，整一期都分不了（R7：分账是个整体）',
+      '核算之后经营数据冻住；退回重算会把之前的确认一并作废（同 R5 的道理）',
+      '台账只追加、不修改、不删除（R8）。余额由流水推算，不单独存',
+      '收入、利润、可分配现金分开显示（R9）',
+      '支出计划、提前结束的清算（还没做）'
     ],
-    pages: [{ path: '/p/:projectId/periods/:periodId', name: '分账单', access: '成员' }],
-    dataObjects: ['结算期', '分账明细'],
-    rules: ['R2', 'R3', 'R7', 'R9'],
-    dependsOn: ['ledger', 'contracts', 'domain-settlement', 'domain-model'],
-    simulated: ['经营数据由人工录入或一键生成示意数据，不接真实经营系统']
+    pages: [{ path: '/p/:projectId/settlement', name: '项目页 · 结算', access: '成员' }],
+    dataObjects: ['结算期', '分账明细', '台账流水'],
+    rules: ['R2', 'R3', 'R7', 'R8', 'R9', 'R12', 'R13'],
+    dependsOn: ['projects', 'ledger', 'roles', 'model', 'providers', 'domain-terms'],
+    files: [
+      { path: 'src/features/settlement/index.ts', role: '对外出口' },
+      {
+        path: 'src/features/settlement/repo.ts',
+        role: 'settlement_periods、payout_lines、ledger_entries 三张表的读写语句'
+      },
+      {
+        path: 'src/features/settlement/schema.ts',
+        role: '入参结构：期次名称、实际收入、实际成本、数据来源、异议理由'
+      },
+      {
+        path: 'src/features/settlement/service.ts',
+        role: '开期、录数、按合约核算、确认与异议、退回重算、执行分配并记台账'
+      },
+      { path: 'src/features/settlement/notices.ts', role: '办完一件事之后显示的那句话' },
+      { path: 'src/features/settlement/routes.tsx', role: '项目页 · 结算的网址' },
+      {
+        path: 'src/features/settlement/pages/ProjectSettlementPage.tsx',
+        role: '账户余额、当前这一期、已结算的期、台账'
+      },
+      {
+        path: 'src/features/settlement/components/PayoutTable.tsx',
+        role: '一期的分账单：谁该拿多少、凭什么、认没认'
+      }
+    ],
+    tests: ['tests/features/settlement/routes.test.ts'],
+    simulated: [
+      '经营数据由人工录入，不接真实经营系统',
+      '不发生真实资金流动。付款由持牌支付机构承担，平台只发指令、接流水号（第 12.0 节）'
+    ]
   })
 ]
