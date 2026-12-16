@@ -97,8 +97,9 @@ export async function nextSequence(database: D1Database, projectId: string): Pro
     .prepare(`SELECT COALESCE(MAX(sequence), 0) AS top FROM settlement_periods WHERE project_id = ?`)
     .bind(projectId)
     .first<{ top: number }>()
-  // 这条聚合查询恒有一行，所以不写兜底分支（DR-017）。
-  return (row?.top ?? 0) + 1
+  // COALESCE(MAX(...), 0) 这条聚合查询恒有一行，一个项目都没开过期时它返回 0。
+  // 所以 row 不会是 null，不写兜底分支（DR-017）。
+  return (row as { top: number }).top + 1
 }
 
 const PAYOUT_COLUMNS = `l.id AS id, l.period_id AS period_id, l.project_id AS project_id,

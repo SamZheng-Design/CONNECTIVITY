@@ -77,9 +77,12 @@ async function renderSettlement(
     throw notFoundError()
   }
   const projectId = project.project.id
-  const viewer = viewerOf(context)
+  // 走到这里 view_detail 必定成立，而它只发给项目里的人——项目里的人一定登录过。
+  // 所以 viewer 不会是 null；没登录的人在上一行就被当成「页面不存在」挡掉了。
+  // 不写兜底分支（DR-017）。
+  const viewer = viewerOf(context) as Viewer
   const view = await getSettlement(context.env.DB, projectId, {
-    mySubjectIds: viewer === null ? [] : viewer.subjects.map((subject) => subject.id),
+    mySubjectIds: viewer.subjects.map((subject) => subject.id),
     // 开期、录数、核算、执行和「改这门生意怎么算」同一条权限（R13）。
     canManage: project.actions.includes('publish_proposal')
   })

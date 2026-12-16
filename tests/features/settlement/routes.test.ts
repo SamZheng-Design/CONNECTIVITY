@@ -861,3 +861,211 @@ describe('看得到和改得了是两件事（R12、R13）', () => {
     expect(page).toContain('当前没有进行中的结算期')
   })
 })
+
+describe('填错了要说清是哪一项错了', () => {
+  it('收入填的不是数，退回来并说明是收入那一项', async () => {
+    const { projectId, owner, periodId } = await readyProject('收入填错')
+    const response = await record(projectId, owner.cookie, periodId, '三十万', '100000')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('收入填得不对')
+  })
+
+  it('成本填空，退回来并说明是成本那一项', async () => {
+    const { projectId, owner, periodId } = await readyProject('成本填空')
+    const response = await record(projectId, owner.cookie, periodId, '300000', '')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('成本填得不对')
+  })
+
+  it('来源说明太长，退回来并说明是来源那一项', async () => {
+    const { projectId, owner, periodId } = await readyProject('来源太长')
+    const response = await record(projectId, owner.cookie, periodId, '300000', '100000', 'x'.repeat(300))
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('来源说明太长')
+  })
+
+  it('期号是假的，当成「没找到这一期」', async () => {
+    const { projectId, owner } = await readyProject('假期号')
+    const response = await record(projectId, owner.cookie, 'not-an-id', '300000', '100000')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一期')
+  })
+
+  it('这一期的名字太长，开不了', async () => {
+    const owner = await onboardedPerson('名字太长的发起人')
+    const projectId = await newProject(owner.cookie, '名字太长')
+    const response = await openPeriod(projectId, owner.cookie, 'x'.repeat(200))
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('这一期开不了')
+  })
+
+  it('核算、退回、执行分配传假期号，都当成「没找到这一期」', async () => {
+    const { projectId, owner } = await readyProject('三处假期号')
+    for (const response of [
+      await compute(projectId, owner.cookie, 'not-an-id'),
+      await reopen(projectId, owner.cookie, 'not-an-id'),
+      await settle(projectId, owner.cookie, 'not-an-id')
+    ]) {
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('没找到这一期')
+    }
+  })
+
+  it('表态时分账行号是假的，当成「没找到」', async () => {
+    const ready = await readyProject('假分账行号')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    const response = await respond(ready.projectId, ready.investor.cookie, 'not-an-id', true)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到')
+  })
+
+  it('异议写得太长，退回来并说明', async () => {
+    const ready = await readyProject('异议太长')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    const payoutId = await payoutOf(ready.periodId, ready.investor.subjectId)
+
+    const response = await respond(ready.projectId, ready.investor.cookie, payoutId, false, 'x'.repeat(600))
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('说明太长')
+  })
+
+  it('零收入零成本也能核算：各方都是 0，但每一行都在', async () => {
+    const ready = await readyProject('零收入')
+    expect((await record(ready.projectId, ready.owner.cookie, ready.periodId, '0', '0')).status).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    const rows = await database
+      .prepare(`SELECT COUNT(*) AS n FROM payout_lines WHERE period_id = ?`)
+      .bind(ready.periodId)
+      .first<{ n: number }>()
+    expect(rows?.n).toBe(2)
+
+    // 一分钱没收，房东的固定租金照样欠着 8 万——固定就是固定，不随生意好坏浮动。
+    // 投资人拿 0。这正是「风险等级就是角色那个 reward 字段」在最极端处的样子。
+    const landlordLine = await database
+      .prepare(`SELECT amount_cents AS cents FROM payout_lines WHERE period_id = ? AND subject_id = ?`)
+      .bind(ready.periodId, ready.landlord.subjectId)
+      .first<{ cents: number }>()
+    expect(landlordLine?.cents).toBe(yuan(80_000))
+
+    for (const person of [ready.landlord, ready.investor]) {
+      const payoutId = await payoutOf(ready.periodId, person.subjectId)
+      expect((await respond(ready.projectId, person.cookie, payoutId, true)).status).toBe(303)
+    }
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    // 台账上只有房东那一笔出账：收入是 0，不记一笔零元的进账；
+    // 投资人那一行金额是 0，也不记——零元的流水只会让账难读。
+    const entries = await database
+      .prepare(`SELECT direction, amount_cents AS cents FROM ledger_entries WHERE project_id = ?`)
+      .bind(ready.projectId)
+      .all<{ direction: string; cents: number }>()
+    expect(entries.results).toEqual([{ direction: 'out', cents: yuan(80_000) }])
+
+    // 账上因此是负的。平台如实显示，不把它抹成 0——
+    // 「这一期入不敷出，欠着房东 8 万」正是发起方必须看见的事实。
+    const page = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.owner.cookie)).text()
+    expect(page).toContain('data-balance="-8000000"')
+  })
+})
+
+describe('我的权益', () => {
+  it('还没算到钱的人，这一页说清为什么是空的', async () => {
+    const person = await onboardedPerson('还没分到钱的人')
+    const page = await (await getPage(env, '/me/holdings', person.cookie)).text()
+    expect(page).toContain('还没有算到你头上的钱')
+    // 空着比摆一个 0 诚实：不能让人以为自己应得就是零。
+    expect(page).not.toContain('累计应得')
+  })
+
+  it('算过之后，自己那几行出现在「我的权益」里', async () => {
+    const ready = await readyProject('权益看得到')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    const page = await (await getPage(env, '/me/holdings', ready.investor.cookie)).text()
+    expect(page).toContain('权益看得到')
+    expect(page).toContain('投资人')
+    expect(page).toContain('2027 年 3 月')
+    // 应得 20 万，还没付。
+    expect(page).toContain('data-holdings-total="20000000"')
+    expect(page).toContain('待我确认')
+    // 别人那一行不该出现在我的权益里。
+    expect(page).not.toContain('房东')
+  })
+
+  it('付过之后，「已付」那个数跟着变', async () => {
+    const ready = await readyProject('权益已付')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    for (const person of [ready.landlord, ready.investor]) {
+      const payoutId = await payoutOf(ready.periodId, person.subjectId)
+      expect((await respond(ready.projectId, person.cookie, payoutId, true)).status).toBe(303)
+    }
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    const page = await (await getPage(env, '/me/holdings', ready.landlord.cookie)).text()
+    expect(page).toContain('已付')
+    expect(page).toContain('data-holdings-total="8000000"')
+  })
+
+  it('没登录打不开「我的权益」', async () => {
+    const response = await getPage(env, '/me/holdings')
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toContain('/login')
+  })
+})
+
+describe('编号格式对、但那一期根本不存在', () => {
+  // 上一组传的是 'not-an-id'，格式就不对，被 idSchema 当场挡下。
+  // 这一组传的是格式完全合法的 UUID，只是库里没有这一行——
+  // 它走得更深，到业务层才发现找不到。两种错都要给同一句人话。
+  const ghost = '00000000-0000-4000-8000-000000000000'
+
+  it('录数、核算、退回、执行分配传一个不存在的期号，都说「没找到这一期」', async () => {
+    const { projectId, owner } = await readyProject('幽灵期号')
+    for (const response of [
+      await record(projectId, owner.cookie, ghost, '300000', '100000'),
+      await compute(projectId, owner.cookie, ghost),
+      await reopen(projectId, owner.cookie, ghost),
+      await settle(projectId, owner.cookie, ghost)
+    ]) {
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('没找到这一期')
+    }
+  })
+
+  it('对一个不存在的分账行表态，也说「没找到」', async () => {
+    const ready = await readyProject('幽灵分账行')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    const response = await respond(ready.projectId, ready.investor.cookie, ghost, true)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到')
+  })
+
+  it('别人项目里的期号拿到我的项目来用，一样找不到', async () => {
+    // 期号是真的，只是不属于这个项目。查询条件里带着 project_id，
+    // 所以跨项目拿编号过来也动不了别人的账。
+    const mine = await readyProject('我的项目')
+    const other = await readyProject('别人的项目')
+
+    const response = await record(mine.projectId, mine.owner.cookie, other.periodId, '300000', '100000')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('没找到这一期')
+  })
+})
