@@ -25,6 +25,7 @@ import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import type { Viewer } from '../../platform/viewer'
 import type { AssignCandidate } from './components/AssignForm'
 import type { PartyRow, RoleBlock } from './components/RoleParties'
+import { getRateable, resolveReputationNotice } from '../reputation'
 import { resolveRolesNotice, ROLES_FAILURES } from './notices'
 import { ProjectRolesPage } from './pages/ProjectRolesPage'
 import { assignNoteSchema, firstMessage, unitsSchema } from './schema'
@@ -48,6 +49,7 @@ function pathsOf(projectId: string) {
     addParticipation: PROJECT_PATHS.addParticipation(projectId),
     setUnits: PROJECT_PATHS.setParticipationUnits(projectId),
     remove: PROJECT_PATHS.removeParticipation(projectId),
+    rate: PROJECT_PATHS.rate(projectId),
     // 发邀请那条路由归 projects 功能，这里只借它的地址：
     // 管理人谈完一方之后，最自然的下一步就是把人请进来。
     invite: PROJECT_PATHS.invite(projectId)
@@ -142,6 +144,10 @@ async function renderRoles(
       .map((party) => ({ roleName: role.roleName, amountCents: party.amountCents, units: party.units }))
   )
 
+  // 互评：同一个项目里共事过的人才评得了。只在走到分账之后才有意义，
+  // 但入口一直在——评价本来就该在共事过程中随时给，不必等项目结束。
+  const rateable = await getRateable(context.env.DB, projectId, mySubjectIds)
+
   const page = (
     <ProjectRolesPage
       visit={visitOf(context)}
@@ -151,6 +157,7 @@ async function renderRoles(
       candidates={candidates}
       editable={project.actions.includes('edit_model')}
       mine={mine}
+      rateable={rateable}
       notice={options.notice}
       errors={options.errors}
     />
@@ -166,7 +173,9 @@ rolesRoutes.get(PROJECT_PATHS.roles(':projectId'), async (context) => {
     throw notFoundError()
   }
   return await renderRoles(context, project, {
-    notice: resolveRolesNotice(context.req.query(NOTICE_PARAMETER))
+    notice:
+      resolveRolesNotice(context.req.query(NOTICE_PARAMETER)) ??
+      resolveReputationNotice(context.req.query(NOTICE_PARAMETER))
   })
 })
 

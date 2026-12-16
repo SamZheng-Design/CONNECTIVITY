@@ -121,6 +121,8 @@ export const PROJECT_PATHS = {
   advance: (projectId: string): string => `/p/${projectId}/advance`,
   /** 终止项目（提交表单）。 */
   terminate: (projectId: string): string => `/p/${projectId}/terminate`,
+  /** 评价共事过的人（提交表单）。评价落在「各方」那一页，因为那里才看得到谁担了什么角色。 */
+  rate: (projectId: string): string => `/p/${projectId}/ratings`,
   /** 发出一个邀请链接（提交表单）。 */
   invite: (projectId: string): string => `/p/${projectId}/invites`,
   /** 邀请入口：别人拿着邀请码进来的地方。 */

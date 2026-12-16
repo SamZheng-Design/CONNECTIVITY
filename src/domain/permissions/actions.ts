@@ -17,6 +17,9 @@ export const ACTION_LEVELS = {
   'proposal.confirm': 'verified',
   'marketplace.view_detail': 'verified',
   'funding.subscribe': 'verified',
+  // 评价会留在对方的公开名片上，而且删不掉。能留下这种痕迹的人，
+  // 自己也得是实名的——匿名的人砸别人的声誉，代价不对等。
+  'rating.give': 'verified',
   'contract.sign': 'onboarded',
   'funding.pay': 'onboarded',
   'payout.receive': 'onboarded'
@@ -34,6 +37,7 @@ export const ACTION_LABELS: Record<GatedAction, string> = {
   'proposal.confirm': '确认方案',
   'marketplace.view_detail': '看 Marketplace 上项目的详情',
   'funding.subscribe': '认购',
+  'rating.give': '评价共事过的人',
   'contract.sign': '签约',
   'funding.pay': '出资',
   'payout.receive': '收款'

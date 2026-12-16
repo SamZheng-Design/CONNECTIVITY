@@ -116,15 +116,23 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     id: 'domain-reputation',
     systemId: 'engines',
     name: '积分计算',
-    summary: '由履约事件和互评算出各项积分。',
+    summary: '由履约事实和互评算出各项积分。没有样本就没有分数，不是零分。',
     bricks: ['B13'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/domain/reputation',
     responsibilities: [
-      '信用分：只看是否守约，经营不及预期不扣分',
-      '分项能力分：按角色类别看结果',
+      '信用分：只看守约。**经营不及预期不扣分**——生意没做好是风险，不是失信',
+      '分项能力分：按角色类别分开算。出钱靠谱不代表出力靠谱，合成一个数会把区别抹掉',
       '评级分：来自成员互评',
-      '总分的合成，以及每个分数的样本数'
-    ]
+      '总分按履约 2、互评 1 合成。打分能刷，履约记录刷不了，所以履约重一倍',
+      '**没有样本时整个分数是 null，不是 0**：「暂无」和「0 分」在现实里差着十万八千里（R10）'
+    ],
+    rules: ['R10'],
+    files: [
+      { path: 'src/domain/reputation/index.ts', role: '对外出口' },
+      { path: 'src/domain/reputation/score.ts', role: '积分引擎：由履约事实和互评算出各项分数' }
+    ],
+    tests: ['tests/domain/reputation.test.ts'],
+    simulated: []
   })
 ]

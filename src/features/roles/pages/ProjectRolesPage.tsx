@@ -12,6 +12,8 @@ import { ButtonLink } from '../../../design/ui/Button'
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { Money } from '../../../design/ui/Money'
 import { Notice } from '../../../design/ui/Notice'
+import { RatingForm } from '../../reputation'
+import type { RateableView } from '../../reputation'
 import type { NoticeMessage } from '../../../design/ui/Notice'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
@@ -33,6 +35,8 @@ type ProjectRolesPageProps = {
     remove: string
     /** 发邀请：管理人谈完一方之后，把人请进来的那一步。 */
     invite: string
+    /** 评价共事过的人（提交表单）。 */
+    rate: string
   }
   /** 成本段在前、分配段在后，和「生意」那一页同一个顺序。 */
   roles: RoleBlock[]
@@ -42,6 +46,8 @@ type ProjectRolesPageProps = {
   editable: boolean
   /** 这个访问者自己承担的那几行。被动方进来最先要看的就是这个。 */
   mine: { roleName: string; amountCents: number; units: number }[]
+  /** 这个项目里我可以评价的人。不含我自己，不含只关注的人。 */
+  rateable: RateableView[]
   notice?: NoticeMessage | null
   errors?: Record<string, string>
 }
@@ -172,6 +178,24 @@ export function ProjectRolesPage(props: ProjectRolesPageProps) {
               />
             </Section>
           </div>
+
+          {/*
+            互评放在最后：先看清谁担了什么、各自拿多少，再评价才有依据。
+            评的是「他在这一项上做得怎么样」，不是「这个人好不好」——
+            所以每一条都贴着角色，而不是贴着人。
+          */}
+          {props.rateable.length > 0 && (
+            <div class="mt-10">
+              <Section
+                id="ratings"
+                eyebrow="03"
+                title="评价共事过的人"
+                description="只能评这个项目里承担过角色的人。评价会显示在对方的公开名片上，删不掉——改主意了改星数。"
+              >
+                <RatingForm people={props.rateable} action={props.paths.rate} />
+              </Section>
+            </div>
+          )}
         </>
       )}
     </SiteShell>

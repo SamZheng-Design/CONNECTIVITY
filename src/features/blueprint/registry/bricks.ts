@@ -102,7 +102,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '声誉',
     scope: '履约事件；互评；积分；公开名片；Track record 页。',
     outcome: '完成的项目进入 Track record，名片上显示分项积分。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B14',

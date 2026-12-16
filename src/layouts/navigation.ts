@@ -30,7 +30,7 @@ export const SITE_NAVIGATION: NavigationEntry<SiteSection>[] = [
   { key: 'projects', label: '项目', href: '/#projects', available: true, brick: 'B05' },
   { key: 'library', label: '生意库', href: '/library', available: true, brick: 'B04' },
   { key: 'marketplace', label: 'Marketplace', href: '/marketplace', available: true, brick: 'B10' },
-  { key: 'track-record', label: 'Track record', href: '/track-record', available: false, brick: 'B13' },
+  { key: 'track-record', label: 'Track record', href: '/track-record', available: true, brick: 'B13' },
   { key: 'plaza', label: '广场', href: '/plaza', available: false, brick: 'B14' },
   { key: 'about', label: '关于', href: '/about', available: false, brick: 'B15' }
 ]
