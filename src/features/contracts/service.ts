@@ -21,6 +21,8 @@ import type { Operation } from '../../platform/operation'
 import { auditStatement } from '../../platform/repo'
 import type { Viewer } from '../../platform/viewer'
 import { getEsignProvider } from '../../providers/esign'
+import { doneStatements, noticeStatements } from '../notifications'
+import type { NoticeRequest } from '../notifications'
 import { projectEventStatement } from '../projects'
 import { getCurrentVersion } from '../proposal'
 import { getParticipations } from '../roles'
@@ -180,6 +182,8 @@ export async function generateContracts(
     voidStaleContractsStatement(database, projectId, current.id)
   ]
   let made = 0
+  /** 这一轮要通知谁去签字。攒起来，最后和合约放进同一批。 */
+  const pending: NoticeRequest[] = []
   for (const participation of participations) {
     if (covered.has(participation.id)) {
       continue
@@ -193,6 +197,15 @@ export async function generateContracts(
       continue
     }
     made += 1
+    // 合约一生成，当事方就有一件事要做：签字。这条通知和合约本身同一批提交——
+    // 分两批的话，合约生成成功、通知失败，人就永远等不到提醒（见 notifications）。
+    pending.push({
+      subjectId: participation.subjectId,
+      kind: 'contract.to_sign',
+      title: `「${line.roleName}」的合约等你签`,
+      href: `/p/${projectId}/contracts`,
+      projectId
+    })
     statements.push(
       insertContractStatement(database, {
         id: newId(),
@@ -239,6 +252,7 @@ export async function generateContracts(
       occurredAt: operation.now
     })
   )
+  statements.push(...(await noticeStatements(database, pending, at)))
   await database.batch(statements)
   return { status: 'done', id: current.id }
 }
@@ -314,7 +328,13 @@ export async function signContract(
       detail: { contractId: row.id, provider: receipt.provider, externalId: receipt.externalId },
       requestId: operation.requestId,
       occurredAt: operation.now
-    })
+    }),
+    // 签完就把那条待办销掉。签了约还在催你签约，是最让人不信任一个系统的那种细节。
+    ...(await doneStatements(
+      database,
+      { subjectId: row.subject_id, kind: 'contract.to_sign', projectId },
+      at
+    ))
   ])
   // 第一条是写签署记录。它没生效说明这一份刚被别人签了、或者刚被作废。
   const inserted = results[0]

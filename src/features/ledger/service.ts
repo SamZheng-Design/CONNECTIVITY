@@ -29,6 +29,8 @@ import { auditStatement } from '../../platform/repo'
 import type { Viewer } from '../../platform/viewer'
 import { getPaymentProvider } from '../../providers/payment'
 import { getContracts } from '../contracts'
+import { doneStatements, noticeStatements } from '../notifications'
+import type { NoticeRequest } from '../notifications'
 import { projectEventStatement } from '../projects'
 import {
   findAccount,
@@ -261,6 +263,8 @@ export async function listContributionsFor(
 
   const at = operation.now.toISOString()
   const statements: D1PreparedStatement[] = []
+  /** 这一轮要通知谁去交付。攒起来，最后和清单放进同一批。 */
+  const pending: NoticeRequest[] = []
   let made = 0
   for (const source of sources) {
     if (covered.has(source.participationId)) {
@@ -272,6 +276,15 @@ export async function listContributionsFor(
       continue
     }
     made += 1
+    pending.push({
+      subjectId: source.subjectId,
+      kind: 'contribution.to_deliver',
+      title: source.capital
+        ? `「${source.roleName}」要出的钱等你打款`
+        : `「${source.roleName}」要交付的东西等你`,
+      href: `/p/${projectId}/ledger`,
+      projectId
+    })
     statements.push(
       insertContributionStatement(database, {
         id: newId(),
@@ -312,6 +325,7 @@ export async function listContributionsFor(
       occurredAt: operation.now
     })
   )
+  statements.push(...(await noticeStatements(database, pending, at)))
   await database.batch(statements)
   return { status: 'done', id: projectId }
 }
@@ -451,7 +465,14 @@ export async function verifyContribution(
       detail: { contributionId: row.id, amountCents: row.amount_cents },
       requestId: operation.requestId,
       occurredAt: operation.now
-    })
+    }),
+    // 核验通过这一项才算真的到位，待办到这一步才销。
+    // 贡献方点「我交了」的时候不销：那时候钱可能还在路上。
+    ...(await doneStatements(
+      database,
+      { subjectId: row.subject_id, kind: 'contribution.to_deliver', projectId },
+      at
+    ))
   ])
   return changed(results) ? { status: 'done', id: row.id } : { status: 'not_found' }
 }

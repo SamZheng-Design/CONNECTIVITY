@@ -89,21 +89,37 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
     id: 'plaza',
     systemId: 'public',
     name: '广场',
-    summary: '供需发布和平台动态。供需帖可以关联到某个项目的某个角色。',
+    summary: '项目还不存在的时候，人怎么碰上。供需帖可以关联到某个项目的某个角色。',
     bricks: ['B14'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/features/plaza',
     responsibilities: [
-      '发布和浏览供给帖、需求帖、平台动态',
-      '把帖子关联到项目角色，作为该角色的候选来源',
-      '评论'
+      '发布和浏览「我有」「我要」「动态」三种帖子',
+      '**浏览不拦任何人，发帖要登录**：广场是还没进来的人唯一看得见的地方，拦住它，路过的人连「这里有没有人」都不知道',
+      '把帖子关联到项目角色（J8）。这是广场和项目之间唯一的一条线，也是广场存在的意义',
+      '**只能关联公开项目**：仅邀请的项目连存在都不该让外人知道，发帖人自己是成员也不行（R12）',
+      '帖子删不掉，只能关闭——别人可能是看了它才找上你的，那条线索不该断（同 R8）'
     ],
     pages: [
       { path: '/plaza', name: '广场', access: '浏览公开，发帖需注册' },
       { path: '/plaza/:postId', name: '帖子页', access: '所有人' }
     ],
     dataObjects: ['广场帖子'],
-    dependsOn: ['auth', 'projects', 'roles', 'layouts', 'design']
+    rules: ['R8', 'R12'],
+    dependsOn: ['auth', 'projects', 'roles', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/plaza/index.ts', role: '对外出口' },
+      { path: 'src/features/plaza/repo.ts', role: 'plaza_posts 的读写' },
+      { path: 'src/features/plaza/service.ts', role: '发帖、浏览、关闭的业务流程' },
+      { path: 'src/features/plaza/schema.ts', role: '帖子的入参结构和三种类型' },
+      { path: 'src/features/plaza/notices.ts', role: '成功与失败时给人看的话' },
+      { path: 'src/features/plaza/routes.tsx', role: '网址：广场、帖子页、发帖、关帖' },
+      { path: 'src/features/plaza/pages/PlazaPage.tsx', role: '广场' },
+      { path: 'src/features/plaza/pages/PostPage.tsx', role: '一条帖子，可以单独分享' },
+      { path: 'src/features/plaza/components/PostCard.tsx', role: '一条帖子的卡片' }
+    ],
+    tests: ['tests/features/plaza/routes.test.ts'],
+    simulated: []
   }),
   defineModule({
     id: 'about',

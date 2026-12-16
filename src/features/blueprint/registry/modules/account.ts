@@ -186,13 +186,29 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     id: 'notifications',
     systemId: 'account',
     name: '通知',
-    summary: '把需要某个人处理的事送到他面前。',
+    summary: '把需要某个人**亲自做**的事送到他面前。不是项目动态的副本。',
     bricks: ['B14'],
-    status: 'planned',
+    status: 'built',
     directory: 'src/features/notifications',
-    responsibilities: ['其他模块在关键节点生成通知', '每条通知指向具体的页面和动作', '消息页与未读数'],
+    responsibilities: [
+      '**只有需要你亲自做的事才发通知**：把项目动态都变成通知，消息页立刻成为噪音，真正要紧的那条反而被淹掉',
+      '通知和那件事**同一批提交**：分两批的话，合约生成成功、通知失败，当事人永远等不到提醒，而系统里看着一切正常',
+      '**办完就不再催**：签了约还在提醒你签约，是最让人不信任一个系统的那种细节',
+      '**同一件事只通知一次**：唯一索引挡着重复',
+      '每条都点得动——一条点不动的通知等于没通知：它告诉你有事，却不告诉你去哪办',
+      '挂在账户上而不是主体上：一个人代表几个身份时，一个地方看全，不必挨个切换'
+    ],
     pages: [{ path: '/me/messages', name: '消息', access: '已登录' }],
     dataObjects: ['通知'],
-    dependsOn: ['auth', 'layouts', 'design']
+    dependsOn: ['auth', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/notifications/index.ts', role: '对外出口' },
+      { path: 'src/features/notifications/repo.ts', role: 'notifications 的读写、主体到账户的解析' },
+      { path: 'src/features/notifications/service.ts', role: '生成供别的功能放进自己那一批的写入语句' },
+      { path: 'src/features/notifications/routes.tsx', role: '网址：消息页、全部标为已读' },
+      { path: 'src/features/notifications/pages/InboxPage.tsx', role: '消息页：只放待办' }
+    ],
+    tests: ['tests/features/notifications/routes.test.ts'],
+    simulated: []
   })
 ]

@@ -109,7 +109,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '广场与通知',
     scope: '供需帖；帖子关联项目角色；通知；消息页。',
     outcome: '从广场帖子点进对应项目的角色。',
-    status: 'planned'
+    status: 'built'
   },
   {
     id: 'B15',

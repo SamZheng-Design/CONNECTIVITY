@@ -28,6 +28,8 @@ import type { Operation } from '../../platform/operation'
 import { auditStatement } from '../../platform/repo'
 import type { Viewer } from '../../platform/viewer'
 import { getPaymentProvider } from '../../providers/payment'
+import { doneStatements, noticeStatements } from '../notifications'
+import type { NoticeRequest } from '../notifications'
 import { projectEventStatement } from '../projects'
 import {
   deletePendingPayoutsStatement,
@@ -476,6 +478,8 @@ export async function computePeriod(
   ]
 
   let made = 0
+  /** 这一轮要通知谁去确认自己那一行。攒起来，最后和分账单放进同一批。 */
+  const pending: NoticeRequest[] = []
   for (const line of account.lines) {
     // 没有人承担的角色在分账单上没有对应的一方，跳过——
     // 这一行的钱留在项目账户里，不凭空派给谁。
@@ -490,6 +494,15 @@ export async function computePeriod(
       continue
     }
     made += 1
+    // 金额为零的那一行也通知：「这一期你分到 0」本身就是他要知道的事，
+    // 而且他照样有权说「不对」。不通知等于替他决定了这件事不重要（R10、R12）。
+    pending.push({
+      subjectId: line.subjectId,
+      kind: 'payout.to_confirm',
+      title: `第 ${row.sequence} 期「${line.roleName}」的分账等你确认`,
+      href: `/p/${projectId}/settlement`,
+      projectId
+    })
     statements.push(
       insertPayoutStatement(database, {
         id: newId(),
@@ -538,6 +551,7 @@ export async function computePeriod(
       occurredAt: operation.now
     })
   )
+  statements.push(...(await noticeStatements(database, pending, at)))
   await database.batch(statements)
   return { status: 'done', id: row.id }
 }
@@ -599,7 +613,14 @@ export async function respondToPayout(
       detail: { payoutId: row.id, status },
       requestId: operation.requestId,
       occurredAt: operation.now
-    })
+    }),
+    // 表过态这件事就算办完了——认也好、提异议也好，都是「他已经看过并回应了」。
+    // 提了异议也销：那一行现在球在发起方那边，再催他没有意义。
+    ...(await doneStatements(
+      database,
+      { subjectId: row.subject_id, kind: 'payout.to_confirm', projectId },
+      at
+    ))
   ])
   return changed(results) ? { status: 'done', id: row.id } : { status: 'not_found' }
 }

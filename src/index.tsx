@@ -15,6 +15,8 @@ import { modelRoutes } from './features/model'
 import { contractRoutes } from './features/contracts'
 import { fundingRoutes, marketplaceRoutes } from './features/funding'
 import { ledgerRoutes } from './features/ledger'
+import { notificationRoutes } from './features/notifications'
+import { plazaRoutes } from './features/plaza'
 import { reputationRoutes } from './features/reputation'
 import { settlementRoutes } from './features/settlement'
 import { projectRoutes } from './features/projects'
@@ -63,6 +65,8 @@ app.route('/', contractRoutes)
 app.route('/', ledgerRoutes)
 app.route('/', settlementRoutes)
 app.route('/', reputationRoutes)
+app.route('/', plazaRoutes)
+app.route('/', notificationRoutes)
 app.route('/', meRoutes)
 // 模板管理排在后台之前：/admin/templates 要先匹配，否则会被 /admin 的路由吃掉。
 app.route('/', templateRoutes)
