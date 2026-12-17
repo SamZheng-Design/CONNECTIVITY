@@ -5,7 +5,7 @@
  * 不负责：任何业务逻辑。每新增一个功能，在“挂载各功能”那一段加一行。
  */
 import { Hono } from 'hono'
-import { adminRoutes, templateRoutes } from './features/admin'
+import { adminRoutes, moderationRoutes, templateRoutes } from './features/admin'
 import { authRoutes, installSession } from './features/auth'
 import { blueprintRoutes } from './features/blueprint'
 import { homeRoutes } from './features/home'
@@ -68,8 +68,10 @@ app.route('/', reputationRoutes)
 app.route('/', plazaRoutes)
 app.route('/', notificationRoutes)
 app.route('/', meRoutes)
-// 模板管理排在后台之前：/admin/templates 要先匹配，否则会被 /admin 的路由吃掉。
+// 模板管理、上架审核、内容管理排在后台之前：
+// /admin/templates、/admin/listings、/admin/content 要先匹配，否则会被 /admin 的路由吃掉。
 app.route('/', templateRoutes)
+app.route('/', moderationRoutes)
 app.route('/', adminRoutes)
 app.route('/', blueprintRoutes)
 app.route('/', showcaseRoutes)

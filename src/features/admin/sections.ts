@@ -4,6 +4,7 @@
  * 还没建成的栏目也列在这里，但 available 为 false：页面上显示为“尚未开放”，不输出链接。
  * 对应的积木完成后，把 available 改成 true。自动测试会核对它与积木是否完成一致。
  */
+import { MODERATION_PATHS } from './moderation.paths'
 import { ADMIN_PATHS } from './paths'
 
 /** 后台的一个栏目。 */
@@ -39,17 +40,19 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   {
     key: 'listings',
     label: '上架审核',
-    description: '决定项目能不能进入 Marketplace。',
-    href: `${ADMIN_PATHS.home}/listings`,
-    available: false,
+    // 「决定能不能进」是错的说法：项目开了要约就自动在 Marketplace 上，不等人批。
+    // 平台只有把东西拿下来的手，见 moderation.service.ts 开头。
+    description: '把明显不该挂在 Marketplace 橱窗里的项目拿下来，拿错了再放回去。',
+    href: MODERATION_PATHS.listings,
+    available: true,
     brick: 'B15'
   },
   {
     key: 'content',
     label: '内容管理',
-    description: '维护广场的平台动态和“关于”页。',
-    href: `${ADMIN_PATHS.home}/content`,
-    available: false,
+    description: '把明显不该挂在广场上的帖子拿下来。发帖本身不需要审核。',
+    href: MODERATION_PATHS.content,
+    available: true,
     brick: 'B15'
   }
 ]

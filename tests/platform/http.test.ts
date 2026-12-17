@@ -266,10 +266,15 @@ describe('读出当前访问者、这次访问、这次操作', () => {
     const response = await app.request('https://example.com/visit/showcase?tab=model&x=1', {
       headers: { 'X-Test-Signed-In': 'yes' }
     })
-    expect(await response.json()).toEqual({ viewer: VIEWER, location: '/visit/showcase?tab=model&x=1' })
+    // 未读数由 session 中间件填；这条路由没装中间件，所以是 0。
+    expect(await response.json()).toEqual({
+      viewer: VIEWER,
+      location: '/visit/showcase?tab=model&x=1',
+      unreadCount: 0
+    })
 
     const anonymous = await app.request('/visit/plain')
-    expect(await anonymous.json()).toEqual({ viewer: null, location: '/visit/plain' })
+    expect(await anonymous.json()).toEqual({ viewer: null, location: '/visit/plain', unreadCount: 0 })
   })
 
   it('operationOf：请求编号与响应头里的一致，时刻是处理请求的那一刻', async () => {

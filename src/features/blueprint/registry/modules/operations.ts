@@ -50,8 +50,34 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
       { path: 'src/features/admin/routes.tsx', role: '网址：后台首页、认证审核的列表和详情、通过、驳回' },
       { path: 'src/features/admin/staff.ts', role: '认出运营人员，后台各栏目共用' },
       {
+        path: 'src/features/admin/moderation.paths.ts',
+        role: '上架审核与内容管理的网址，集中在一处'
+      },
+      {
         path: 'src/features/admin/moderation.repo.ts',
-        role: '上架审核与内容管理的数据库访问：下架、恢复（B15 在建）'
+        role: '上架审核与内容管理的数据库访问：下架、恢复'
+      },
+      {
+        path: 'src/features/admin/moderation.service.ts',
+        role: '业务流程：平台只有把东西拿下来的权力，没有放上去的权力'
+      },
+      {
+        path: 'src/features/admin/moderation.schema.ts',
+        role: '下架要填的东西：只有理由一项，必填'
+      },
+      {
+        path: 'src/features/admin/moderation.notices.ts',
+        role: '上架审核与内容管理办完一件事之后显示的那句话'
+      },
+      {
+        path: 'src/features/admin/moderation.routes.tsx',
+        role: '网址：上架审核、内容管理的列表，以及下架和放回'
+      },
+      { path: 'src/features/admin/pages/ListingsPage.tsx', role: '上架审核 · 在募资的项目' },
+      { path: 'src/features/admin/pages/ContentPage.tsx', role: '内容管理 · 广场帖子' },
+      {
+        path: 'src/features/admin/components/ModerationForm.tsx',
+        role: '下架 / 放回的小表单，两个栏目共用'
       },
       { path: 'src/features/admin/templates.paths.ts', role: '模板管理的网址，集中在一处' },
       { path: 'src/features/admin/templates.notices.ts', role: '模板管理办完一件事之后显示的那句话' },
@@ -78,7 +104,8 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
     tests: [
       'tests/features/admin/service.test.ts',
       'tests/features/admin/routes.test.ts',
-      'tests/features/admin/templates.routes.test.ts'
+      'tests/features/admin/templates.routes.test.ts',
+      'tests/features/admin/moderation.routes.test.ts'
     ],
     simulated: ['认证审核是人工点通过：演示版本里没有接入真实的认证服务']
   }),
