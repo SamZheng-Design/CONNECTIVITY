@@ -330,3 +330,89 @@ describe('J8：帖子通向项目里的那一个角色', () => {
     expect(response.status).toBe(404)
   })
 })
+
+describe('版面上的几处分寸', () => {
+  it('长正文在列表里截断，在详情页给全文', async () => {
+    const person = await registeredPerson()
+    const long = '这块地的情况比较复杂，'.repeat(30)
+    expect((await post(person.cookie, { title: '很长的一条', body: long })).status).toBe(303)
+    const postId = await latestPostId()
+
+    // 列表里截断：一条帖子霸占整屏，后面的就没人看了。
+    const list = await (await getPage(env, '/plaza')).text()
+    expect(list).toContain('…')
+    expect(list).not.toContain(long)
+
+    // 详情页给全文：点进来就是为了看全的。
+    const detail = await (await getPage(env, `/plaza/${postId}`)).text()
+    expect(detail).toContain(long)
+  })
+
+  it('发完帖跳回来，页面上有一条「发出去了」的提示', async () => {
+    const person = await registeredPerson()
+    const response = await post(person.cookie, { title: '看提示' })
+    const location = response.headers.get('location') ?? ''
+    expect(location).toContain('notice=posted')
+
+    const page = await (await getPage(env, location, person.cookie)).text()
+    expect(page).toContain('帖子发出去了')
+  })
+
+  it('只关联项目、不指定角色，链接落在项目页而不是角色页', async () => {
+    const owner = await verifiedPerson('只关联项目的发起人')
+    const projectId = await newProject(owner.cookie, '整个项目都有兴趣')
+
+    const person = await registeredPerson()
+    expect((await post(person.cookie, { title: '这个项目我想参与', projectId })).status).toBe(303)
+    const postId = await latestPostId()
+
+    const page = await (await getPage(env, `/plaza/${postId}`)).text()
+    // 没指定角色就不知道该打开哪一项，落到项目页让他自己看。
+    expect(page).toContain(`/p/${projectId}`)
+    expect(page).not.toContain(`/p/${projectId}/roles`)
+  })
+
+  it('别人的帖子上没有「关掉它」的按钮', async () => {
+    const owner = await registeredPerson()
+    const other = await registeredPerson()
+    expect((await post(owner.cookie, { title: '只有我能关' })).status).toBe(303)
+
+    const mine = await (await getPage(env, '/plaza', owner.cookie)).text()
+    expect(mine).toContain('谈成了，关掉它')
+
+    const theirs = await (await getPage(env, '/plaza', other.cookie)).text()
+    expect(theirs).not.toContain('谈成了，关掉它')
+  })
+
+  it('关帖时编号格式不对，当成「没找到」', async () => {
+    const person = await registeredPerson()
+    const response = await postForm(env, '/plaza/close', { postId: 'not-an-id' }, person.cookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toContain('post_not_found')
+  })
+
+  it('关一个不存在的帖子（编号合法），也当成「没找到」', async () => {
+    const person = await registeredPerson()
+    const response = await postForm(
+      env,
+      '/plaza/close',
+      { postId: '00000000-0000-4000-8000-000000000000' },
+      person.cookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toContain('post_not_found')
+  })
+
+  it('关联的项目编号格式不对，发不出去', async () => {
+    const person = await registeredPerson()
+    const response = await post(person.cookie, { title: '编号乱填', projectId: 'not-an-id' })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toContain('post_role_not_public')
+  })
+
+  it('没登录时关帖，被带去登录', async () => {
+    const response = await postForm(env, '/plaza/close', { postId: 'whatever' })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toContain('/login')
+  })
+})

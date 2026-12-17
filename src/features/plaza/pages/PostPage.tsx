@@ -6,6 +6,8 @@
  * 不用在广场上翻。关联的角色也在这一页给足说明。
  */
 import { ButtonLink } from '../../../design/ui/Button'
+import { Notice } from '../../../design/ui/Notice'
+import type { NoticeMessage } from '../../../design/ui/Notice'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
@@ -17,6 +19,8 @@ type PostPageProps = {
   visit: Visit
   post: PostView
   paths: { plaza: string; close: string }
+  /** 刚发完帖子跳到这一页时，把那句「发出去了」带过来。 */
+  notice?: NoticeMessage | null
 }
 
 export function PostPage(props: PostPageProps) {
@@ -35,6 +39,14 @@ export function PostPage(props: PostPageProps) {
           }
         />
       </div>
+
+      {props.notice !== null && props.notice !== undefined && (
+        <div class="mt-6">
+          <Notice tone={props.notice.tone} title={props.notice.title}>
+            {props.notice.text}
+          </Notice>
+        </div>
+      )}
 
       <div class="mt-10">
         <Section title="内容" description="原文。">

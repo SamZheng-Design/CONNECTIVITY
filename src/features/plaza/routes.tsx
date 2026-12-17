@@ -18,6 +18,7 @@ import { idSchema, parseField, readForm } from '../../platform/forms'
 import { requireAction } from '../../platform/gate'
 import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
+import type { Viewer } from '../../platform/viewer'
 import { PLAZA_FAILURES, resolvePlazaNotice } from './notices'
 import { PlazaPage } from './pages/PlazaPage'
 import { PostPage } from './pages/PostPage'
@@ -83,6 +84,7 @@ plazaRoutes.get('/plaza/:postId', async (context) => {
       visit={visitOf(context)}
       post={found}
       paths={{ plaza: PLAZA_PATHS.plaza, close: PLAZA_PATHS.close }}
+      notice={resolvePlazaNotice(context.req.query(NOTICE_PARAMETER))}
     />
   )
 })
@@ -92,11 +94,9 @@ plazaRoutes.post(PLAZA_PATHS.post, async (context) => {
   if (blocked !== null) {
     return blocked
   }
-  // requireAction 放行就说明已经登录过（DR-017）。
-  const viewer = viewerOf(context)
-  if (viewer === null) {
-    throw notFoundError()
-  }
+  // requireAction 放行就说明已经登录过，viewer 不会是 null；
+  // 不写兜底分支，那一支永远走不到（DR-017）。
+  const viewer = viewerOf(context) as Viewer
 
   const form = await readForm(context)
   const title = parseField(postTitleSchema, form('title'))
@@ -140,10 +140,7 @@ plazaRoutes.post(PLAZA_PATHS.close, async (context) => {
   if (blocked !== null) {
     return blocked
   }
-  const viewer = viewerOf(context)
-  if (viewer === null) {
-    throw notFoundError()
-  }
+  const viewer = viewerOf(context) as Viewer
 
   const form = await readForm(context)
   const postId = parseField(idSchema, form('postId'))
