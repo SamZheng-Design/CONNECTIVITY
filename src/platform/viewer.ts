@@ -53,4 +53,11 @@ export type Visit = {
   viewer: Viewer | null
   /** 当前页面的路径和参数，例如 /showcase?tab=model。 */
   location: string
+  /**
+   * 还要办、而且没读过的通知有几条。没登录时是 0。
+   *
+   * 放在这里而不是让每个页面自己查：消息入口在页头上，**每一页都有**。
+   * 让各功能的路由各查一次，总会有人忘记传，那一页的小红点就不见了。
+   */
+  unreadCount: number
 }

@@ -44,6 +44,20 @@ export const LOGIN_ENTRY: NavigationEntry<'login'> = {
   brick: 'B02'
 }
 
+/**
+ * 消息的入口。需要登录，所以不在主导航里，在页头右侧、身份菜单旁边。
+ *
+ * 放在页头而不是某一页里面，是因为“有事等着你做”这件事与你正在看哪一页无关：
+ * 不管走到哪一页，待办都得够得着。
+ */
+export const MESSAGES_ENTRY: NavigationEntry<'messages'> = {
+  key: 'messages',
+  label: '消息',
+  href: '/me/messages',
+  available: true,
+  brick: 'B14'
+}
+
 /** 认证的入口：个人实名、企业认证、经办人授权。需要登录，所以不在主导航里，在身份菜单和账户页上。 */
 export const VERIFY_ENTRY: NavigationEntry<'verify'> = {
   key: 'verify',

@@ -838,6 +838,7 @@ describe('认证页的两种少见情况（直接输出页面来看）', () => {
     return render(
       VerifyPage({
         viewer,
+        unreadCount: 0,
         state: await getVerificationState(env.DB, viewer, { simulated }),
         representatives: [],
         maxOperators: MAX_OPERATORS_PER_COMPANY,

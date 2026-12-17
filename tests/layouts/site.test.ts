@@ -8,6 +8,7 @@ import {
   ACCOUNT_PATHS,
   DEVELOPMENT_ENTRIES,
   LOGIN_ENTRY,
+  MESSAGES_ENTRY,
   SITE_NAVIGATION
 } from '../../src/layouts/navigation'
 import { SiteFooter } from '../../src/layouts/SiteFooter'
@@ -25,7 +26,7 @@ const OPEN_LOGIN: NavigationEntry = { ...LOGIN_ENTRY, available: true }
 const CLOSED_LOGIN: NavigationEntry = { ...LOGIN_ENTRY, available: false }
 
 /** 没登录的一次访问。 */
-const ANONYMOUS: Visit = { viewer: null, location: '/' }
+const ANONYMOUS: Visit = { viewer: null, location: '/', unreadCount: 0 }
 
 /** 一个登录了的访问者：一个个人身份，代表两家企业，现在代表第一家。 */
 const VIEWER: Viewer = {
@@ -134,6 +135,47 @@ describe('SiteHeader', () => {
     expect(page).not.toContain(`data-nav-entry="${LOGIN_ENTRY.key}"`)
     expect(page).not.toContain(`href="${LOGIN_ENTRY.href}`)
     expect(page).toContain('<input type="hidden" name="next" value="/showcase"/>')
+  })
+
+  it('登录之后右侧有消息入口；没登录时没有', async () => {
+    const signedIn = await render(
+      SiteHeader({ navigation: OPEN_NAVIGATION, login: OPEN_LOGIN, viewer: VIEWER, location: '/' })
+    )
+    expect(signedIn).toContain(`data-nav-entry="${MESSAGES_ENTRY.key}"`)
+    expect(signedIn).toContain(`href="${MESSAGES_ENTRY.href}"`)
+
+    const anonymous = await render(SiteHeader({ navigation: OPEN_NAVIGATION, login: OPEN_LOGIN }))
+    expect(anonymous).not.toContain(`data-nav-entry="${MESSAGES_ENTRY.key}"`)
+    expect(anonymous).not.toContain(MESSAGES_ENTRY.href)
+  })
+
+  it('有未读时入口上写着条数', async () => {
+    const page = await render(
+      SiteHeader({ navigation: OPEN_NAVIGATION, viewer: VIEWER, location: '/', unreadCount: 3 })
+    )
+    expect(page).toContain('data-unread-count="3"')
+    expect(page).toContain('data-unread-badge')
+    expect(page).toMatch(/data-unread-badge[^>]*>3/)
+  })
+
+  // 常年挂着的“0”会被眼睛自动忽略，真有事的那天那个“1”也就一起被忽略了。
+  it('没有未读时不写 0，只有入口本身', async () => {
+    const zero = await render(
+      SiteHeader({ navigation: OPEN_NAVIGATION, viewer: VIEWER, location: '/', unreadCount: 0 })
+    )
+    expect(zero).toContain(`data-nav-entry="${MESSAGES_ENTRY.key}"`)
+    expect(zero).not.toContain('data-unread-badge')
+
+    // 不传未读数时按 0 算，与明确传 0 完全一样。
+    const omitted = await render(SiteHeader({ navigation: OPEN_NAVIGATION, viewer: VIEWER, location: '/' }))
+    expect(omitted).toBe(zero)
+  })
+
+  it('整页骨架把这次访问的未读数交给页头', async () => {
+    const page = await render(
+      SiteShell({ title: '示例', visit: { viewer: VIEWER, location: '/plaza', unreadCount: 7 } })
+    )
+    expect(page).toContain('data-unread-count="7"')
   })
 
   it('登录之后没有传当前页面时，切换身份之后回首页', async () => {
@@ -304,7 +346,9 @@ describe('SiteShell', () => {
   })
 
   it('没登录：页头右侧是“登录”，并带上当前页面；不加载菜单的脚本', async () => {
-    const page = await render(SiteShell({ title: '示例', visit: { viewer: null, location: '/showcase' } }))
+    const page = await render(
+      SiteShell({ title: '示例', visit: { viewer: null, location: '/showcase', unreadCount: 0 } })
+    )
     expect(page).toContain(`<a href="${LOGIN_ENTRY.href}?next=%2Fshowcase"`)
     expect(page).not.toContain('data-block="layouts/IdentityMenu"')
     expect(page).not.toContain(MENU_SCRIPT)
@@ -314,7 +358,7 @@ describe('SiteShell', () => {
     const page = await render(
       SiteShell({
         title: '示例',
-        visit: { viewer: VIEWER, location: '/showcase' },
+        visit: { viewer: VIEWER, location: '/showcase', unreadCount: 0 },
         scripts: ['islands/a/b.js']
       })
     )

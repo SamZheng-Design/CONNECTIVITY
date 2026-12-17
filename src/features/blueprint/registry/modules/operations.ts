@@ -49,6 +49,10 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
       { path: 'src/features/admin/sections.ts', role: '后台有哪几个栏目，各自开没开、由哪块积木建成' },
       { path: 'src/features/admin/routes.tsx', role: '网址：后台首页、认证审核的列表和详情、通过、驳回' },
       { path: 'src/features/admin/staff.ts', role: '认出运营人员，后台各栏目共用' },
+      {
+        path: 'src/features/admin/moderation.repo.ts',
+        role: '上架审核与内容管理的数据库访问：下架、恢复（B15 在建）'
+      },
       { path: 'src/features/admin/templates.paths.ts', role: '模板管理的网址，集中在一处' },
       { path: 'src/features/admin/templates.notices.ts', role: '模板管理办完一件事之后显示的那句话' },
       {

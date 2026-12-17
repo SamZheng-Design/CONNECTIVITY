@@ -2,8 +2,8 @@
  * 全站页头。所有平台页面一致：左边是标志（回首页），中间是主导航，右边是账户入口。
  *
  * 负责：按 navigation.ts 的条目输出导航；标出当前所在的栏目；标出尚未开放的入口；
- *       没登录时右侧是“登录”，登录后右侧是身份菜单（见 IdentityMenu.tsx）。
- * 不负责：消息、发起项目两个入口（积木 B14、B05 加入）。
+ *       没登录时右侧是“登录”，登录后右侧是消息入口和身份菜单（见 IdentityMenu.tsx）。
+ * 不负责：未读数怎么算出来的（见 src/features/notifications），这里只负责把它显示出来。
  *
  * 手机宽度下分两行：第一行是标志和账户入口，第二行是可以左右滑动的主导航。
  */
@@ -14,7 +14,7 @@ import { cx } from '../design/ui/shared'
 import { withReturnTo } from '../platform/return-to'
 import type { Viewer } from '../platform/viewer'
 import { IdentityMenu } from './IdentityMenu'
-import { LOGIN_ENTRY, SITE_NAVIGATION, UNAVAILABLE_TEXT } from './navigation'
+import { LOGIN_ENTRY, MESSAGES_ENTRY, SITE_NAVIGATION, UNAVAILABLE_TEXT } from './navigation'
 import type { NavigationEntry, SiteSection } from './navigation'
 
 type SiteHeaderProps = {
@@ -28,6 +28,38 @@ type SiteHeaderProps = {
   viewer?: Viewer | null
   /** 当前页面的路径和参数。点“登录”时带上它，登录之后回到这一页。 */
   location?: string
+  /** 还要办、而且没读过的通知有几条。没登录时不显示。 */
+  unreadCount?: number
+}
+
+/**
+ * 消息入口。登录之后才有。
+ *
+ * 有待办时数字写在入口上，没有时**不显示 0**：
+ * 一个常年挂着的“0”会被眼睛自动忽略，真有事的那天那个“1”也就一起被忽略了。
+ */
+function MessagesEntry(props: { count: number }) {
+  const hasUnread = props.count > 0
+  return (
+    <a
+      href={MESSAGES_ENTRY.href}
+      class="flex h-8 items-center gap-1.5 whitespace-nowrap px-3 text-xs text-ink-soft hover:text-ink"
+      data-nav-entry={MESSAGES_ENTRY.key}
+      data-nav-available="true"
+      data-unread-count={String(props.count)}
+    >
+      <span>{MESSAGES_ENTRY.label}</span>
+      {hasUnread && (
+        <span
+          class="inline-flex h-4 min-w-4 items-center justify-center border border-ink px-1 font-mono text-[10px] leading-none text-ink"
+          data-unread-badge
+        >
+          {props.count}
+          <span class="sr-only">条待办没看</span>
+        </span>
+      )}
+    </a>
+  )
 }
 
 /** 标志：一个 D 字和一个点，与网站图标一致。 */
@@ -126,7 +158,10 @@ export function SiteHeader(props: SiteHeaderProps) {
 
           <div class="order-2 ml-auto flex items-center text-sm lg:order-3">
             {viewer !== null ? (
-              <IdentityMenu viewer={viewer} location={props.location ?? '/'} />
+              <>
+                <MessagesEntry count={props.unreadCount ?? 0} />
+                <IdentityMenu viewer={viewer} location={props.location ?? '/'} />
+              </>
             ) : login.available ? (
               <ButtonLink href={loginHref} size="sm" data-nav-entry={login.key} data-nav-available="true">
                 {login.label}

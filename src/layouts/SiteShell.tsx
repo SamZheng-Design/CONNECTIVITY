@@ -40,7 +40,12 @@ export function SiteShell(props: SiteShellProps) {
         >
           跳到正文
         </a>
-        <SiteHeader current={props.current} viewer={props.visit.viewer} location={props.visit.location} />
+        <SiteHeader
+          current={props.current}
+          viewer={props.visit.viewer}
+          location={props.visit.location}
+          unreadCount={props.visit.unreadCount}
+        />
         <main id="main" class="flex-1 pb-20 pt-10">
           <Container>{props.children}</Container>
         </main>

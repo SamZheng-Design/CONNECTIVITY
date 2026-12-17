@@ -205,7 +205,11 @@ authRoutes.get(AUTH_PATHS.account, (context) => {
     return loginRedirect(context)
   }
   return context.html(
-    <AccountPage viewer={viewer} notice={resolveNotice(context.req.query(NOTICE_PARAMETER))} />
+    <AccountPage
+      viewer={viewer}
+      unreadCount={visitOf(context).unreadCount}
+      notice={resolveNotice(context.req.query(NOTICE_PARAMETER))}
+    />
   )
 })
 
@@ -216,7 +220,14 @@ authRoutes.post(AUTH_PATHS.companies, async (context) => {
   }
   const form = await readForm(context)
   const showError = (error: string): Response | Promise<Response> =>
-    context.html(<AccountPage viewer={viewer} company={{ value: form('name'), error }} />, UNPROCESSABLE)
+    context.html(
+      <AccountPage
+        viewer={viewer}
+        unreadCount={visitOf(context).unreadCount}
+        company={{ value: form('name'), error }}
+      />,
+      UNPROCESSABLE
+    )
 
   const name = parseField(companyNameSchema, form('name'))
   if (!name.ok) {
@@ -242,7 +253,11 @@ authRoutes.post(AUTH_PATHS.personName, async (context) => {
   const name = parseField(personNameSchema, form('name'))
   if (!name.ok) {
     return context.html(
-      <AccountPage viewer={viewer} rename={{ value: form('name'), error: name.message }} />,
+      <AccountPage
+        viewer={viewer}
+        unreadCount={visitOf(context).unreadCount}
+        rename={{ value: form('name'), error: name.message }}
+      />,
       UNPROCESSABLE
     )
   }
@@ -251,6 +266,7 @@ authRoutes.post(AUTH_PATHS.personName, async (context) => {
     return context.html(
       <AccountPage
         viewer={viewer}
+        unreadCount={visitOf(context).unreadCount}
         rename={{ value: form('name'), error: '这个身份已经实名，称呼以认证的姓名为准，不能修改。' }}
       />,
       UNPROCESSABLE

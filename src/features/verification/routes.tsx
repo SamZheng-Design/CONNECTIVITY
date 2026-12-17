@@ -26,7 +26,7 @@ import type { AppEnv } from '../../platform/env'
 import { forbiddenError, notFoundError } from '../../platform/errors'
 import { idSchema, parseField, readForm } from '../../platform/forms'
 import { GATE_PATHS } from '../../platform/gate'
-import { operationOf, viewerOf } from '../../platform/http'
+import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import { RETURN_TO_PARAMETER, sanitizeReturnTo, withReturnTo } from '../../platform/return-to'
 import type { Viewer } from '../../platform/viewer'
@@ -75,6 +75,7 @@ async function showPage(
   return context.html(
     <VerifyPage
       viewer={viewer}
+      unreadCount={visitOf(context).unreadCount}
       state={state}
       representatives={representatives}
       maxOperators={MAX_OPERATORS_PER_COMPANY}

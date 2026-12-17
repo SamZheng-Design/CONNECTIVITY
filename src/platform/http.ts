@@ -71,7 +71,11 @@ export function viewerOf(context: Context<AppEnv>): Viewer | null {
 
 /** 取出这次页面访问：谁在看、他在哪一页。交给整页骨架。 */
 export function visitOf(context: Context<AppEnv>): Visit {
-  return { viewer: viewerOf(context), location: locationOf(context.req.url) }
+  return {
+    viewer: viewerOf(context),
+    location: locationOf(context.req.url),
+    unreadCount: context.get('unreadCount') ?? 0
+  }
 }
 
 /** 取出这次请求作为一次写入操作的环境：请求编号和当前时刻。 */

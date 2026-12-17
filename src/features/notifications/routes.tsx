@@ -10,6 +10,7 @@ import { Hono } from 'hono'
 import { loginRedirect } from '../auth'
 import type { AppEnv } from '../../platform/env'
 import { operationOf, viewerOf, visitOf } from '../../platform/http'
+import { MESSAGES_ENTRY } from '../../layouts/navigation'
 import { InboxPage } from './pages/InboxPage'
 import { getInbox, readAllStatements } from './service'
 
@@ -18,8 +19,9 @@ export const notificationRoutes = new Hono<AppEnv>()
 const SEE_OTHER = 303
 
 export const INBOX_PATHS = {
-  inbox: '/me/messages',
-  readAll: '/me/messages/read'
+  /** 消息页。页头上的入口也指这里，所以网址定义在 navigation.ts，两边不会写岔。 */
+  inbox: MESSAGES_ENTRY.href,
+  readAll: `${MESSAGES_ENTRY.href}/read`
 } as const
 
 notificationRoutes.get(INBOX_PATHS.inbox, async (context) => {

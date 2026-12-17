@@ -18,6 +18,13 @@ export type RequestVariables = {
   requestId: string
   /** 当前登录的访问者。没登录时是 null。由账户功能在每个请求开始时填上。 */
   viewer: Viewer | null
+  /**
+   * 还要办、而且没读过的通知有几条。没登录时是 0。
+   *
+   * 和 viewer 一样在每个请求开始时填一次：消息入口在页头上，每一页都要用。
+   * 没登录的请求不查库。
+   */
+  unreadCount: number
 }
 
 /** 传给 Hono 的环境类型，全站统一使用。 */

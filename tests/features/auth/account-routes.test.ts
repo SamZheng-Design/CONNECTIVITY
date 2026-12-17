@@ -158,6 +158,7 @@ describe('账户页的边界情况', () => {
     } as const
     const page = await render(
       AccountPage({
+        unreadCount: 0,
         viewer: {
           accountId: 'account-odd',
           sessionId: 'session-odd',

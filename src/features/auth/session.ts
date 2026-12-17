@@ -11,6 +11,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { AppEnv } from '../../platform/env'
 import { locationOf, withReturnTo } from '../../platform/return-to'
 import { AUTH_PATHS } from './paths'
+import { getUnreadCount } from '../notifications'
 import { resolveViewer } from './service'
 
 /** 登录凭证所在的 Cookie 的名字。 */
@@ -28,7 +29,12 @@ function isSecureRequest(context: Context<AppEnv>): boolean {
 export function installSession(app: Hono<AppEnv>): void {
   app.use('*', async (context, next) => {
     const token = getCookie(context, SESSION_COOKIE)
-    context.set('viewer', token === undefined ? null : await resolveViewer(context.env.DB, token, new Date()))
+    const viewer = token === undefined ? null : await resolveViewer(context.env.DB, token, new Date())
+    context.set('viewer', viewer)
+    // 页头上的未读数。消息入口**每一页都有**，所以在这里取一次，
+    // 而不是让各功能的路由各查一次——那样总会有人忘记传，那一页的小红点就不见了。
+    // 没登录的请求不查这一下。
+    context.set('unreadCount', viewer === null ? 0 : await getUnreadCount(context.env.DB, viewer.accountId))
     await next()
   })
 }

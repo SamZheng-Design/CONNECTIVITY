@@ -30,6 +30,8 @@ import type { VerificationState } from '../service'
 
 type VerifyPageProps = {
   viewer: Viewer
+  /** 页头上的未读数。这一页自己拼 Visit，所以要单独传进来。 */
+  unreadCount: number
   state: VerificationState
   /** 当前身份是企业时，它的全部代表；否则是空列表。 */
   representatives: Representative[]
@@ -155,7 +157,14 @@ export function VerifyPage(props: VerifyPageProps) {
   const { subject } = state
   const isCompany = subject.kind === 'company'
   return (
-    <SiteShell title="认证" visit={{ viewer, location: withReturnTo(VERIFY_PATHS.verify, props.returnTo) }}>
+    <SiteShell
+      title="认证"
+      visit={{
+        viewer,
+        location: withReturnTo(VERIFY_PATHS.verify, props.returnTo),
+        unreadCount: props.unreadCount
+      }}
+    >
       <div data-block="verification/Summary">
         <PageHeading
           eyebrow="账户"

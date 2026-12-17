@@ -40,5 +40,6 @@ export const REQUIRED_TABLES: readonly string[] = [
   'peer_ratings',
   'plaza_posts',
   'notifications',
+  'project_listings',
   'ledger_entries'
 ]

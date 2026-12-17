@@ -23,6 +23,8 @@ import { AUTH_PATHS } from '../paths'
 
 type AccountPageProps = {
   viewer: Viewer
+  /** 页头上的未读数。这一页自己拼 Visit，所以要单独传进来。 */
+  unreadCount: number
   /** 页面顶部的提示，例如“企业已添加”。 */
   notice?: PageNotice | null
   /** 添加企业的表单：上一次提交的内容和出错提示。 */
@@ -36,7 +38,10 @@ export function AccountPage(props: AccountPageProps) {
   const person = viewer.subjects.find((subject) => subject.scope === 'owner')
   const companyCount = viewer.subjects.filter((subject) => subject.kind === 'company').length
   return (
-    <SiteShell title="账户与身份" visit={{ viewer, location: AUTH_PATHS.account }}>
+    <SiteShell
+      title="账户与身份"
+      visit={{ viewer, location: AUTH_PATHS.account, unreadCount: props.unreadCount }}
+    >
       <div data-block="auth/AccountSummary">
         <PageHeading
           eyebrow="账户"
