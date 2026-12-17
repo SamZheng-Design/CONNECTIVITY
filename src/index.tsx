@@ -16,6 +16,7 @@ import { contractRoutes } from './features/contracts'
 import { fundingRoutes, marketplaceRoutes } from './features/funding'
 import { ledgerRoutes } from './features/ledger'
 import { notificationRoutes } from './features/notifications'
+import { aboutRoutes } from './features/about'
 import { plazaRoutes } from './features/plaza'
 import { reputationRoutes } from './features/reputation'
 import { settlementRoutes } from './features/settlement'
@@ -66,6 +67,7 @@ app.route('/', ledgerRoutes)
 app.route('/', settlementRoutes)
 app.route('/', reputationRoutes)
 app.route('/', plazaRoutes)
+app.route('/', aboutRoutes)
 app.route('/', notificationRoutes)
 app.route('/', meRoutes)
 // 模板管理、上架审核、内容管理排在后台之前：

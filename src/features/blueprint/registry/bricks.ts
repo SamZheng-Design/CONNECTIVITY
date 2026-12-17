@@ -116,7 +116,7 @@ export const BRICKS: BrickDefinition[] = [
     name: '运营后台与收尾',
     scope: '内容管理；上架审核；关于页；部署。',
     outcome: '一个可以分享的链接。',
-    status: 'planned'
+    status: 'building'
   },
   {
     id: 'B16',

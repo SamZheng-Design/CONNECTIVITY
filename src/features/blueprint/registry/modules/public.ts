@@ -125,12 +125,24 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
     id: 'about',
     systemId: 'public',
     name: '关于',
-    summary: 'DeepConnect 的介绍页。',
+    summary: 'DeepConnect 的介绍页：把一堆功能串成一个平台的那条线。',
     bricks: ['B15'],
-    status: 'planned',
+    // 页面本身已经建完；B15 这块积木还没收尾，所以模块跟着积木记为在建。
+    status: 'building',
     directory: 'src/features/about',
-    responsibilities: ['介绍 DeepConnect 是什么、怎么运转、坚持什么'],
+    responsibilities: [
+      '介绍 DeepConnect 是什么、怎么运转、坚持什么',
+      '说清凭什么是平台而不是某一门生意的系统：接新行业要不要改代码',
+      '说清平台不做什么：电子签、资金托管、身份核验一律外接',
+      '说清「示意」和「for demo」的区别'
+    ],
     pages: [{ path: '/about', name: '关于', access: '所有人' }],
-    dependsOn: ['layouts', 'design']
+    dependsOn: ['layouts', 'design'],
+    files: [
+      { path: 'src/features/about/index.ts', role: '对外出口' },
+      { path: 'src/features/about/routes.tsx', role: '网址：/about' },
+      { path: 'src/features/about/pages/AboutPage.tsx', role: '关于页' }
+    ],
+    tests: ['tests/features/about/routes.test.ts']
   })
 ]
