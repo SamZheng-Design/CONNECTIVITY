@@ -87,18 +87,34 @@ describe('ADMIN_SECTIONS 后台的栏目', () => {
     expect(ADMIN_SECTIONS.filter((section) => !brickIds.includes(section.brick))).toEqual([])
   })
 
-  it('开没开与积木是否完成一致：积木完成了的才开放，没完成的不开放', () => {
-    const mismatched = ADMIN_SECTIONS.filter((section) => {
+  /**
+   * 原来这一条写的是「开放 ⟺ 积木已完成」。那个写法默认一块积木只建一个栏目。
+   *
+   * B15 一块积木建两个栏目（上架审核、内容管理），而它整块还没收尾
+   * （关于页入口、首页两块、几个小项还没做完）。按原来的写法，
+   * 这两个**已经能用**的栏目必须标成「尚未开放」——
+   * 可它们的网址真的返回 200。另一条测试（没开放的栏目打开是 404）当场抓到了这个矛盾。
+   *
+   * 矛盾的根子是：**标签说的是「能不能用」，不是「那块积木做完没有」。**
+   * 一个点进去能用的栏目标成尚未开放，那个标签本身就是假的。
+   *
+   * 所以这里改成真正要守的那条：**还没开工的积木，不许有开放的入口。**
+   * 开工之后，哪个栏目建好了哪个就开——它反正要受「没开放的必须 404」那一条约束。
+   */
+  it('还没开工的积木，不许有开放的入口', () => {
+    const premature = ADMIN_SECTIONS.filter((section) => {
       const brick = REGISTRY.bricks.find((candidate) => candidate.id === section.brick)
-      return section.available !== (brick?.status === 'built')
+      return section.available && brick?.status === 'planned'
     })
-    expect(mismatched.map((section) => section.key)).toEqual([])
+    expect(premature.map((section) => section.key)).toEqual([])
   })
 
-  it('现在开放了认证审核和模板管理', () => {
+  it('现在四个栏目都开放了', () => {
     expect(ADMIN_SECTIONS.filter((section) => section.available).map((section) => section.key)).toEqual([
       'verifications',
-      'templates'
+      'templates',
+      'listings',
+      'content'
     ])
   })
 })
