@@ -29,6 +29,14 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       { path: 'src/features/home/service.ts', role: '整理首页的内容：主要动作、协作的几步、入口清单' },
       { path: 'src/features/home/pages/HomePage.tsx', role: '首页' },
       { path: 'src/features/home/components/ProjectFeed.tsx', role: '项目流。现在只有空状态' },
+      {
+        path: 'src/features/home/components/PlazaLatest.tsx',
+        role: '广场最新供需：还没有项目的人能插进来的地方'
+      },
+      {
+        path: 'src/features/home/components/RecentSettlements.tsx',
+        role: '最近分账：首页上唯一说「真的分出过钱」的一块'
+      },
       { path: 'src/features/home/components/CollaborationSteps.tsx', role: '协作怎样进行：按先后排开的几步' },
       { path: 'src/features/home/components/EntryList.tsx', role: '平台的入口：名称、里面有什么、开没开' }
     ],

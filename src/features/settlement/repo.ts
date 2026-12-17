@@ -168,6 +168,46 @@ export async function listHoldings(database: D1Database, subjectIds: string[]): 
   return result.results
 }
 
+/** 首页「最近分账」里的一行：某个公开项目的某一期，分出去多少、分给了几方。 */
+export type RecentSettlementRow = {
+  project_id: string
+  project_name: string
+  period_label: string
+  settled_at: string
+  total_cents: number
+  parties: number
+}
+
+/**
+ * 最近几期已经分完的账，新的在前。
+ *
+ * **只取公开项目**：首页是对所有人的，仅邀请的项目连存在都不该让外人知道（R12）。
+ * 只取已经执行分配的那些期：算出来但还没分的，钱还没到任何人手上，
+ * 说成「分账记录」就是夸大。
+ */
+export async function listRecentSettlements(
+  database: D1Database,
+  limit: number
+): Promise<RecentSettlementRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT d.project_id AS project_id, p.name AS project_name,
+              d.label AS period_label, d.settled_at AS settled_at,
+              COALESCE(SUM(l.amount_cents), 0) AS total_cents,
+              COUNT(DISTINCT l.subject_id) AS parties
+         FROM settlement_periods AS d
+         JOIN projects AS p ON p.id = d.project_id
+         LEFT JOIN payout_lines AS l ON l.period_id = d.id
+        WHERE d.status = 'settled' AND p.visibility = 'public'
+        GROUP BY d.id
+        ORDER BY d.settled_at DESC
+        LIMIT ?`
+    )
+    .bind(limit)
+    .all<RecentSettlementRow>()
+  return result.results
+}
+
 /** 找一行分账。 */
 export async function findPayout(
   database: D1Database,

@@ -48,6 +48,34 @@ export type HomeEntry = {
   available: boolean
 }
 
+/**
+ * 首页「广场最新供需」里的一条帖子。
+ *
+ * 为什么首页要有这一块：项目流列的是**已经成形的项目**。可是一个刚来的人
+ * 多半还没有项目——他有的是一块场地、一笔钱、一门手艺。
+ * 项目流对他来说是别人的事；这一块才是他能插进来的地方。
+ */
+export type HomePost = {
+  id: string
+  kind: string
+  kindLabel: string
+  title: string
+  authorName: string
+  href: string
+  /** 关联到了哪个项目的哪个角色。没关联时是 null。 */
+  roleHint: string | null
+}
+
+/** 首页「最近分账」里的一行。 */
+export type HomeSettlement = {
+  projectId: string
+  projectName: string
+  periodLabel: string
+  totalCents: number
+  parties: number
+  href: string
+}
+
 export type HomeView = {
   action: HomeAction
   steps: HomeStep[]
@@ -87,6 +115,55 @@ const SECTION_DESCRIPTIONS: Record<SiteSection, string> = {
   'track-record': '平台的累计数据、已完成的项目和每一期的分账记录。',
   plaza: '供需帖和平台动态：找角色、找项目。',
   about: 'DeepConnect 是什么、怎样运作。'
+}
+
+/** 首页上这两块各列几条。多了就把首页撑成列表页——它们是引子，不是目录。 */
+export const HOME_PLAZA_LIMIT = 4
+export const HOME_SETTLEMENT_LIMIT = 4
+
+/**
+ * 把广场的帖子挑出首页要的那几条。
+ *
+ * **只留还开着的。** 关掉的（发帖人自己不找了）和被平台拿下来的，
+ * 都不该出现在首页——首页不能把人引到一条已经没人管的线索上。
+ *
+ * 帖子的完整形状在广场那边（PostView），这里只取首页显示得下的几项。
+ */
+export function toHomePosts(
+  posts: {
+    id: string
+    kind: string
+    title: string
+    subjectName: string
+    status: string
+    link: { projectName: string; roleName: string | null } | null
+  }[],
+  limit: number
+): HomePost[] {
+  return posts
+    .filter((post) => post.status === 'open')
+    .slice(0, limit)
+    .map((post) => ({
+      id: post.id,
+      kind: post.kind,
+      kindLabel: POST_KIND_TEXT[post.kind] ?? post.kind,
+      title: post.title,
+      authorName: post.subjectName,
+      href: `/plaza/${post.id}`,
+      // 关联了角色才显示这一行：那是广场存在的理由，
+      // 「我这个场地可以去承担那个项目的房东角色」。
+      roleHint:
+        post.link === null || post.link.roleName === null
+          ? null
+          : `${post.link.projectName} · ${post.link.roleName}`
+    }))
+}
+
+/** 帖子类型的说法。和广场那边是同一套词。 */
+const POST_KIND_TEXT: Record<string, string> = {
+  supply: '我有',
+  demand: '我要',
+  update: '动态'
 }
 
 /**

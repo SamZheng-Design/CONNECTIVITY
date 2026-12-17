@@ -14,6 +14,7 @@ export { settlementRoutes } from './routes'
 export {
   computePeriod,
   getHoldings,
+  getRecentSettlements,
   getSettlement,
   openPeriod,
   recordFigures,
@@ -27,6 +28,7 @@ export type {
   HoldingLine,
   PayoutView,
   PeriodView,
+  RecentSettlement,
   SettlementBasis,
   SettlementView,
   SettlementWriteResult

@@ -12,6 +12,6 @@
  */
 export { PostCard } from './components/PostCard'
 export { PLAZA_FAILURES, PLAZA_NOTICES, resolvePlazaNotice } from './notices'
-export { plazaRoutes } from './routes'
+export { PLAZA_PATHS, plazaRoutes } from './routes'
 export { closePost, getPlaza, getPost, getPostsForRole, post } from './service'
 export type { PlazaView, PlazaWriteResult, PostView } from './service'

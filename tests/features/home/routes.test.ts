@@ -60,13 +60,23 @@ describe('GET / 平台首页（没登录）', () => {
     expect(page).not.toContain('data-home-acting')
   })
 
-  it('照实说现状：平台正在分块建设；项目流是空状态，不放编出来的项目', async () => {
+  it('照实说现状：三块内容都是空状态，一条编出来的数据都没有', async () => {
     const page = await anonymousHome()
     expect(page).toContain('平台正在分块建设。')
+
+    // 首页上有三块是「有数据才显示」的：项目流、广场最新供需、最近分账。
+    // 库是空的时候，三块都得是空状态——**一块都不许摆样品**。
     expect(page).toContain('还没有公开的项目')
-    expect(countOccurrences(page, 'data-empty-state')).toBe(1)
+    expect(page).toContain('广场上还没有人发帖')
+    expect(page).toContain('平台上还没有分过账')
+    expect(countOccurrences(page, 'data-empty-state')).toBe(3)
+
+    // 没分过账就不该出现任何金额。这一条是「最近分账」那一块最要紧的约束：
+    // 它是首页上唯一一处说「真的分出过钱」的地方，摆假数字等于骗人。
     expect(page).not.toContain('data-money')
     expect(page).not.toContain('data-simulated')
+    expect(page).not.toContain('data-home-settlement=')
+    expect(page).not.toContain('data-home-post=')
   })
 
   it('入口清单：开放的是链接，没开放的不是链接并写着“尚未开放”；数目写在说明里', async () => {

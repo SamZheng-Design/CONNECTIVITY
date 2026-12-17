@@ -13,7 +13,7 @@
  */
 export { RatingForm } from './components/RatingForm'
 export { ScoreBoard } from './components/ScoreBoard'
-export { reputationRoutes } from './routes'
+export { reputationRoutes, TRACK_RECORD_PATH } from './routes'
 export { getCard, getRateable, getReputation, getTrackRecord, rate } from './service'
 export type {
   CardView,

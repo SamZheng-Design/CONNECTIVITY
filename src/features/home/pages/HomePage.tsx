@@ -11,9 +11,11 @@ import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { CollaborationSteps } from '../components/CollaborationSteps'
 import { EntryList } from '../components/EntryList'
+import { PlazaLatest } from '../components/PlazaLatest'
 import { ProjectFeed } from '../components/ProjectFeed'
+import { RecentSettlements } from '../components/RecentSettlements'
 import type { ProjectCardData } from '../../projects'
-import type { HomeAction, HomeView } from '../service'
+import type { HomeAction, HomePost, HomeSettlement, HomeView } from '../service'
 
 type HomePageProps = {
   view: HomeView
@@ -21,6 +23,12 @@ type HomePageProps = {
   visit: Visit
   /** 公开的项目，新发布的在前。 */
   cards: ProjectCardData[]
+  /** 广场上最近几条还开着的帖子。 */
+  posts: HomePost[]
+  /** 最近几期已经分完的账。 */
+  settlements: HomeSettlement[]
+  /** 这两块各自「看全部」去哪里。 */
+  paths: { plaza: string; trackRecord: string }
 }
 
 /** 顶部右侧的主要动作。 */
@@ -87,9 +95,36 @@ export function HomePage(props: HomePageProps) {
           <ProjectFeed cards={props.cards} />
         </Section>
 
+        {/*
+          广场排在项目流后面、协作步骤前面，是有讲究的：
+          项目流列的是**已经成形的项目**，对一个刚来的人来说那是别人的事。
+          他手上有的是一块场地、一笔钱、一门手艺——广场才是他能插进来的地方。
+        */}
+        <Section
+          id="plaza"
+          eyebrow="02"
+          title="广场最新供需"
+          description="还没有项目的时候，碰头先发生在这里。手上有东西的发「我有」，缺某一方的发「我要」。"
+        >
+          <PlazaLatest posts={props.posts} href={props.paths.plaza} />
+        </Section>
+
+        {/*
+          最近分账是首页上最硬的一块：别的部分都在说平台能做什么，
+          只有这里说的是**平台上真的分出过钱**。
+        */}
+        <Section
+          id="settlements"
+          eyebrow="03"
+          title="最近分账"
+          description="已经按合约把钱分到各方手上的那几期。没分过就是空的，不摆样品。"
+        >
+          <RecentSettlements settlements={props.settlements} href={props.paths.trackRecord} />
+        </Section>
+
         <Section
           id="how"
-          eyebrow="02"
+          eyebrow="04"
           title="协作怎样进行"
           description="一个项目从发起到分账，依次经过这几步。每一步谁该做什么，由平台按规则给出。"
         >
@@ -98,7 +133,7 @@ export function HomePage(props: HomePageProps) {
 
         <Section
           id="entries"
-          eyebrow="03"
+          eyebrow="05"
           title="平台入口"
           description={`共 ${view.entries.length} 个入口，已开放 ${view.openCount} 个。没开放的入口不是链接。`}
         >

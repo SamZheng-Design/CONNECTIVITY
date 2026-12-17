@@ -29,7 +29,7 @@ export const plazaRoutes = new Hono<AppEnv>()
 
 const SEE_OTHER = 303
 
-const PLAZA_PATHS = {
+export const PLAZA_PATHS = {
   plaza: '/plaza',
   post: '/plaza/posts',
   close: '/plaza/close'

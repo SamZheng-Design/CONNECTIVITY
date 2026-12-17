@@ -30,7 +30,7 @@ import type { Viewer } from '../../platform/viewer'
 import { getPaymentProvider } from '../../providers/payment'
 import { doneStatements, noticeStatements } from '../notifications'
 import type { NoticeRequest } from '../notifications'
-import { projectEventStatement } from '../projects'
+import { projectEventStatement, PROJECT_PATHS } from '../projects'
 import {
   deletePendingPayoutsStatement,
   findPayout,
@@ -42,6 +42,7 @@ import {
   listHoldings,
   listPayouts,
   listPeriods,
+  listRecentSettlements,
   markComputedStatement,
   markPaidStatement,
   markReopenedStatement,
@@ -305,6 +306,35 @@ export async function getHoldings(database: D1Database, viewer: Viewer): Promise
     }
   }
   return [...groups.values()]
+}
+
+/** 首页「最近分账」里的一行。 */
+export type RecentSettlement = {
+  projectId: string
+  projectName: string
+  periodLabel: string
+  totalCents: number
+  parties: number
+  /** 点过去落在那个项目的结算页上。 */
+  href: string
+}
+
+/**
+ * 最近几期已经分完的账。首页用它回答「这个平台上真的分出过钱吗」。
+ *
+ * 只取**已经执行分配**的期、**公开**的项目——两条都在 repo 的查询里钉着：
+ * 算出来但还没分的，钱没到任何人手上；仅邀请的项目连存在都不该让外人知道（R12）。
+ */
+export async function getRecentSettlements(database: D1Database, limit: number): Promise<RecentSettlement[]> {
+  const rows = await listRecentSettlements(database, limit)
+  return rows.map((row) => ({
+    projectId: row.project_id,
+    projectName: row.project_name,
+    periodLabel: row.period_label,
+    totalCents: row.total_cents,
+    parties: row.parties,
+    href: PROJECT_PATHS.settlement(row.project_id)
+  }))
 }
 
 /**

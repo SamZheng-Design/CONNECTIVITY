@@ -41,8 +41,11 @@ reputationRoutes.get('/u/:subjectId', async (context) => {
   return context.html(<CardPage visit={visitOf(context)} card={card} />)
 })
 
+/** Track record 那一页的网址。首页「最近分账」也链到这里，两边取同一个常量。 */
+export const TRACK_RECORD_PATH = '/track-record'
+
 /** Track record。 */
-reputationRoutes.get('/track-record', async (context) => {
+reputationRoutes.get(TRACK_RECORD_PATH, async (context) => {
   const view = await getTrackRecord(context.env.DB)
   return context.html(
     <TrackRecordPage visit={visitOf(context)} view={view} simulated={getPaymentProvider().simulated} />
