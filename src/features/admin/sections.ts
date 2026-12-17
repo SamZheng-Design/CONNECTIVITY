@@ -43,16 +43,19 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     // 「决定能不能进」是错的说法：项目开了要约就自动在 Marketplace 上，不等人批。
     // 平台只有把东西拿下来的手，见 moderation.service.ts 开头。
     description: '把明显不该挂在 Marketplace 橱窗里的项目拿下来，拿错了再放回去。',
+    // 页面已经建好、直接访问就能用；入口要等 B15 整块收尾才打开。
+    // 入口开没开必须与积木是否完成一致，提前打开等于在工程图上谎报进度。
     href: MODERATION_PATHS.listings,
-    available: true,
+    available: false,
     brick: 'B15'
   },
   {
     key: 'content',
     label: '内容管理',
     description: '把明显不该挂在广场上的帖子拿下来。发帖本身不需要审核。',
+    // 同上：页面已建好，入口等 B15 收尾。
     href: MODERATION_PATHS.content,
-    available: true,
+    available: false,
     brick: 'B15'
   }
 ]
