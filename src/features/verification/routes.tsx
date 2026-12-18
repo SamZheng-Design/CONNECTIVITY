@@ -6,6 +6,7 @@
  * POST /verify/company            提交企业认证
  * POST /verify/operators          授权经办人
  * POST /verify/operators/revoke   撤销经办人
+ * POST /verify/onboard            办理开户（模拟的：点一下即视为办完）
  *
  * 表单提交成功后一律跳转（303），所以刷新页面不会重复提交。
  * 表单填错时原页重新显示，带着填过的内容和出错提示，状态码 422。
@@ -30,13 +31,17 @@ import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import { RETURN_TO_PARAMETER, sanitizeReturnTo, withReturnTo } from '../../platform/return-to'
 import type { Viewer } from '../../platform/viewer'
+import { getEsignProvider } from '../../providers/esign'
 import { getIdentityProvider } from '../../providers/identity'
+import { getPaymentProvider } from '../../providers/payment'
 import type { CompanyDraft } from './components/CompanyForm'
 import type { PersonDraft } from './components/PersonForm'
 import { resolveVerifyNotice } from './notices'
 import type { VerifyNoticeKey } from './notices'
+import { completeOnboarding, getOnboardingState } from './onboard.service'
+import type { OnboardingBlock, OnboardingProviders } from './onboard.service'
 import { VerifyPage } from './pages/VerifyPage'
-import { VERIFY_PATHS } from './paths'
+import { ONBOARD_STEP, STEP_PARAMETER, VERIFY_PATHS } from './paths'
 import { creditCodeSchema, idNumberSchema, legalNameSchema, representativeNameSchema } from './schema'
 import { getVerificationState, submitCompanyVerification, submitPersonVerification } from './service'
 import type { SubmitBlock, SubmitResult } from './service'
@@ -62,6 +67,11 @@ function usableReturnTo(value: string | null | undefined): string | null {
   return safe === null || safe.startsWith(VERIFY_PATHS.verify) ? null : safe
 }
 
+/** 办开户要用到的两家外部服务。 */
+function onboardingProviders(): OnboardingProviders {
+  return { esign: getEsignProvider(), payment: getPaymentProvider() }
+}
+
 /** 取出认证页需要的全部数据，输出页面。 */
 async function showPage(
   context: Context<AppEnv>,
@@ -77,6 +87,7 @@ async function showPage(
       viewer={viewer}
       unreadCount={visitOf(context).unreadCount}
       state={state}
+      onboarding={getOnboardingState(viewer, onboardingProviders())}
       representatives={representatives}
       maxOperators={MAX_OPERATORS_PER_COMPANY}
       returnTo={extras.returnTo}
@@ -149,8 +160,12 @@ verificationRoutes.get(VERIFY_PATHS.verify, async (context) => {
     return loginRedirect(context)
   }
   const returnTo = usableReturnTo(context.req.query(RETURN_TO_PARAMETER))
-  // 被带来认证、而当前身份其实已经够了（例如刚切换到一个已实名的身份）：直接回到原处。
-  if (returnTo !== null && viewer.acting.level !== 'registered') {
+  // 被带来办一步、而当前身份其实已经够了（例如刚切换到一个级别够的身份）：直接回到原处。
+  // 来办开户的，要已开户才算够；来办认证的，不是“已注册”就算够。
+  const level = viewer.acting.level
+  const enough =
+    context.req.query(STEP_PARAMETER) === ONBOARD_STEP ? level === 'onboarded' : level !== 'registered'
+  if (returnTo !== null && enough) {
     return context.redirect(returnTo, 302)
   }
   return showPage(context, viewer, {
@@ -311,4 +326,30 @@ verificationRoutes.post(VERIFY_PATHS.operatorRevoke, async (context) => {
     case 'not_found':
       throw notFoundError()
   }
+})
+
+/** 开户没办成时页面顶部说什么。“已经开过户”不在这里：那等于办成了，直接回原处。 */
+const ONBOARD_BLOCK_NOTICES: Record<Exclude<OnboardingBlock, 'done'>, NoticeMessage> = {
+  unverified: { tone: 'error', title: '先完成认证，再办开户。', text: '级别一级一级升。' },
+  operator: { tone: 'error', title: '只有管理员可以替这家企业办理开户。' },
+  unavailable: {
+    tone: 'warning',
+    title: '开户现在办不了。',
+    text: '真实的电子签和支付机构开户流程还没有接入。'
+  }
+}
+
+verificationRoutes.post(VERIFY_PATHS.onboard, async (context) => {
+  const viewer = viewerOf(context)
+  if (viewer === null) {
+    return loginFirst(context)
+  }
+  const form = await readForm(context)
+  const returnTo = usableReturnTo(form(RETURN_TO_PARAMETER))
+  const result = await completeOnboarding(context.env.DB, viewer, onboardingProviders(), operationOf(context))
+  // 办成了，或者其实早就办过了：有原处就回原处（他是为了签字、出资、收款才来的），没有就留在认证页。
+  if (result.status === 'onboarded' || result.block === 'done') {
+    return returnTo === null ? done(context, 'onboarded') : context.redirect(returnTo, SEE_OTHER)
+  }
+  return showPage(context, viewer, { returnTo, notice: ONBOARD_BLOCK_NOTICES[result.block] }, UNPROCESSABLE)
 })

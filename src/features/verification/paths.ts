@@ -13,5 +13,14 @@ export const VERIFY_PATHS = {
   /** 授权经办人（提交表单）。 */
   operators: `${GATE_PATHS.verify}/operators`,
   /** 撤销经办人（提交表单）。 */
-  operatorRevoke: `${GATE_PATHS.verify}/operators/revoke`
+  operatorRevoke: `${GATE_PATHS.verify}/operators/revoke`,
+  /** 办理开户（提交表单）。 */
+  onboard: `${GATE_PATHS.verify}/onboard`
 } as const
+
+/**
+ * 认证页的网址参数：这一趟是来办哪一步的。
+ * 门槛把只实名、还没开户的人带过来时带着 step=onboard（见 src/platform/gate.ts）。
+ */
+export const STEP_PARAMETER = 'step'
+export const ONBOARD_STEP = 'onboard'

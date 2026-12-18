@@ -12,6 +12,7 @@ import {
   maskIdNumber,
   VERIFICATION_WINDOW_LIMIT
 } from '../../../src/features/verification/schema'
+import { getOnboardingState } from '../../../src/features/verification/onboard.service'
 import { getVerificationState } from '../../../src/features/verification/service'
 import { parseField } from '../../../src/platform/forms'
 import type { Viewer } from '../../../src/platform/viewer'
@@ -840,6 +841,10 @@ describe('认证页的两种少见情况（直接输出页面来看）', () => {
         viewer,
         unreadCount: 0,
         state: await getVerificationState(env.DB, viewer, { simulated }),
+        onboarding: getOnboardingState(viewer, {
+          esign: { name: 'test', simulated },
+          payment: { name: 'test', simulated }
+        }),
         representatives: [],
         maxOperators: MAX_OPERATORS_PER_COMPANY,
         returnTo: null,

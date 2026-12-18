@@ -501,15 +501,30 @@ describe('只有当事方本人签得了', () => {
     expect((await publish(projectId, ownerPerson.cookie)).status).toBe(303)
     expect((await generate(projectId, ownerPerson.cookie)).status).toBe(303)
 
-    const response = await sign(projectId, cookie, await contractOf(projectId, subjectId))
-    // 被门槛挡住：开户的入口还没开，当场说清楚，而不是签成功。
-    expect(response.status).toBe(403)
-    expect(await response.text()).toContain('已开户')
-    const row = await database
-      .prepare(`SELECT status FROM contracts WHERE project_id = ?`)
-      .bind(projectId)
-      .first<{ status: string }>()
-    expect(row?.status).toBe('pending')
+    const contractId = await contractOf(projectId, subjectId)
+    const response = await sign(projectId, cookie, contractId)
+    // 被门槛挡住：没有签成，而是被带去办开户，并记着办完回到合约这一页。
+    expect(response.status).toBe(303)
+    const contractsPage = `/p/${projectId}/contracts`
+    expect(response.headers.get('location')).toBe(
+      `/verify?step=onboard&next=${encodeURIComponent(contractsPage)}`
+    )
+    const statusOf = async (): Promise<string | undefined> =>
+      (
+        await database
+          .prepare(`SELECT status FROM contracts WHERE id = ?`)
+          .bind(contractId)
+          .first<{ status: string }>()
+      )?.status
+    expect(await statusOf()).toBe('pending')
+
+    // 走真实的入口办完开户：回到合约页，这一次签得了。
+    // 这一段不直接改库——它守着的正是「一个新注册的人能从头走到签字」这条路是通的。
+    const onboarded = await postForm(env, '/verify/onboard', { next: contractsPage }, cookie)
+    expect(onboarded.status).toBe(303)
+    expect(onboarded.headers.get('location')).toBe(contractsPage)
+    expect((await sign(projectId, cookie, contractId)).status).toBe(303)
+    expect(await statusOf()).toBe('signed')
   })
 })
 

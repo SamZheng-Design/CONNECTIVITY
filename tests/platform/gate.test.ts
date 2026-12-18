@@ -49,6 +49,7 @@ function build(viewer: Viewer | null): Hono<AppEnv> {
   app.post('/thing/submit', (context) => requireLevel(context, 'verified', '/thing') ?? context.text('ok'))
   app.post('/bare', (context) => requireLevel(context, 'verified') ?? context.text('ok'))
   app.get('/sign', (context) => requireLevel(context, 'onboarded') ?? context.text('ok'))
+  app.post('/sign/submit', (context) => requireLevel(context, 'onboarded', '/sign') ?? context.text('ok'))
   app.get('/evil', (context) => requireLevel(context, 'verified', '//evil.example/x') ?? context.text('ok'))
   app.get('/create', (context) => requireAction(context, 'project.create') ?? context.text('ok'))
   app.get('/follow', (context) => requireAction(context, 'project.follow') ?? context.text('ok'))
@@ -65,8 +66,8 @@ async function go(
 }
 
 describe('requireLevel', () => {
-  it('两个去处与全站导航用的是同一份网址', () => {
-    expect(GATE_PATHS).toEqual({ signIn: '/login', verify: '/verify' })
+  it('三个去处：登录、认证、开户。开户也在认证页上办，多带一个参数说明这一趟是来办开户的', () => {
+    expect(GATE_PATHS).toEqual({ signIn: '/login', verify: '/verify', onboard: '/verify?step=onboard' })
   })
 
   it('不要求级别的事，谁都能做', async () => {
@@ -129,13 +130,19 @@ describe('requireLevel', () => {
     expect((await go(viewerAt('onboarded'), '/sign')).status).toBe(200)
   })
 
-  it('需要“已开户”而只是“已实名”：照实说不能做，以及开户随合约功能开放；不把人带到一个不存在的页面', async () => {
-    const result = await go(viewerAt('verified'), '/sign')
-    expect(result.status).toBe(403)
-    expect(result.location).toBeNull()
-    const body = JSON.parse(result.body) as { code: string; message: string }
-    expect(body.code).toBe('forbidden')
-    expect(body.message).toContain('已开户')
+  it('需要“已开户”而只是“已实名”：带去办开户，并记下原处；不是一句“不能做”把人晾在那里', async () => {
+    expect(await go(viewerAt('verified'), '/sign')).toMatchObject({
+      status: 302,
+      location: '/verify?step=onboard&next=%2Fsign'
+    })
+  })
+
+  it('需要“已开户”的表单：跳转用 303，回去的是表单所在的那一页', async () => {
+    expect(await go(viewerAt('verified'), '/sign/submit', 'POST')).toMatchObject({
+      status: 303,
+      location: '/verify?step=onboard&next=%2Fsign'
+    })
+    expect((await go(viewerAt('onboarded'), '/sign/submit', 'POST')).status).toBe(200)
   })
 })
 

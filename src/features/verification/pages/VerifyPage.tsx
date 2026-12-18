@@ -2,7 +2,7 @@
  * 认证页。登录之后才能看。认证是给“当前身份”办的：个人办实名，企业办企业认证。
  *
  * 从上到下：当前身份和它的级别；办理（表单、审核中的申请、或者已经通过的结果）；
- * 三个级别各自能做什么；当前身份是企业时，它的代表名单和经办人授权。
+ * 开户；三个级别各自能做什么；当前身份是企业时，它的代表名单和经办人授权。
  */
 import type { Representative } from '../../auth'
 import { ACCESS_LEVEL_LABELS } from '../../../domain/permissions/levels'
@@ -21,10 +21,12 @@ import type { Viewer } from '../../../platform/viewer'
 import { CompanyForm } from '../components/CompanyForm'
 import type { CompanyDraft } from '../components/CompanyForm'
 import { LevelGuide } from '../components/LevelGuide'
+import { OnboardPanel } from '../components/OnboardPanel'
 import { OperatorsPanel } from '../components/OperatorsPanel'
 import { PersonForm } from '../components/PersonForm'
 import type { PersonDraft } from '../components/PersonForm'
 import { RequestCard } from '../components/RequestCard'
+import type { OnboardingState } from '../onboard.service'
 import { VERIFY_PATHS } from '../paths'
 import type { VerificationState } from '../service'
 
@@ -33,6 +35,8 @@ type VerifyPageProps = {
   /** 页头上的未读数。这一页自己拼 Visit，所以要单独传进来。 */
   unreadCount: number
   state: VerificationState
+  /** 当前身份的开户状态。 */
+  onboarding: OnboardingState
   /** 当前身份是企业时，它的全部代表；否则是空列表。 */
   representatives: Representative[]
   /** 一家企业最多可以有多少位经办人。 */
@@ -69,7 +73,9 @@ function Apply(props: VerifyPageProps) {
               ) : undefined
             }
           >
-            现在可以做需要“已实名”的事。签约、出资、收款还需要“已开户”，随合约功能开放。
+            {subject.level === 'onboarded'
+              ? '也已经开户：签约、出资、收款都可以做了。'
+              : '现在可以做需要“已实名”的事。签约、出资、收款还需要“已开户”，在下面办理。'}
           </Notice>
         </div>
         {latest !== null && <RequestCard request={latest} simulated={state.simulated} />}
@@ -229,8 +235,17 @@ export function VerifyPage(props: VerifyPageProps) {
         </Section>
 
         <Section
-          id="levels"
+          id="onboard"
           eyebrow="02"
+          title="开户"
+          description="电子签和支付机构开户。办完之后，这个身份升为“已开户”，可以签约、出资、收款。"
+        >
+          <OnboardPanel state={props.onboarding} subjectName={subject.name} returnTo={props.returnTo} />
+        </Section>
+
+        <Section
+          id="levels"
+          eyebrow="03"
           title="级别与能做的事"
           description="级别一级一级升。每升一级，多出一些能做的事。"
         >
@@ -240,7 +255,7 @@ export function VerifyPage(props: VerifyPageProps) {
         {isCompany && (
           <Section
             id="operators"
-            eyebrow="03"
+            eyebrow="04"
             title="代表与经办人"
             description="哪些人可以用这家企业的名义在平台上办事。"
           >

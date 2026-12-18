@@ -94,14 +94,17 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       '自己提交的申请不能自己审；同一个证件只能认证一个身份；一份申请只能被审一次',
       '认证页：当前身份的级别、办理入口、三个级别各自能做什么；企业的代表名单和经办人授权',
       '提交时记下原本在哪一页；通过之后认证页给出“回到之前那一页”',
-      '“已开户”这一级（电子签和支付机构开户）随合约、到位两块积木加入（B09、B11）'
+      '开户：已实名的身份在认证页上办理，升为“已开户”；企业只能由管理员办。现在是模拟的，点一下即视为办完',
+      '只有电子签和支付两家服务都是模拟实现时才允许点一下就办完；接入真实服务之后这个入口自己关上',
+      '签约、出资、收款被门槛拦下时带到这里，办完回到原来那一页'
     ],
     pages: [
       { path: '/verify', name: '认证', access: '已登录' },
       { path: '/verify/person', name: '提交个人实名（提交表单）', access: '已登录' },
       { path: '/verify/company', name: '提交企业认证（提交表单）', access: '企业的管理员' },
       { path: '/verify/operators', name: '授权经办人（提交表单）', access: '企业的管理员' },
-      { path: '/verify/operators/revoke', name: '撤销经办人（提交表单）', access: '企业的管理员' }
+      { path: '/verify/operators/revoke', name: '撤销经办人（提交表单）', access: '企业的管理员' },
+      { path: '/verify/onboard', name: '办理开户（提交表单）', access: '已实名；企业的管理员' }
     ],
     dataObjects: ['认证申请'],
     dependsOn: ['auth', 'platform', 'providers', 'domain-permissions', 'layouts', 'design'],
@@ -130,6 +133,10 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
         path: 'src/features/verification/review.service.ts',
         role: '业务流程 · 审核这一侧：列出申请、通过、驳回'
       },
+      {
+        path: 'src/features/verification/onboard.service.ts',
+        role: '业务流程 · 开户：能不能办、不能的原因、办理。现在是模拟的'
+      },
       { path: 'src/features/verification/repo.ts', role: '数据库访问 · 认证申请' },
       { path: 'src/features/verification/pages/VerifyPage.tsx', role: '认证页' },
       { path: 'src/features/verification/components/PersonForm.tsx', role: '个人实名的表单' },
@@ -137,6 +144,10 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/verification/components/SampleNumbers.tsx', role: '示例号码，整块标“示意”' },
       { path: 'src/features/verification/components/RequestCard.tsx', role: '一份申请的内容和状态' },
       { path: 'src/features/verification/components/LevelGuide.tsx', role: '三个级别各自的条件和能做的事' },
+      {
+        path: 'src/features/verification/components/OnboardPanel.tsx',
+        role: '开户那一块：可以办时给按钮，整块标“示意”；不能办时说清原因'
+      },
       {
         path: 'src/features/verification/components/OperatorsPanel.tsx',
         role: '企业的代表名单，授权和撤销经办人'
@@ -148,9 +159,11 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
       'tests/features/verification/schema.test.ts',
       'tests/features/verification/service.test.ts',
       'tests/features/verification/review.test.ts',
-      'tests/features/verification/routes.test.ts'
+      'tests/features/verification/routes.test.ts',
+      'tests/features/verification/onboard.test.ts'
     ],
     simulated: [
+      '开户是模拟的：不联系电子签服务商，也不联系支付机构，点一下即视为办完',
       '不接真实的实名和企业认证服务：资料不送到任何认证机构，一律由运营人员在后台人工审核',
       '认证页上给出示例号码，供看演示的人使用，不必填真实的证件号码'
     ]

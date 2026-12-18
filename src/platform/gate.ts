@@ -1,6 +1,6 @@
 /**
  * 门槛：一件事要求当前身份达到某个认证级别。没达到时不是简单地拒绝，
- * 而是带他去办下一步（登录，或者认证），并记下原处，办完之后回来。
+ * 而是带他去办下一步（登录、认证，或者开户），并记下原处，办完之后回来。
  * 对应 docs/PRE-SETTING.md 第 3.3 节。全站只有这一处，各功能在自己的入口调用它。
  *
  * 负责：按判定结果带人走，或者放行。
@@ -10,10 +10,8 @@ import type { Context } from 'hono'
 import { decideAccess } from '../domain/permissions/access'
 import { requiredLevelFor } from '../domain/permissions/actions'
 import type { GatedAction } from '../domain/permissions/actions'
-import { ACCESS_LEVEL_LABELS } from '../domain/permissions/levels'
 import type { AccessLevel } from '../domain/permissions/levels'
 import type { AppEnv } from './env'
-import { forbiddenError } from './errors'
 import { viewerOf } from './http'
 import { locationOf, withReturnTo } from './return-to'
 
@@ -22,7 +20,12 @@ export const GATE_PATHS = {
   /** 登录。 */
   signIn: '/login',
   /** 认证：个人实名、企业认证。 */
-  verify: '/verify'
+  verify: '/verify',
+  /**
+   * 开户：电子签和支付机构开户。办理的地方也在认证页上，
+   * 多带一个参数，说明这一趟是来办开户的——否则已实名的人一到认证页就会被原路送回去。
+   */
+  onboard: '/verify?step=onboard'
 } as const
 
 /**
@@ -35,8 +38,7 @@ export const GATE_PATHS = {
  * @param required 这件事要求的最低级别
  * @param returnTo 办完之后回到哪里。打开页面时不用传，默认回到当前这一页；
  *                 提交表单时要传那张表单所在的页面，因为“提交”这个网址本身回不去
- * @returns 达到了返回 null；没达到返回一个跳转：去登录，或者去认证
- * @throws AppError 需要“已开户”而当前身份只是“已实名”时。开户的入口随合约功能开放
+ * @returns 达到了返回 null；没达到返回一个跳转：去登录、去认证，或者去办开户
  */
 export function requireLevel(
   context: Context<AppEnv>,
@@ -57,10 +59,7 @@ export function requireLevel(
     case 'verify':
       return context.redirect(withReturnTo(GATE_PATHS.verify, back), status)
     case 'onboard':
-      throw forbiddenError(
-        `这件事需要当前身份达到“${ACCESS_LEVEL_LABELS.onboarded}”级别。`,
-        '电子签和支付开户随合约功能开放，届时可以办理。'
-      )
+      return context.redirect(withReturnTo(GATE_PATHS.onboard, back), status)
   }
 }
 

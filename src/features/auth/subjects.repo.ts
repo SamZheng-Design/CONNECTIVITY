@@ -152,6 +152,19 @@ export function markSubjectVerifiedStatement(
     .bind(subject.name, subject.nowIso, subject.id, ...exists.values)
 }
 
+/**
+ * 把一个主体的认证级别从“已实名”升为“已开户”。
+ * 只升已实名的：已注册的不能跳级，已经开户的不重复办。所以它改到 0 行就是没办成。
+ */
+export function markSubjectOnboardedStatement(
+  database: D1Database,
+  subject: { id: string; nowIso: string }
+): D1PreparedStatement {
+  return database
+    .prepare(`UPDATE subjects SET level = 'onboarded', updated_at = ? WHERE id = ? AND level = 'verified'`)
+    .bind(subject.nowIso, subject.id)
+}
+
 /** 一家企业的一位代表：管理员或经办人，以及他本人的称呼和认证级别。 */
 export type RepresentativeRow = {
   representation_id: string

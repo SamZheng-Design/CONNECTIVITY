@@ -13,7 +13,8 @@ const NOTICES = {
     title: '经办人已授权。',
     text: '对方下次打开页面时，身份菜单里就有这家企业。'
   },
-  operator_removed: { tone: 'success', title: '经办人已撤销。' }
+  operator_removed: { tone: 'success', title: '经办人已撤销。' },
+  onboarded: { tone: 'success', title: '开户已办完。', text: '现在可以签约、出资、收款。' }
 } as const satisfies Record<string, NoticeMessage>
 
 /** 可以用的提示的名字。 */

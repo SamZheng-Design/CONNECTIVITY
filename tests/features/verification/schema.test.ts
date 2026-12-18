@@ -245,7 +245,8 @@ describe('提示与网址', () => {
       person: '/verify/person',
       company: '/verify/company',
       operators: '/verify/operators',
-      operatorRevoke: '/verify/operators/revoke'
+      operatorRevoke: '/verify/operators/revoke',
+      onboard: '/verify/onboard'
     })
   })
 })

@@ -565,8 +565,11 @@ describe('说「我交了」只有本人做得了', () => {
     expect((await openAccount(projectId, owner.cookie)).status).toBe(303)
 
     const response = await deliver(projectId, landlord.cookie, '00000000-0000-4000-8000-000000000000')
-    expect(response.status).toBe(403)
-    expect(await response.text()).toContain('已开户')
+    // 没有交成，而是被带去办开户，并记着办完回到「到位」这一页。
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe(
+      `/verify?step=onboard&next=${encodeURIComponent(`/p/${projectId}/ledger`)}`
+    )
   })
 
   it('说明超过 200 字时当场拦住', async () => {
