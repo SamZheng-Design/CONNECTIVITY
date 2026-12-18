@@ -2,7 +2,7 @@
  * 全站导航条目的测试。
  *
  * 导航里列着还没建成的入口。这里把“入口开没开”和两件事绑在一起，防止它们走样：
- *   1. 入口是否开放，必须与它那块积木是否完成一致。
+ *   1. 还没开工的积木，不许有开放的入口。
  *   2. 开放的入口必须真的能打开；没开放的入口，页面上不能出现指向它的链接。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -65,14 +65,15 @@ describe('导航条目', () => {
 })
 
 describe('入口开没开，与积木和真实页面一致', () => {
-  it('入口是否开放，与它那块积木是否完成一致', () => {
-    const mismatched = ALL_ENTRIES.filter((entry) => {
+  // 和后台栏目是同一条规矩（docs/WORKFLOW.md DR-045）。
+  // 原来写的是「开放 ⟺ 积木已完成」，它要求把已经能用的页面标成「尚未开放」；
+  // 标签说的是「能不能用」，不是「那块积木做完没有」。
+  it('还没开工的积木，不许有开放的入口', () => {
+    const premature = ALL_ENTRIES.filter((entry) => {
       const brick = REGISTRY.bricks.find((candidate) => candidate.id === entry.brick)
-      return entry.available !== (brick?.status === 'built')
-    }).map(
-      (entry) => `${entry.key}: 入口${entry.available ? '已开放' : '未开放'}，积木 ${entry.brick} 的状态不符`
-    )
-    expect(mismatched).toEqual([])
+      return entry.available && brick?.status === 'planned'
+    }).map((entry) => `${entry.key}: 入口已开放，积木 ${entry.brick} 却还没开工`)
+    expect(premature).toEqual([])
   })
 
   it('开放的入口都能打开', async () => {

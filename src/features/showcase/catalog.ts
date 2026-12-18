@@ -46,12 +46,14 @@ export const CATALOG: CatalogSection[] = [
   {
     id: 'status',
     title: '标签与状态',
-    summary: '状态靠形状区分，不靠颜色。模拟的内容一律用斜纹的“示意”标出。',
+    summary:
+      '状态靠形状区分，不靠颜色。模拟的环节一律用斜纹的“示意”标出；演示示例一律在名字前面加 Demo。两个标记不混用。',
     files: [
       'src/design/ui/Mark.tsx',
       'src/design/ui/StatusTag.tsx',
       'src/design/ui/Tag.tsx',
-      'src/design/ui/Simulated.tsx'
+      'src/design/ui/Simulated.tsx',
+      'src/design/ui/Demo.tsx'
     ]
   },
   {

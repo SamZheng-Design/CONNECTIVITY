@@ -5,8 +5,9 @@
  * 不负责：入口长什么样（见 SiteHeader.tsx、SiteFooter.tsx）。
  *
  * 还没建成的入口也列在这里，但 available 为 false：页面上显示为“尚未开放”，不输出链接，不留死链。
- * 对应的积木完成后，把 available 改成 true。自动测试会核对两件事：
- * 入口是否开放，必须与它那块积木是否完成一致；开放的入口必须真的能打开。
+ * 页面建好、能用了，就把 available 改成 true。标签说的是“能不能用”，不是“那块积木做完没有”
+ * （docs/WORKFLOW.md DR-045）。自动测试会核对两件事：
+ * 还没开工的积木不许有开放的入口；开放的入口必须真的能打开。
  */
 
 import { GATE_PATHS } from '../platform/gate'
@@ -32,7 +33,7 @@ export const SITE_NAVIGATION: NavigationEntry<SiteSection>[] = [
   { key: 'marketplace', label: 'Marketplace', href: '/marketplace', available: true, brick: 'B10' },
   { key: 'track-record', label: 'Track record', href: '/track-record', available: true, brick: 'B13' },
   { key: 'plaza', label: '广场', href: '/plaza', available: true, brick: 'B14' },
-  { key: 'about', label: '关于', href: '/about', available: false, brick: 'B15' }
+  { key: 'about', label: '关于', href: '/about', available: true, brick: 'B15' }
 ]
 
 /** 页头右侧的登录入口。 */

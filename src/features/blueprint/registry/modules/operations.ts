@@ -11,15 +11,15 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
     name: '运营后台',
     summary: 'DeepConnect 运营人员的工作台。',
     bricks: ['B03', 'B04', 'B15'],
-    status: 'building',
+    status: 'built',
     directory: 'src/features/admin',
     responsibilities: [
       '只有运营人员能进：没登录的带去登录；登录了但不是运营人员的一律返回“页面不存在”',
       '认证审核：按状态列出申请，逐份查看，通过或写明原因驳回（B03）',
       '后台首页列出全部栏目和各自开没开；没开放的不是链接',
       '模板管理：维护 Sector、BU、SBU 和模板版本（B04 加入）',
-      '上架审核：决定项目能否进入 Marketplace（B15 加入）',
-      '内容管理：广场动态、关于页（B15 加入）'
+      '上架审核：把不该挂在 Marketplace 橱窗里的项目拿下来，拿错了再放回去（B15 加入）',
+      '内容管理：把不该挂在广场上的帖子拿下来（B15 加入）'
     ],
     pages: [
       { path: '/admin', name: '后台首页', access: '运营人员' },
@@ -112,8 +112,8 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
   defineModule({
     id: 'seed',
     systemId: 'operations',
-    name: '样板数据',
-    summary: '一个真实口径的样板项目的全部数据。基座阶段不存在，全部积木完成后才接入。',
+    name: '演示数据',
+    summary: '一组演示数据：生意库模板、各类参与方、铺满各阶段的项目、广场帖子。全部带演示标记。',
     bricks: ['B16'],
     status: 'planned',
     directory: 'seed',

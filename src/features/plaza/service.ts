@@ -52,6 +52,8 @@ export type PostView = {
   subjectId: string
   subjectName: string
   subjectKind: 'person' | 'company'
+  /** 发帖的是不是演示主体。演示帖子的标题前面带「Demo」标记。 */
+  demo: boolean
   title: string
   body: string
   status: PostStatusValue
@@ -76,6 +78,7 @@ function toView(row: PostRow, mySubjectIds: string[]): PostView {
     subjectName: row.subject_name,
     // subjects.kind 有 CHECK 约束，只会是这两个词（DR-017）。
     subjectKind: row.subject_kind as 'person' | 'company',
+    demo: row.subject_is_demo === 1,
     title: row.title,
     body: row.body,
     status: row.status,

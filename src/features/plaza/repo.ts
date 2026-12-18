@@ -16,6 +16,8 @@ export type PostRow = {
   subject_id: string
   subject_name: string
   subject_kind: string
+  /** 发帖的主体是不是演示主体。0 或 1。 */
+  subject_is_demo: number
   title: string
   body: string
   project_id: string | null
@@ -29,7 +31,7 @@ export type PostRow = {
 }
 
 const POST_COLUMNS = `t.id AS id, t.kind AS kind, t.subject_id AS subject_id,
-              s.name AS subject_name, s.kind AS subject_kind,
+              s.name AS subject_name, s.kind AS subject_kind, s.is_demo AS subject_is_demo,
               t.title AS title, t.body AS body,
               t.project_id AS project_id, p.name AS project_name, p.code AS project_code,
               t.role_id AS role_id, o.name AS role_name, o.category AS role_category,

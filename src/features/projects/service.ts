@@ -92,6 +92,8 @@ export type ProjectCard = {
    * 页面上这几项要一起判空，不能单看某一项。
    */
   template: ProjectTemplateRef | null
+  /** 是不是演示项目。演示项目的名字前面带「Demo」标记。 */
+  demo: boolean
   publishedAt: string | null
   /** 看这张卡片的人在这个项目里是什么身份。不涉及某个人时为 null。 */
   myRole: ProjectRole | null
@@ -221,6 +223,7 @@ function toCard(row: ProjectWithContextRow, myRole: ProjectRole | null = null): 
     metricLabel: STAGE_METRIC_LABELS[stage],
     initiatorName: row.initiator_name,
     template: toTemplateRef(row),
+    demo: row.is_demo === 1,
     publishedAt: row.published_at,
     myRole
   }

@@ -2,7 +2,8 @@
  * 平台首页。打开网站第一眼看到的就是它。
  *
  * 从上到下：平台是什么、访问者现在该做的那一件事；项目流；协作怎样进行；平台的入口以及各自开没开。
- * 项目流列的是公开的项目；平台上还没有公开项目时是空状态，不放编出来的项目。
+ * 项目流列的是公开的项目；平台上还没有公开项目时是空状态。
+ * 演示项目照常排在里面，名字前面带 Demo 标记（docs/PRE-SETTING.md 第 1.6 节）。
  */
 import { ButtonLink } from '../../../design/ui/Button'
 import { Notice } from '../../../design/ui/Notice'
@@ -75,8 +76,9 @@ export function HomePage(props: HomePageProps) {
           aside={<IntroAction action={view.action} />}
         />
         <div class="mt-8 max-w-3xl">
-          <Notice title="平台正在分块建设。">
-            现在开放的是注册登录、账户与身份、认证。项目、生意库等栏目建成一个、打开一个，开没开见本页最下面的“平台入口”。
+          <Notice title="这是演示版本。">
+            短信验证码、实名核验、电子签、支付与项目账户都是模拟的，页面上用斜纹的“示意”标出。名字前面带 Demo
+            标记的项目、参与方和帖子是演示示例，用来展示平台怎样运转，不是真实在发生的交易。
           </Notice>
         </div>
       </div>
@@ -112,12 +114,13 @@ export function HomePage(props: HomePageProps) {
         {/*
           最近分账是首页上最硬的一块：别的部分都在说平台能做什么，
           只有这里说的是**平台上真的分出过钱**。
+          所以演示项目的分账在这里必须带着 Demo 标记：样品不能冒充业绩。
         */}
         <Section
           id="settlements"
           eyebrow="03"
           title="最近分账"
-          description="已经按合约把钱分到各方手上的那几期。没分过就是空的，不摆样品。"
+          description="已经按合约把钱分到各方手上的那几期。带 Demo 标记的是演示项目的分账，不是真实业绩。"
         >
           <RecentSettlements settlements={props.settlements} href={props.paths.trackRecord} />
         </Section>

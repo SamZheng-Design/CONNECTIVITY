@@ -46,9 +46,18 @@ function yuan(value: number): number {
 
 type Person = { cookie: string; subjectId: string }
 
-/** 注册一个已实名、已开户的人。收款要求「已开户」。 */
-async function onboardedPerson(legalName: string): Promise<Person> {
+/**
+ * 注册一个已实名、已开户的人。收款要求「已开户」。
+ * demo 为 true 时先把他的手机号登记进演示名单：他就是演示主体，他发起的项目就是演示项目。
+ */
+async function onboardedPerson(legalName: string, demo = false): Promise<Person> {
   const phone = nextPhone()
+  if (demo) {
+    await database
+      .prepare('INSERT INTO demo_phones (phone, note, created_at) VALUES (?, ?, ?)')
+      .bind(phone, '测试用的演示号码', '2026-12-18T04:00:00.000Z')
+      .run()
+  }
   const cookie = await signInVerifiedPerson(env, phone, staffCookie, {
     legalName,
     idNumber: sampleIdNumber()
@@ -172,13 +181,17 @@ async function rate(
  * 摆一个**走到分账**的项目：房东固定 8 万（成本段），投资人分剩下的。
  * 一期已结算，所以这个项目里的履约记录才算数。
  */
-async function settledProject(name: string): Promise<{
+async function settledProject(
+  name: string,
+  demo = false
+): Promise<{
   projectId: string
   owner: Person
   landlord: Person
   investor: Person
 }> {
-  const owner = await onboardedPerson('发起人')
+  // 项目是不是演示的，只看发起方（migrations/0020_demo.sql）。另外两位照常是普通人。
+  const owner = await onboardedPerson('发起人', demo)
   const projectId = await newProject(owner.cookie, name)
   const landlordRole = await addRole(projectId, {
     name: '房东',
@@ -567,6 +580,80 @@ describe('Track record：这个平台上真的分出过钱吗', () => {
     expect(page).toContain(`data-completed-project="${ready.projectId}"`)
     // 收入 30 万、成本 10 万 → 房东 8 万 + 投资人 20 万 = 28 万。
     expect(page).toContain('data-totals="true"')
+  })
+
+  /**
+   * 演示项目走的是同一套流程，也会分账。但那是为了展示功能跑出来的，不是业绩
+   * （docs/PRE-SETTING.md 第 1.6 节）。这一页回答的是「平台上真的分出过钱吗」，
+   * 演示的钱混进来一分，这个问题的答案就是假的。
+   */
+  it('演示项目分的钱不计入平台累计，单独列一栏，两边的数不相加', async () => {
+    /** 从某个标记往后，读出紧跟着的那四个累计数。 */
+    const totalsAfter = (page: string, marker: string) => {
+      const block = page.slice(page.indexOf(marker))
+      const read = (pattern: RegExp): number => Number(pattern.exec(block)?.[1] ?? Number.NaN)
+      return {
+        cents: read(/data-money="(\d+)"/),
+        projects: read(/data-settled-projects="(\d+)"/),
+        periods: read(/data-settled-periods="(\d+)"/),
+        parties: read(/data-parties="(\d+)"/)
+      }
+    }
+
+    // 先放一个真实的，再记下平台累计。此时库里一个演示项目都没有：演示那一栏整个不出现。
+    const real = await settledProject('真实的一单')
+    const before = await (await getPage(env, '/track-record')).text()
+    const realBefore = totalsAfter(before, 'data-totals="true"')
+    expect(realBefore.projects).toBeGreaterThan(0)
+    expect(realBefore.cents).toBeGreaterThan(0)
+    expect(before).not.toContain('data-demo-totals')
+    expect(before).not.toContain('data-demo="tag"')
+    expect(before).toContain('只计已经执行过分配的项目。')
+
+    // 再放一个演示的，走完同样的一期。
+    const demo = await settledProject('演示的一单', true)
+    const after = await (await getPage(env, '/track-record')).text()
+
+    // 平台累计四个数一个都没动。
+    expect(totalsAfter(after, 'data-totals="true"')).toEqual(realBefore)
+    expect(after).toContain('演示项目单独列在最下面，不计入这里。')
+
+    // 演示那一栏出现了，数的正是这一个项目，和台账上记的分配额一分不差。
+    const paid = await database
+      .prepare(
+        `SELECT SUM(amount_cents) AS total FROM ledger_entries WHERE kind = 'payout' AND project_id = ?`
+      )
+      .bind(demo.projectId)
+      .first<{ total: number }>()
+    expect(paid?.total ?? 0).toBeGreaterThan(0)
+    expect(totalsAfter(after, 'data-demo-totals="true"')).toEqual({
+      cents: paid?.total,
+      projects: 1,
+      periods: 1,
+      parties: 2
+    })
+    expect(after).toContain('演示数据，不是业绩。')
+
+    // 两个项目各在各的名单里：真实的不带标记，演示的带。
+    const rowOf = (projectId: string): string => {
+      const start = after.indexOf(`data-completed-project="${projectId}"`)
+      return after.slice(start, after.indexOf('data-completed-project="', start + 1) >>> 0)
+    }
+    const demoList = after.indexOf('data-completed="demo"')
+    expect(demoList).toBeGreaterThan(-1)
+    expect(after.indexOf(`data-completed-project="${real.projectId}"`)).toBeLessThan(demoList)
+    expect(after.indexOf(`data-completed-project="${demo.projectId}"`)).toBeGreaterThan(demoList)
+    expect(rowOf(real.projectId)).not.toContain('data-demo="tag"')
+    expect(rowOf(demo.projectId)).toContain('data-demo="tag"')
+
+    // 首页的「最近分账」同样带着标记：样品不能冒充业绩。
+    const home = await (await getPage(env, '/')).text()
+    const homeRow = (projectId: string): string => {
+      const start = home.indexOf(`data-home-settlement="${projectId}"`)
+      return home.slice(start, home.indexOf('</li>', start))
+    }
+    expect(homeRow(demo.projectId)).toContain('data-demo="tag"')
+    expect(homeRow(real.projectId)).not.toContain('data-demo="tag"')
   })
 
   it('不登录也看得到 Track record 和公开名片', async () => {

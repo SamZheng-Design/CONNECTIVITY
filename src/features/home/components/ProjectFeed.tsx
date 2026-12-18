@@ -2,7 +2,7 @@
  * 首页的项目流：公开的项目，新发布的在前。
  *
  * 卡片本身由项目功能提供（src/features/projects），首页、生意库、个人看板用的是同一个，
- * 所以改卡片只改一处。平台上还没有公开项目时给空状态，不放样品。
+ * 所以改卡片只改一处。平台上还没有公开项目时给空状态。演示项目的卡片带 Demo 标记。
  */
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { ProjectCardGrid } from '../../projects'

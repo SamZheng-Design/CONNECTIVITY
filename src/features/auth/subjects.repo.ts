@@ -22,6 +22,9 @@ export type SubjectRow = {
  * 给一个手机号的账户建个人主体。这个账户已经有个人主体时什么也不做。
  * 账户按手机号现查，所以不管账户是这一批里刚建的还是早就有的，都能接上。
  * 只在登录那一批里使用：验证码不是被这一次请求用掉的，就什么都不做。
+ *
+ * 是不是演示主体在这里当场算出来：手机号在演示名单上就是（migrations/0020_demo.sql）。
+ * 数据库的触发器会核对这个标记，算错或者漏算，整条插入被拒绝。
  */
 export function insertPersonSubjectStatement(
   database: D1Database,
@@ -31,8 +34,9 @@ export function insertPersonSubjectStatement(
   return database
     .prepare(
       `INSERT OR IGNORE INTO subjects
-         (id, kind, name, level, owner_account_id, created_by_account_id, created_at, updated_at)
-       SELECT ?, 'person', ?, 'registered', accounts.id, accounts.id, ?, ?
+         (id, kind, name, level, owner_account_id, created_by_account_id, created_at, updated_at, is_demo)
+       SELECT ?, 'person', ?, 'registered', accounts.id, accounts.id, ?, ?,
+              EXISTS (SELECT 1 FROM demo_phones WHERE demo_phones.phone = accounts.phone)
          FROM accounts
         WHERE accounts.phone = ?
           AND EXISTS (SELECT 1 FROM login_codes WHERE id = ? AND consumed_session_id = ?)`
@@ -78,11 +82,22 @@ export function insertCompanySubjectStatement(
 ): D1PreparedStatement {
   return database
     .prepare(
+      // 最后一项是演示标记：建它的账户在演示名单上，它就是演示主体（migrations/0020_demo.sql）。
       `INSERT OR IGNORE INTO subjects
-         (id, kind, name, level, owner_account_id, created_by_account_id, created_at, updated_at)
-       VALUES (?, 'company', ?, 'registered', NULL, ?, ?, ?)`
+         (id, kind, name, level, owner_account_id, created_by_account_id, created_at, updated_at, is_demo)
+       VALUES (?, 'company', ?, 'registered', NULL, ?, ?, ?,
+               EXISTS (SELECT 1 FROM demo_phones AS d
+                         JOIN accounts AS a ON a.phone = d.phone
+                        WHERE a.id = ?))`
     )
-    .bind(subject.id, subject.name, subject.createdByAccountId, subject.createdAt, subject.createdAt)
+    .bind(
+      subject.id,
+      subject.name,
+      subject.createdByAccountId,
+      subject.createdAt,
+      subject.createdAt,
+      subject.createdByAccountId
+    )
 }
 
 /** 建立代表关系。只有当那个主体确实存在时才建立，所以可以紧跟在“新建企业主体”后面放进同一批。 */

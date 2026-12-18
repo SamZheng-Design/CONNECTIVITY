@@ -126,11 +126,13 @@ export type CardRow = {
   name: string
   kind: string
   level: string
+  /** 是不是演示主体。0 或 1。 */
+  is_demo: number
 }
 
 export async function findSubject(database: D1Database, subjectId: string): Promise<CardRow | null> {
   return await database
-    .prepare(`SELECT id, name, kind, level FROM subjects WHERE id = ?`)
+    .prepare(`SELECT id, name, kind, level, is_demo FROM subjects WHERE id = ?`)
     .bind(subjectId)
     .first<CardRow>()
 }
@@ -192,17 +194,31 @@ export type PlatformTotals = {
   subjects: number
 }
 
-export async function readPlatformTotals(database: D1Database): Promise<PlatformTotals> {
+/**
+ * 真实项目和演示项目**分开数**，一次只数一边（docs/PRE-SETTING.md 第 1.6 节）。
+ *
+ * 这一页回答的是「平台上真的分出过钱吗」。演示项目的分账是为了展示功能跑出来的，
+ * 混进来一分钱，这个问题的答案就是假的。所以没有「全部加起来」这个口径。
+ */
+export async function readPlatformTotals(database: D1Database, demo: boolean): Promise<PlatformTotals> {
+  const flag = demo ? 1 : 0
   const row = await database
     .prepare(
       `SELECT
-         (SELECT COUNT(DISTINCT project_id) FROM settlement_periods WHERE status = 'settled')
-           AS settled_projects,
-         (SELECT COUNT(*) FROM settlement_periods WHERE status = 'settled') AS settled_periods,
-         (SELECT COALESCE(SUM(amount_cents), 0) FROM ledger_entries WHERE kind = 'payout')
-           AS distributed_cents,
-         (SELECT COUNT(DISTINCT subject_id) FROM payout_lines) AS subjects`
+         (SELECT COUNT(DISTINCT d.project_id) FROM settlement_periods AS d
+            JOIN projects AS p ON p.id = d.project_id
+           WHERE d.status = 'settled' AND p.is_demo = ?) AS settled_projects,
+         (SELECT COUNT(*) FROM settlement_periods AS d
+            JOIN projects AS p ON p.id = d.project_id
+           WHERE d.status = 'settled' AND p.is_demo = ?) AS settled_periods,
+         (SELECT COALESCE(SUM(e.amount_cents), 0) FROM ledger_entries AS e
+            JOIN projects AS p ON p.id = e.project_id
+           WHERE e.kind = 'payout' AND p.is_demo = ?) AS distributed_cents,
+         (SELECT COUNT(DISTINCT l.subject_id) FROM payout_lines AS l
+            JOIN projects AS p ON p.id = l.project_id
+           WHERE p.is_demo = ?) AS subjects`
     )
+    .bind(flag, flag, flag, flag)
     .all<PlatformTotals>()
   // 四个标量子查询恒有一行，不写兜底分支（DR-017）。
   return row.results[0] as PlatformTotals
@@ -213,6 +229,8 @@ export type CompletedRow = {
   project_id: string
   project_name: string
   project_code: string
+  /** 是不是演示项目。0 或 1。 */
+  is_demo: number
   periods: number
   distributed_cents: number
   parties: number
@@ -222,6 +240,7 @@ export async function listCompleted(database: D1Database): Promise<CompletedRow[
   const result = await database
     .prepare(
       `SELECT p.id AS project_id, p.name AS project_name, p.code AS project_code,
+              p.is_demo AS is_demo,
               COUNT(DISTINCT d.id) AS periods,
               COALESCE(SUM(l.amount_cents), 0) AS distributed_cents,
               COUNT(DISTINCT l.subject_id) AS parties

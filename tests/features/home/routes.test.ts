@@ -62,7 +62,7 @@ describe('GET / 平台首页（没登录）', () => {
 
   it('照实说现状：三块内容都是空状态，一条编出来的数据都没有', async () => {
     const page = await anonymousHome()
-    expect(page).toContain('平台正在分块建设。')
+    expect(page).toContain('这是演示版本。')
 
     // 首页上有三块是「有数据才显示」的：项目流、广场最新供需、最近分账。
     // 库是空的时候，三块都得是空状态——**一块都不许摆样品**。

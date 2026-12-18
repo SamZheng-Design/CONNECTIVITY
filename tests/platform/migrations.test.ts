@@ -150,7 +150,7 @@ describe('迁移建出来的表', () => {
     expect(new Set(REQUIRED_TABLES).size).toBe(REQUIRED_TABLES.length)
   })
 
-  it('操作记录、生意库、项目、参与的触发器都在', async () => {
+  it('操作记录、生意库、项目、参与、演示标记的触发器都在', async () => {
     const rows = await database
       .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
       .all<{ name: string }>()
@@ -169,6 +169,8 @@ describe('迁移建出来的表', () => {
       'contributions_amount_frozen',
       'contributions_no_delete',
       'contributions_verified_is_final',
+      'demo_phones_no_delete',
+      'demo_phones_phone_is_final',
       'invite_role_must_match_project',
       'ledger_entries_no_delete',
       'ledger_entries_no_update',
@@ -200,6 +202,8 @@ describe('迁移建出来的表', () => {
       'project_events_no_delete',
       'project_events_no_update',
       'project_listings_no_delete',
+      'projects_demo_is_final',
+      'projects_demo_must_match_initiator',
       'projects_no_delete',
       'projects_template_must_be_published',
       'projects_terminated_is_final',
@@ -211,6 +215,8 @@ describe('迁移建出来的表', () => {
       'signature_contract_must_be_pending',
       'signatures_no_delete',
       'signatures_no_update',
+      'subjects_demo_is_final',
+      'subjects_demo_must_match_account',
       'subscription_must_not_exceed_total',
       'subscription_offer_must_be_open',
       'subscriptions_no_update',

@@ -53,7 +53,7 @@ export function StructureSection(props: StructureSectionProps) {
 
       <Specimen
         name="平台导航的入口"
-        note="还没建成的入口在页头里显示为“尚未开放”，不是链接。对应的积木完成后才打开。"
+        note="还没建成的入口在页头里显示为“尚未开放”，不是链接。页面建好、能用了才打开。"
       >
         <ul class="border-t border-line text-sm" data-navigation-status>
           {props.navigation.map((entry) => (

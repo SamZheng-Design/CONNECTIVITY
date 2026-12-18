@@ -41,5 +41,6 @@ export const REQUIRED_TABLES: readonly string[] = [
   'plaza_posts',
   'notifications',
   'project_listings',
-  'ledger_entries'
+  'ledger_entries',
+  'demo_phones'
 ]

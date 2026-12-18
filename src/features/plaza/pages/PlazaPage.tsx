@@ -146,7 +146,7 @@ export function PlazaPage(props: PlazaPageProps) {
           {open.length === 0 ? (
             <EmptyState
               title="广场上还没有人发帖。"
-              description="这一页宁可空着，也不摆编出来的供需——看到假帖子的人，下次就不会再来了。"
+              description="手上有东西的发「我有」，缺某一方的发「我要」。演示示例会带着 Demo 标记出现在这里，和真实的帖子分得开。"
             />
           ) : (
             <div class="space-y-3" data-plaza-open="true">

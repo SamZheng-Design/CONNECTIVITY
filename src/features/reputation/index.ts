@@ -21,6 +21,8 @@ export type {
   RatingView,
   RatingWriteResult,
   TrackLine,
-  TrackRecordView
+  TrackProject,
+  TrackRecordView,
+  TrackTotals
 } from './service'
 export { REPUTATION_FAILURES, REPUTATION_NOTICES, resolveReputationNotice } from './notices'

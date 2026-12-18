@@ -239,6 +239,23 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
     ]
   }),
   defineModule({
+    id: 'deploy',
+    systemId: 'engineering',
+    name: '部署',
+    summary: '把站点放到线上，得到一个可以分享的链接。还没开工：先把演示数据铺好，再选部署方式。',
+    bricks: ['B17'],
+    status: 'planned',
+    directory: 'deploy',
+    responsibilities: [
+      '选定部署方式：放在自己的 Cloudflare 账号下，还是由平台托管',
+      '创建线上数据库并执行全部迁移',
+      '线上核对本地验证不了的几项：真实域名下的登录凭证、线上数据库的写入、冒烟检查',
+      '对外分享之前处理好模拟验证码：现在任何人拿到链接都能用任意手机号登录'
+    ],
+    dependsOn: ['ops', 'build', 'seed'],
+    simulated: ['短信验证码是模拟的：部署给外部的人看之前必须先处理']
+  }),
+  defineModule({
     id: 'build',
     systemId: 'engineering',
     name: '构建与配置',

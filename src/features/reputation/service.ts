@@ -39,6 +39,7 @@ import {
   readPlatformTotals,
   upsertRatingStatement
 } from './repo'
+import type { PlatformTotals } from './repo'
 
 /** 一次写入的结果。 */
 export type RatingWriteResult =
@@ -71,6 +72,8 @@ export type CardView = {
   subjectId: string
   name: string
   kind: 'person' | 'company'
+  /** 是不是演示主体。演示主体的名片上带「Demo」标记。 */
+  demo: boolean
   /** 实名过没有。没实名的人名片上不显示分数。 */
   verified: boolean
   reputation: Reputation
@@ -139,6 +142,7 @@ export async function getCard(database: D1Database, subjectId: string): Promise<
     subjectId: subject.id,
     name: subject.name,
     kind: subject.kind as 'person' | 'company',
+    demo: subject.is_demo === 1,
     verified: subject.level !== 'registered',
     reputation,
     // 两处 category 都带着数据库的 CHECK 约束，不写认不出来的兜底分支（DR-017）。
@@ -161,19 +165,33 @@ export async function getCard(database: D1Database, subjectId: string): Promise<
 }
 
 /** Track record 那一页的内容。 */
-export type TrackRecordView = {
+/** 一组累计数。 */
+export type TrackTotals = {
   settledProjects: number
   settledPeriods: number
   distributedCents: number
   parties: number
-  completed: {
-    projectId: string
-    projectName: string
-    projectCode: string
-    periods: number
-    distributedCents: number
-    parties: number
-  }[]
+}
+
+/** Track record 上的一个分过钱的项目。 */
+export type TrackProject = {
+  projectId: string
+  projectName: string
+  projectCode: string
+  periods: number
+  distributedCents: number
+  parties: number
+}
+
+/**
+ * Track record 那一页的数据。
+ *
+ * 顶层的四个数和 completed **只算真实项目**。演示项目单独放在 demo 里：
+ * 它们是为了展示功能跑出来的，不是业绩，两边不相加。
+ */
+export type TrackRecordView = TrackTotals & {
+  completed: TrackProject[]
+  demo: TrackTotals & { completed: TrackProject[] }
 }
 
 /**
@@ -185,21 +203,34 @@ export type TrackRecordView = {
  * 都不在这一页——那些数字好看但不说明问题，一个项目签完约黄掉是常事。
  */
 export async function getTrackRecord(database: D1Database): Promise<TrackRecordView> {
-  const [totals, completed] = await Promise.all([readPlatformTotals(database), listCompleted(database)])
+  const [real, demo, completed] = await Promise.all([
+    readPlatformTotals(database, false),
+    readPlatformTotals(database, true),
+    listCompleted(database)
+  ])
+
+  const totalsOf = (row: PlatformTotals): TrackTotals => ({
+    settledProjects: row.settled_projects,
+    settledPeriods: row.settled_periods,
+    distributedCents: row.distributed_cents,
+    parties: row.subjects
+  })
+  const projectsOf = (flag: number): TrackProject[] =>
+    completed
+      .filter((row) => row.is_demo === flag)
+      .map((row) => ({
+        projectId: row.project_id,
+        projectName: row.project_name,
+        projectCode: row.project_code,
+        periods: row.periods,
+        distributedCents: row.distributed_cents,
+        parties: row.parties
+      }))
 
   return {
-    settledProjects: totals.settled_projects,
-    settledPeriods: totals.settled_periods,
-    distributedCents: totals.distributed_cents,
-    parties: totals.subjects,
-    completed: completed.map((row) => ({
-      projectId: row.project_id,
-      projectName: row.project_name,
-      projectCode: row.project_code,
-      periods: row.periods,
-      distributedCents: row.distributed_cents,
-      parties: row.parties
-    }))
+    ...totalsOf(real),
+    completed: projectsOf(0),
+    demo: { ...totalsOf(demo), completed: projectsOf(1) }
   }
 }
 

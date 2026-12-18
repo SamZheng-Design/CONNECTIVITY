@@ -8,6 +8,7 @@
  * 只列还开着的：关掉的帖子和被平台拿下来的帖子都不在这里，
  * 首页不该把人引到一条已经没人管的线索上。
  */
+import { DemoTag } from '../../../design/ui/Demo'
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { Tag } from '../../../design/ui/Tag'
 import type { HomePost } from '../service'
@@ -36,6 +37,7 @@ export function PlazaLatest(props: PlazaLatestProps) {
           <li class="border-b border-line py-3.5" data-home-post={post.id}>
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <Tag variant={post.kind === 'demand' ? 'outline' : 'soft'}>{post.kindLabel}</Tag>
+              {post.demo && <DemoTag />}
               <a
                 href={post.href}
                 class="text-sm text-ink underline-offset-4 hover:underline"

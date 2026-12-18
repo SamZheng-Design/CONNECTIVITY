@@ -4,6 +4,7 @@
  * 卡片上不出现编出来的经营数字：主数字要到对应的积木建成才有（B07 起）。
  * 现在只写明这个阶段的主数字说的是什么，不拿 0 充数。
  */
+import { DemoTag } from '../../../design/ui/Demo'
 import { Mark } from '../../../design/ui/Mark'
 import { StatusTag } from '../../../design/ui/StatusTag'
 import { Tag } from '../../../design/ui/Tag'
@@ -44,7 +45,8 @@ export function ProjectCard(props: ProjectCardProps) {
         )}
       </div>
 
-      <h3 class="mt-3 text-base font-medium tracking-tight">
+      <h3 class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-medium tracking-tight">
+        {card.demo && <DemoTag />}
         <a href={card.href} class="text-ink underline-offset-4 hover:underline">
           {card.name}
         </a>

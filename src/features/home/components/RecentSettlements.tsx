@@ -14,6 +14,7 @@
  *
  *   只列**公开项目**。仅邀请的项目连存在都不该让外人知道（R12）。
  */
+import { DemoTag } from '../../../design/ui/Demo'
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { Money } from '../../../design/ui/Money'
 import type { HomeSettlement } from '../service'
@@ -30,7 +31,7 @@ export function RecentSettlements(props: RecentSettlementsProps) {
       <div data-block="home/RecentSettlements">
         <EmptyState
           title="平台上还没有分过账"
-          description="项目走完一期经营、按合约把钱分给各方之后，会出现在这里。在那之前这一块是空的——没分过就是没分过，不摆样品。"
+          description="项目走完一期经营、按合约把钱分给各方之后，会出现在这里。在那之前这一块是空的——没分过就是没分过。"
         />
       </div>
     )
@@ -43,7 +44,8 @@ export function RecentSettlements(props: RecentSettlementsProps) {
             class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line py-3.5"
             data-home-settlement={item.projectId}
           >
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {item.demo && <DemoTag />}
               <a href={item.href} class="text-sm text-ink underline-offset-4 hover:underline">
                 {item.projectName}
               </a>

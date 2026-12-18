@@ -315,6 +315,8 @@ export type RecentSettlement = {
   periodLabel: string
   totalCents: number
   parties: number
+  /** 是不是演示项目。 */
+  demo: boolean
   /** 点过去落在那个项目的结算页上。 */
   href: string
 }
@@ -333,6 +335,7 @@ export async function getRecentSettlements(database: D1Database, limit: number):
     periodLabel: row.period_label,
     totalCents: row.total_cents,
     parties: row.parties,
+    demo: row.project_is_demo === 1,
     href: PROJECT_PATHS.settlement(row.project_id)
   }))
 }

@@ -9,6 +9,7 @@
  * 想知道金额，得是那个项目里的人。
  */
 import { EmptyState } from '../../../design/ui/EmptyState'
+import { DemoTag } from '../../../design/ui/Demo'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { Tag } from '../../../design/ui/Tag'
 import { ROLE_CATEGORY_LABELS } from '../../../domain/reputation'
@@ -41,7 +42,12 @@ export function CardPage(props: CardPageProps) {
           eyebrow={card.kind === 'company' ? '企业' : '个人'}
           title={card.name}
           lead="这张名片上的分数全部来自已经发生的事：签没签、该到位的到没到、分账认没认。平台不问「你觉得他靠谱吗」，只看他做过什么。"
-          aside={card.verified ? <Tag variant="soft">已认证</Tag> : <Tag>未认证</Tag>}
+          aside={
+            <span class="flex flex-wrap items-center gap-2">
+              {card.demo && <DemoTag />}
+              {card.verified ? <Tag variant="soft">已认证</Tag> : <Tag>未认证</Tag>}
+            </span>
+          }
         />
       </div>
 

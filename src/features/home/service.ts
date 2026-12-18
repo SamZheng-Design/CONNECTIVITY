@@ -61,6 +61,8 @@ export type HomePost = {
   kindLabel: string
   title: string
   authorName: string
+  /** 是不是演示帖子。 */
+  demo: boolean
   href: string
   /** 关联到了哪个项目的哪个角色。没关联时是 null。 */
   roleHint: string | null
@@ -73,6 +75,8 @@ export type HomeSettlement = {
   periodLabel: string
   totalCents: number
   parties: number
+  /** 是不是演示项目的分账。 */
+  demo: boolean
   href: string
 }
 
@@ -135,6 +139,7 @@ export function toHomePosts(
     kind: string
     title: string
     subjectName: string
+    demo: boolean
     status: string
     link: { projectName: string; roleName: string | null } | null
   }[],
@@ -149,6 +154,7 @@ export function toHomePosts(
       kindLabel: POST_KIND_TEXT[post.kind] ?? post.kind,
       title: post.title,
       authorName: post.subjectName,
+      demo: post.demo,
       href: `/plaza/${post.id}`,
       // 关联了角色才显示这一行：那是广场存在的理由，
       // 「我这个场地可以去承担那个项目的房东角色」。

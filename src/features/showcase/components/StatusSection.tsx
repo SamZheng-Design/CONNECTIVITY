@@ -1,6 +1,7 @@
 /**
  * 陈列页 · 标签与状态。
  */
+import { DemoTag } from '../../../design/ui/Demo'
 import { Mark } from '../../../design/ui/Mark'
 import type { MarkShape } from '../../../design/ui/Mark'
 import { SimulatedRegion, SimulatedTag } from '../../../design/ui/Simulated'
@@ -68,6 +69,16 @@ export function StatusSection(props: StatusSectionProps) {
         <p class="flex flex-wrap items-center gap-3 text-sm text-ink">
           <span>项目账户余额</span>
           <SimulatedTag reason="项目账户是平台内部的台账，没有真实资金流动。" />
+        </p>
+      </Specimen>
+
+      <Specimen
+        name="“演示”标签"
+        note="放在项目、参与方、帖子的名字前面，说明这个对象是演示示例。和“示意”不是一回事：示意说的是某个环节是模拟的。"
+      >
+        <p class="flex flex-wrap items-center gap-2 text-sm text-ink">
+          <DemoTag />
+          <span>城西室内网球馆</span>
         </p>
       </Specimen>
 

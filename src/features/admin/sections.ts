@@ -2,7 +2,8 @@
  * 运营后台有哪几个栏目，各自开没开。
  *
  * 还没建成的栏目也列在这里，但 available 为 false：页面上显示为“尚未开放”，不输出链接。
- * 对应的积木完成后，把 available 改成 true。自动测试会核对它与积木是否完成一致。
+ * 栏目建好、能用了，就把 available 改成 true。和全站导航是同一条规矩（docs/WORKFLOW.md DR-045）：
+ * 还没开工的积木不许有开放的栏目；没开放的栏目打开必须是“页面不存在”。
  */
 import { MODERATION_PATHS } from './moderation.paths'
 import { ADMIN_PATHS } from './paths'

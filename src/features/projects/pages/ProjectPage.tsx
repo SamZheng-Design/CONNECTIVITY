@@ -11,6 +11,7 @@ import { Card } from '../../../design/ui/Card'
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { Notice } from '../../../design/ui/Notice'
 import type { NoticeMessage } from '../../../design/ui/Notice'
+import { DemoTag } from '../../../design/ui/Demo'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { Select } from '../../../design/ui/Select'
 import { StatusTag } from '../../../design/ui/StatusTag'
@@ -74,6 +75,7 @@ export function ProjectPage(props: ProjectPageProps) {
           lead={project.summary}
           badge={
             <span class="flex flex-wrap items-center gap-2">
+              {project.demo && <DemoTag />}
               <StatusTag shape={project.stage === 'terminated' ? 'cross' : 'half'} framed>
                 {project.stageLabel}
               </StatusTag>

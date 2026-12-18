@@ -28,7 +28,10 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       { path: 'src/features/home/routes.tsx', role: '网址' },
       { path: 'src/features/home/service.ts', role: '整理首页的内容：主要动作、协作的几步、入口清单' },
       { path: 'src/features/home/pages/HomePage.tsx', role: '首页' },
-      { path: 'src/features/home/components/ProjectFeed.tsx', role: '项目流。现在只有空状态' },
+      {
+        path: 'src/features/home/components/ProjectFeed.tsx',
+        role: '项目流：公开项目的卡片；一个都没有时是空状态'
+      },
       {
         path: 'src/features/home/components/PlazaLatest.tsx',
         role: '广场最新供需：还没有项目的人能插进来的地方'
@@ -135,8 +138,7 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
     name: '关于',
     summary: 'DeepConnect 的介绍页：把一堆功能串成一个平台的那条线。',
     bricks: ['B15'],
-    // 页面本身已经建完；B15 这块积木还没收尾，所以模块跟着积木记为在建。
-    status: 'building',
+    status: 'built',
     directory: 'src/features/about',
     responsibilities: [
       '介绍 DeepConnect 是什么、怎么运转、坚持什么',

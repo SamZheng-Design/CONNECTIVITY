@@ -1,7 +1,7 @@
 /**
  * 多条写入整体提交的实测。
  * 这里用的是 wrangler 在本机启动的真实 D1，不是仿制品。
- * 结论只对本地 D1 成立；线上 D1 的行为要到部署后（积木 B15）再核对一次。
+ * 结论只对本地 D1 成立；线上 D1 的行为要到部署后（积木 B17）再核对一次。
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { runAtomically } from '../../src/platform/database'

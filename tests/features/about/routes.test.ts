@@ -75,11 +75,9 @@ describe('关于页', () => {
     expect(page).toContain('for demo')
   })
 
-  // 页面已经建好、也打得开，但导航里的入口要等 B15 整块收尾才开放：
-  // 入口开没开必须与积木是否完成一致（见 tests/layouts/navigation.test.ts），
-  // 提前打开就等于在工程图上谎报进度。
-  it('导航条目指向的就是这一页', () => {
+  it('导航里的「关于」已经开放，指向的就是这一页', () => {
     const entry = SITE_NAVIGATION.find((candidate) => candidate.key === 'about')
     expect(entry?.href).toBe(ABOUT_PATH)
+    expect(entry?.available).toBe(true)
   })
 })

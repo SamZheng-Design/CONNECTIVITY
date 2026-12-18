@@ -14,6 +14,7 @@
  *   关联了就给一条明路，点过去就到那个角色跟前。
  */
 import { Button } from '../../../design/ui/Button'
+import { DemoTag } from '../../../design/ui/Demo'
 import { Tag } from '../../../design/ui/Tag'
 import { POST_KIND_LABELS } from '../schema'
 import type { PostView } from '../service'
@@ -46,6 +47,7 @@ export function PostCard(props: PostCardProps) {
       <header class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Tag variant={post.kind === 'demand' ? 'outline' : 'soft'}>{POST_KIND_LABELS[post.kind]}</Tag>
+          {post.demo && <DemoTag />}
           <a
             href={`/plaza/${post.id}`}
             class="text-sm font-medium text-ink underline-offset-4 hover:underline"

@@ -172,6 +172,7 @@ export async function listHoldings(database: D1Database, subjectIds: string[]): 
 export type RecentSettlementRow = {
   project_id: string
   project_name: string
+  project_is_demo: number
   period_label: string
   settled_at: string
   total_cents: number
@@ -191,7 +192,7 @@ export async function listRecentSettlements(
 ): Promise<RecentSettlementRow[]> {
   const result = await database
     .prepare(
-      `SELECT d.project_id AS project_id, p.name AS project_name,
+      `SELECT d.project_id AS project_id, p.name AS project_name, p.is_demo AS project_is_demo,
               d.label AS period_label, d.settled_at AS settled_at,
               COALESCE(SUM(l.amount_cents), 0) AS total_cents,
               COUNT(DISTINCT l.subject_id) AS parties

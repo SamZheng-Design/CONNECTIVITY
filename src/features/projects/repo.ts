@@ -21,6 +21,8 @@ export type ProjectRow = {
   stage: string
   visibility: string
   terminated_reason: string | null
+  /** 是不是演示项目（docs/PRE-SETTING.md 第 1.6 节）。数据库里是 0 或 1。 */
+  is_demo: number
   created_at: string
   published_at: string | null
   updated_at: string
@@ -94,6 +96,7 @@ const PROJECT_COLUMNS = `p.id AS id, p.code AS code, p.name AS name, p.summary A
               p.background AS background, p.template_version_id AS template_version_id,
               p.initiator_subject_id AS initiator_subject_id, p.stage AS stage,
               p.visibility AS visibility, p.terminated_reason AS terminated_reason,
+              p.is_demo AS is_demo,
               p.created_at AS created_at, p.published_at AS published_at, p.updated_at AS updated_at`
 
 const CONTEXT_COLUMNS = `${PROJECT_COLUMNS},
@@ -321,12 +324,16 @@ export function insertProjectStatement(
 ): D1PreparedStatement {
   // 条件写在 SQL 里：给了模板就必须是已发布的那一版，没给就直接建。
   // 先查后写会有两个请求同时过关的缝，所以这里不先查。
+  //
+  // 最后一列是演示标记：发起方是演示主体，项目就是演示项目（migrations/0020_demo.sql）。
+  // 数据库的触发器会核对它，所以这里漏算的话插入会被拒绝，不会悄悄建出一个没标记的演示项目。
   return database
     .prepare(
       `INSERT INTO projects
          (id, code, name, summary, background, template_version_id, initiator_subject_id,
-          stage, visibility, created_by_account_id, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, 'draft', 'invite_only', ?, ?, ?
+          stage, visibility, created_by_account_id, created_at, updated_at, is_demo)
+       SELECT ?, ?, ?, ?, ?, ?, ?, 'draft', 'invite_only', ?, ?, ?,
+              COALESCE((SELECT is_demo FROM subjects WHERE id = ?), 0)
         WHERE ? IS NULL
            OR EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status <> 'draft')`
     )
@@ -341,6 +348,7 @@ export function insertProjectStatement(
       project.createdByAccountId,
       project.at,
       project.at,
+      project.initiatorSubjectId,
       project.templateVersionId,
       project.templateVersionId
     )
