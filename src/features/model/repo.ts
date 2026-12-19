@@ -159,6 +159,25 @@ export function updateQuantityValueStatement(
     .bind(currentValue, projectId, key, projectId)
 }
 
+/**
+ * 删一个量。还有参数跟着它变时删不掉：
+ * 删了的话那些参数就跟着一个不存在的量，悄悄变成「不随规模变」，账算错了还看不出来。
+ */
+export function deleteQuantityStatement(
+  database: D1Database,
+  projectId: string,
+  key: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `DELETE FROM project_quantities
+        WHERE project_id = ? AND key = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')
+          AND NOT EXISTS (SELECT 1 FROM project_parameters WHERE project_id = ? AND driver = ?)`
+    )
+    .bind(projectId, key, projectId, projectId, key)
+}
+
 /** 新增一条参数要填的东西。 */
 export type ParameterInput = {
   label: string
@@ -211,6 +230,10 @@ export function insertParameterStatement(
  *
  * 顺带把 origin 从「沿用模板」改成「已修改」：这样页面上能显示
  * 「标准假设 → 本案」改了哪几项（核心规则 R10）。本来就是新增的保持新增。
+ *
+ * 原先标着「待补」的，填上数之后来源记成「假设」：它不再是空着的了，
+ * 但这个数是发起方自己填的、没有核实过，所以不记成「事实」。
+ * 不这样做的话，套用一个带待补项的模型之后，那一项永远是待补，下面的账永远「不作数」。
  */
 export function updateParameterAmountStatement(
   database: D1Database,
@@ -222,6 +245,7 @@ export function updateParameterAmountStatement(
     .prepare(
       `UPDATE project_parameters
           SET amount_cents = ?,
+              source = CASE WHEN source = 'todo' THEN 'assumption' ELSE source END,
               origin = CASE WHEN origin = 'added' THEN 'added' ELSE 'modified' END
         WHERE id = ? AND project_id = ?
           AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
@@ -295,6 +319,38 @@ export function insertRoleStatement(
       input.origin,
       projectId
     )
+}
+
+/** 三种收益形式各自的那个数存在哪一列。列名是写在这里的常量，不来自用户输入。 */
+const ROLE_NUMBER_COLUMNS: Record<RoleRewardValue, string> = {
+  fixed: 'amount_cents',
+  share_of_base: 'per_mille',
+  residual: 'weight'
+}
+
+/**
+ * 改一个角色拿多少：固定金额改金额，按基数分成改千分数，分剩下的改权重。
+ *
+ * 条件里带着收益形式：打开页面之后、提交之前这个角色被删掉重建成了另一种形式，
+ * 这一次就不生效，不会把一个金额写进比例那一列。
+ * 顺带把 origin 从「沿用模板」改成「已修改」，本来就是新增的保持新增。
+ */
+export function updateRoleNumberStatement(
+  database: D1Database,
+  projectId: string,
+  roleId: string,
+  reward: RoleRewardValue,
+  value: number
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_roles
+          SET ${ROLE_NUMBER_COLUMNS[reward]} = ?,
+              origin = CASE WHEN origin = 'added' THEN 'added' ELSE 'modified' END
+        WHERE id = ? AND project_id = ? AND reward = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(value, roleId, projectId, reward, projectId)
 }
 
 /** 删一个角色。 */

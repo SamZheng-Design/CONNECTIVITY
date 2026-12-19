@@ -1,7 +1,7 @@
 /**
  * 项目模型的业务流程：量、参数、角色，以及 apply 一个模板。
  *
- * 负责：把模板抄一份进项目；维护项目自己的量、参数、角色；把算好的两本账整理成页面要的内容。
+ * 负责：把模板抄一份进项目并记下出处；增、改、删项目自己的量、参数、角色；把算好的两本账整理成页面要的内容。
  * 不负责：算账本身（见 src/domain/model、src/domain/terms）；数据库语句（见 repo.ts）。
  *
  * 这一块的核心是一句话：**apply 是复制，不是引用**（docs/PRE-SETTING.md 第 1.2 节）。
@@ -21,10 +21,11 @@ import { newId } from '../../platform/crypto'
 import { auditStatement } from '../../platform/repo'
 import type { Operation } from '../../platform/operation'
 import type { Viewer } from '../../platform/viewer'
-import type { ParameterView, RoleView } from '../library'
-import { projectEventStatement } from '../projects'
+import type { ParameterView, QuantityView as TemplateQuantityView, RoleView } from '../library'
+import { projectEventStatement, projectTemplateStatement } from '../projects'
 import {
   deleteParameterStatement,
+  deleteQuantityStatement,
   deleteRoleStatement,
   insertParameterStatement,
   insertQuantityStatement,
@@ -33,12 +34,20 @@ import {
   listQuantities,
   listRoles,
   updateParameterAmountStatement,
-  updateQuantityValueStatement
+  updateQuantityValueStatement,
+  updateRoleNumberStatement
 } from './repo'
 import type { ParameterRow, QuantityRow, RoleBaseValue, RoleCategoryValue, RoleRow } from './repo'
 
 /** 一次写入的结果。 */
-export type ModelWriteResult = { status: 'done' } | { status: 'not_found' } | { status: 'not_allowed' }
+export type ModelWriteResult =
+  | { status: 'done' }
+  | { status: 'not_found' }
+  | { status: 'not_allowed' }
+  /** 还有参数跟着这个量变，删不掉。 */
+  | { status: 'quantity_in_use' }
+  /** 这个角色已经有人承担、发过邀请、开过募资或者挂在广场帖子上，删不掉。 */
+  | { status: 'role_in_use' }
 
 /** 页面上的一个量。 */
 export type QuantityView = {
@@ -251,8 +260,9 @@ export async function getModel(
   }
 }
 
-/** apply 一个模板版本时，把那一版的内容整理成要抄进项目的东西。 */
+/** apply 一个模板版本时，那一版里要抄进项目的东西：规模项、参数、角色。 */
 export type TemplateContent = {
+  quantities: readonly TemplateQuantityView[]
   parameters: readonly ParameterView[]
   roles: readonly RoleView[]
 }
@@ -264,20 +274,22 @@ export type TemplateContent = {
  * 每一条都标上 origin='inherited'，之后改过的会变成 'modified'，
  * 这样页面上能显示「标准假设 → 本案」改了哪几项（R10）。
  *
- * 量不在模板里（模板的 driver 是旧的固定枚举），所以由调用方另外给。
- * 这是刻意的：量属于项目，不属于模板。
+ * 抄的是三样，原样抄，不替模板做任何猜测：
+ *   规模项   模板用什么描述规模，项目就用什么。参数靠标识找到自己跟着谁变，所以标识原样带过来。
+ *   参数     连同它在账上算什么（收入、成本、一次性投入、备注）和发生在第几期。
+ *   角色     连同模板给的默认数。模板没给的，固定金额和比例先记 0、权重先记 1，由发起方在页面上改。
  *
  * @returns 要放进同一批提交的语句。一条都没有时返回空数组
  */
 export function applyTemplateStatements(
   database: D1Database,
   projectId: string,
-  content: TemplateContent,
-  quantities: readonly { key: string; label: string; unit: string; value: number }[]
+  content: TemplateContent
 ): D1PreparedStatement[] {
   const statements: D1PreparedStatement[] = []
+  const keys = new Set(content.quantities.map((quantity) => quantity.key))
 
-  quantities.forEach((quantity, index) => {
+  content.quantities.forEach((quantity, index) => {
     statements.push(
       insertQuantityStatement(database, projectId, {
         key: quantity.key,
@@ -291,21 +303,23 @@ export function applyTemplateStatements(
   })
 
   content.parameters.forEach((parameter, index) => {
-    // 模板的参数只标了来源和旧的 driver，没标它在账上是收入还是成本。
-    // 抄过来时一律先当成本：宁可让人改一下，也不要凭空把一笔钱算成收入。
+    // 金额之外的形式（百分比、数量、文字）在模板里只能是备注，不参与计算，所以金额记 0 不会算错账。
     const amountCents = parameter.amountCents ?? 0
     statements.push(
       insertParameterStatement(database, projectId, {
         label: parameter.label,
-        flow: 'cost',
+        flow: parameter.flow,
         amountCents,
         unit: parameter.unit,
         source: parameter.source,
-        driver: parameter.driver === 'none' ? null : parameter.driver,
-        period: null,
+        // 模板保证参数跟着的规模项就在这一版里（数据库的触发器钉着）。这里再核一遍：
+        // 万一对不上，宁可不缩放，也不让它跟着一个项目里没有的量。
+        driver: parameter.driver !== null && keys.has(parameter.driver) ? parameter.driver : null,
+        period: parameter.period,
         origin: 'inherited',
         originAmountCents: amountCents,
-        note: '',
+        // 备注类的参数把模板里那句文字带过来，不然抄过来只剩一个名字。
+        note: parameter.text ?? '',
         position: index
       })
     )
@@ -326,11 +340,10 @@ export function applyTemplateStatements(
         category: role.category,
         stage: role.stage,
         reward,
-        // 模板只写了口径（basis 那句话），没有具体的数：抄过来之后由发起方填。
-        amountCents: reward === 'fixed' ? 0 : null,
-        perMille: reward === 'share_of_base' ? 0 : null,
-        base: reward === 'share_of_base' ? 'revenue' : null,
-        weight: reward === 'residual' ? 1 : null,
+        amountCents: reward === 'fixed' ? (role.amountCents ?? 0) : null,
+        perMille: reward === 'share_of_base' ? (role.perMille ?? 0) : null,
+        base: reward === 'share_of_base' ? (role.base ?? 'revenue') : null,
+        weight: reward === 'residual' ? (role.weight ?? 1) : null,
         priority: role.priority,
         contribution: role.contribution,
         benefit: role.benefit,
@@ -418,7 +431,18 @@ export async function removeParameter(
   return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
 }
 
-/** 删一个角色。 */
+/** 一次写入是不是被外键拦住了：要删的那一行还被别的表引用着。 */
+function isForeignKeyViolation(error: unknown): boolean {
+  return error instanceof Error && /FOREIGN KEY constraint failed/i.test(error.message)
+}
+
+/**
+ * 删一个角色。
+ *
+ * 已经有人承担、发过定向邀请、开过募资、或者挂在广场帖子上的角色删不掉：
+ * 那些记录都指着它，数据库的外键拦着。这里把那句数据库错误换成一个说得清的结果，
+ * 而不是让页面报 500。
+ */
 export async function removeRole(
   database: D1Database,
   viewer: Viewer,
@@ -426,15 +450,87 @@ export async function removeRole(
   roleId: string,
   operation: Operation
 ): Promise<ModelWriteResult> {
+  try {
+    const results = await database.batch([
+      deleteRoleStatement(database, projectId, roleId),
+      auditStatement(database, {
+        accountId: viewer.accountId,
+        subjectId: viewer.acting.id,
+        action: 'project.role.remove',
+        targetType: 'project',
+        targetId: projectId,
+        detail: { roleId },
+        requestId: operation.requestId,
+        occurredAt: operation.now
+      })
+    ])
+    return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      return { status: 'role_in_use' }
+    }
+    throw error
+  }
+}
+
+/**
+ * 删一个量。还有参数跟着它变时删不掉，要先把那几条参数删掉。
+ *
+ * 先查一遍是为了说得清原因；删除语句自己也带着这个条件，
+ * 所以先查后删之间有人加了一条跟着它变的参数，这一次照样删不掉。
+ */
+export async function removeQuantity(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  key: string,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const parameters = await listParameters(database, projectId)
+  if (parameters.some((parameter) => parameter.driver === key)) {
+    return { status: 'quantity_in_use' }
+  }
   const results = await database.batch([
-    deleteRoleStatement(database, projectId, roleId),
+    deleteQuantityStatement(database, projectId, key),
     auditStatement(database, {
       accountId: viewer.accountId,
       subjectId: viewer.acting.id,
-      action: 'project.role.remove',
+      action: 'project.quantity.remove',
       targetType: 'project',
       targetId: projectId,
-      detail: { roleId },
+      detail: { key },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/**
+ * 改一个角色拿多少。改的是哪个数由收益形式决定：
+ * 固定金额改金额（整数分），按基数分成改比例（千分数），分剩下的改权重。
+ *
+ * @param reward 调用方看到的这个角色的收益形式。和库里的对不上时这一次不生效
+ * @param value 新的数：分、千分数或权重
+ */
+export async function setRoleNumber(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  roleId: string,
+  reward: RewardKind,
+  value: number,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    updateRoleNumberStatement(database, projectId, roleId, reward, value),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.role.set',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { roleId, reward, value },
       requestId: operation.requestId,
       occurredAt: operation.now
     })
@@ -639,7 +735,7 @@ export async function addRole(
 }
 
 /**
- * 套用一个模型：把那一版抄一份进这个项目，并留痕。
+ * 套用一个模型：把那一版抄一份进这个项目，记下出处，并留痕。
  *
  * 为什么不让路由自己 batch 那堆语句：套用是一次写入，
  * 和建项目、改参数一样要有操作记录和项目动态。路由只管网址，留痕是业务流程的事。
@@ -647,7 +743,15 @@ export async function addRole(
  * 只在空项目上做。已经有内容时不覆盖：
  * 悄悄盖掉别人填了一半的参数，比报错难查得多。
  *
- * @param content 那一版的参数和角色，由调用方从生意库取好
+ * 「记下出处」是这一步里最要紧的一句：项目从此知道自己照的是哪一版，
+ * 项目页上才有「看它依据的模型」，店型页上才列得出照它发起的项目。
+ * 那一版的结算方式（按月反复结算，还是一次性结清）也一并带过来。
+ *
+ * 调用方要先确认那一版是已发布的。记出处的语句自己也带着这个条件：
+ * 确认之后、写入之前那一版恰好被停用时，出处记不上，这里返回「没办成」；
+ * 那一瞬间内容已经抄进来了——极少见，发起方再套用一次会被告知项目已经有内容。
+ *
+ * @param content 那一版的规模项、参数和角色，由调用方从生意库取好
  * @param label 那一版叫什么，写进项目动态给人看
  */
 export async function applyTemplate(
@@ -657,10 +761,10 @@ export async function applyTemplate(
   input: { versionId: string; label: string; content: TemplateContent },
   operation: Operation
 ): Promise<ModelWriteResult> {
-  const statements = applyTemplateStatements(database, projectId, input.content, [])
   const at = operation.now.toISOString()
   const results = await database.batch([
-    ...statements,
+    projectTemplateStatement(database, projectId, input.versionId, at),
+    ...applyTemplateStatements(database, projectId, input.content),
     projectEventStatement(database, {
       id: newId(),
       projectId,
@@ -677,6 +781,7 @@ export async function applyTemplate(
       targetId: projectId,
       detail: {
         versionId: input.versionId,
+        quantities: input.content.quantities.length,
         parameters: input.content.parameters.length,
         roles: input.content.roles.length
       },
@@ -684,6 +789,6 @@ export async function applyTemplate(
       occurredAt: operation.now
     })
   ])
-  // 项目不在、或者已经终止时，上面每一条的条件都不成立，一条都写不进去。
-  return (results[statements.length]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+  // 项目不在、已经终止、或者那一版不是已发布的：出处记不上。
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
 }

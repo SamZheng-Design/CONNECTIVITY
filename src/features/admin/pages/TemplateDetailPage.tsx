@@ -1,7 +1,7 @@
 /**
  * 模板管理 · 一个版本。草稿能改内容；已发布和已停用的只能看。
  *
- * 草稿上每一条参数和每一个角色后面都有一个“删除”按钮；发布之后这些按钮不再出现，
+ * 草稿上每一个规模项、每一条参数和每一个角色后面都有一个“删除”按钮；发布之后这些按钮不再出现，
  * 数据库的触发器也拦着（见 migrations/0006_library.sql）。
  */
 import { formatDateTime } from '../../../design/format/datetime'
@@ -15,20 +15,21 @@ import { StatusTag } from '../../../design/ui/StatusTag'
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
 import { Tag } from '../../../design/ui/Tag'
+import { PARAMETER_FLOW_LABELS } from '../../../domain/model'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import {
   LIBRARY_PATHS,
-  PARAMETER_DRIVER_LABELS,
   PARAMETER_SOURCE_LABELS,
   ROLE_CATEGORY_LABELS,
   ROLE_REWARD_LABELS,
   ROLE_STAGE_LABELS,
+  RoleDefault,
   SETTLEMENT_MODE_LABELS,
   TEMPLATE_STATUS_LABELS,
   TEMPLATE_STATUS_SHAPES
 } from '../../library'
-import type { ParameterView, RoleView, TemplateDetail } from '../../library'
+import type { ParameterView, QuantityView, RoleView, TemplateDetail } from '../../library'
 import { DraftForms } from '../components/DraftForms'
 import type { FormDraft } from '../components/DirectoryForms'
 import { TemplateActions } from '../components/TemplateActions'
@@ -39,6 +40,7 @@ type TemplateDetailPageProps = {
   visit: Visit
   detail: TemplateDetail
   notice?: NoticeMessage | null
+  quantity?: FormDraft
   parameter?: FormDraft
   role?: FormDraft
 }
@@ -59,8 +61,46 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
   const content = props.detail.content
   const editable = content.status === 'draft'
 
+  const quantityColumns: TableColumn<QuantityView>[] = [
+    { key: 'label', header: '规模项', cell: (row) => row.label },
+    {
+      key: 'key',
+      header: '标识',
+      cell: (row) => <span class="font-mono text-xs text-ink-soft">{row.key}</span>
+    },
+    {
+      key: 'value',
+      header: '基准值',
+      align: 'right',
+      cell: (row) => <span class="font-mono text-sm tabular-nums">{row.value}</span>
+    },
+    { key: 'unit', header: '单位', cell: (row) => (row.unit === '' ? '—' : row.unit) },
+    ...(editable
+      ? [
+          {
+            key: 'remove',
+            header: '操作',
+            align: 'right' as const,
+            cell: (row: QuantityView) => (
+              <RemoveButton
+                action={TEMPLATE_PATHS.removeQuantity(content.id)}
+                field="quantityId"
+                id={row.id}
+              />
+            )
+          }
+        ]
+      : [])
+  ]
   const parameterColumns: TableColumn<ParameterView>[] = [
     { key: 'label', header: '参数', cell: (row) => row.label },
+    {
+      key: 'flow',
+      header: '算在哪',
+      cell: (row) => (
+        <Tag variant={row.flow === 'info' ? 'soft' : 'outline'}>{PARAMETER_FLOW_LABELS[row.flow]}</Tag>
+      )
+    },
     {
       key: 'value',
       header: '建议值',
@@ -85,7 +125,16 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
     {
       key: 'driver',
       header: '跟着什么变',
-      cell: (row) => <span class="text-xs text-ink-mute">{PARAMETER_DRIVER_LABELS[row.driver]}</span>
+      cell: (row) => (
+        <span class="text-xs text-ink-mute">
+          {row.driverLabel === null ? '不随规模变' : `随${row.driverLabel}变`}
+        </span>
+      )
+    },
+    {
+      key: 'period',
+      header: '第几期',
+      cell: (row) => <span class="text-xs text-ink-mute">{row.period === null ? '每期' : row.period}</span>
     },
     ...(editable
       ? [
@@ -120,6 +169,7 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
       header: '收益形式',
       cell: (row) => <Tag variant="soft">{ROLE_REWARD_LABELS[row.reward]}</Tag>
     },
+    { key: 'default', header: '默认的数', align: 'right', cell: (row) => <RoleDefault role={row} /> },
     {
       key: 'basis',
       header: '钱按什么算',
@@ -207,8 +257,21 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
         </Section>
 
         <Section
-          id="parameters"
+          id="quantities"
           eyebrow="02"
+          title="规模项"
+          description={`${content.quantities.length} 个。这门生意用什么描述规模；参数可以跟着它变。`}
+        >
+          <Table
+            caption="这一版的规模项"
+            columns={quantityColumns}
+            rows={content.quantities}
+            emptyText="还没有规模项。没有规模项时，每一条参数都不随规模变。"
+          />
+        </Section>
+        <Section
+          id="parameters"
+          eyebrow="03"
           title="建议的经营账参数"
           description={`${content.parameters.length} 条。标“待补”的不当作 0。`}
         >
@@ -222,7 +285,7 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
 
         <Section
           id="roles"
-          eyebrow="03"
+          eyebrow="04"
           title="默认角色"
           description={`${content.roles.length} 个。条款只存在于角色上。成本段（房东、教练、员工）和分配段（投资人、发起方）的角色都在这里，他们都在平台上签约、从项目账户收钱。`}
         >
@@ -237,17 +300,23 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
         {editable && (
           <Section
             id="edit"
-            eyebrow="04"
+            eyebrow="05"
             title="往草稿里加内容"
-            description="只有草稿能改。发布之后这两张表单就不再出现。"
+            description="只有草稿能改。发布之后这三张表单就不再出现。先加规模项，参数才有得跟。"
           >
-            <DraftForms versionId={content.id} parameter={props.parameter} role={props.role} />
+            <DraftForms
+              versionId={content.id}
+              quantities={content.quantities}
+              quantity={props.quantity}
+              parameter={props.parameter}
+              role={props.role}
+            />
           </Section>
         )}
 
         <Section
           id="actions"
-          eyebrow={editable ? '05' : '04'}
+          eyebrow={editable ? '06' : '05'}
           title="这一版可以做的事"
           description="模板版本只增不改：发布之后内容固定，已引用它的项目不受影响。"
         >

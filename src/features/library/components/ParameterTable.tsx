@@ -8,7 +8,8 @@ import { Money } from '../../../design/ui/Money'
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
 import { Tag } from '../../../design/ui/Tag'
-import { PARAMETER_DRIVER_LABELS, PARAMETER_SOURCE_LABELS } from '../labels'
+import { PARAMETER_FLOW_LABELS } from '../../../domain/model'
+import { PARAMETER_SOURCE_LABELS } from '../labels'
 import type { ParameterView } from '../service'
 
 type ParameterTableProps = {
@@ -29,6 +30,13 @@ function valueOf(parameter: ParameterView) {
 export function ParameterTable(props: ParameterTableProps) {
   const columns: TableColumn<ParameterView>[] = [
     { key: 'label', header: '参数', cell: (row) => row.label },
+    {
+      key: 'flow',
+      header: '算在哪',
+      cell: (row) => (
+        <Tag variant={row.flow === 'info' ? 'soft' : 'outline'}>{PARAMETER_FLOW_LABELS[row.flow]}</Tag>
+      )
+    },
     { key: 'value', header: '建议值', align: 'right', cell: valueOf },
     { key: 'unit', header: '单位', cell: (row) => (row.unit === '' ? '—' : row.unit) },
     {
@@ -41,7 +49,16 @@ export function ParameterTable(props: ParameterTableProps) {
     {
       key: 'driver',
       header: '跟着什么变',
-      cell: (row) => <span class="text-xs text-ink-mute">{PARAMETER_DRIVER_LABELS[row.driver]}</span>
+      cell: (row) => (
+        <span class="text-xs text-ink-mute">
+          {row.driverLabel === null ? '不随规模变' : `随${row.driverLabel}变`}
+        </span>
+      )
+    },
+    {
+      key: 'period',
+      header: '第几期',
+      cell: (row) => <span class="text-xs text-ink-mute">{row.period === null ? '每期' : row.period}</span>
     }
   ]
   return (

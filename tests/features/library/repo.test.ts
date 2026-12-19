@@ -177,8 +177,8 @@ describe('模板版本：发布之后只增不改', () => {
       database
         .prepare(
           `INSERT INTO template_parameters
-             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source)
-           VALUES (?, ?, 0, '房租', 'money', 100, NULL, '元 / 月', 'assumption')`
+             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, flow)
+           VALUES (?, ?, 0, '房租', 'money', 100, NULL, '元 / 月', 'assumption', 'cost')`
         )
         .bind(newId(), versionId)
         .run()
@@ -237,8 +237,8 @@ describe('参数的两种形式', () => {
       database
         .prepare(
           `INSERT INTO template_parameters
-             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source)
-           VALUES (?, ?, 0, '房租', 'money', NULL, '一万', '元 / 月', 'assumption')`
+             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, flow)
+           VALUES (?, ?, 0, '房租', 'money', NULL, '一万', '元 / 月', 'assumption', 'cost')`
         )
         .bind(newId(), versionId)
         .run()
@@ -248,11 +248,155 @@ describe('参数的两种形式', () => {
       database
         .prepare(
           `INSERT INTO template_parameters
-             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source)
-           VALUES (?, ?, 0, '房租', 'money', 1000000, NULL, '元 / 月', 'assumption')`
+             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, flow)
+           VALUES (?, ?, 0, '房租', 'money', 1000000, NULL, '元 / 月', 'assumption', 'cost')`
         )
         .bind(newId(), versionId)
         .run()
     ).resolves.toBeTruthy()
+  })
+})
+
+describe('模板带上规模项、归类和角色的数（DR-049）', () => {
+  /** 往一个版本里加一个规模项。 */
+  async function addQuantity(versionId: string, key: string): Promise<string> {
+    const id = newId()
+    await database
+      .prepare(
+        `INSERT INTO template_quantities (id, template_version_id, position, key, label, unit, value)
+         VALUES (?, ?, 0, ?, '场次', '场', 1)`
+      )
+      .bind(id, versionId, key)
+      .run()
+    return id
+  }
+
+  /** 往一个版本里加一条金额参数，可以指明它跟着哪个规模项变。 */
+  async function addParameter(versionId: string, driver: string | null): Promise<string> {
+    const id = newId()
+    await database
+      .prepare(
+        `INSERT INTO template_parameters
+           (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source,
+            flow, driver, period)
+         VALUES (?, ?, 0, '票房收入', 'money', 300000000, NULL, '元 / 场', 'assumption', 'revenue', ?, NULL)`
+      )
+      .bind(id, versionId, driver)
+      .run()
+    return id
+  }
+
+  it('规模项的标识由填的人定：演唱会的 shows 和网球的 courts 都放得进去', async () => {
+    const sbuId = await makeSbu('quantity-free')
+    const versionId = await makeDraft(sbuId, 1)
+    await expect(addQuantity(versionId, 'shows')).resolves.toBeTruthy()
+    await expect(addQuantity(versionId, 'courts')).resolves.toBeTruthy()
+  })
+
+  it('同一版里标识不能重复；标识只收小写字母开头的小写字母和数字', async () => {
+    const sbuId = await makeSbu('quantity-key')
+    const versionId = await makeDraft(sbuId, 1)
+    await addQuantity(versionId, 'shows')
+    await expect(addQuantity(versionId, 'shows')).rejects.toThrow()
+    await expect(addQuantity(versionId, 'Shows')).rejects.toThrow()
+    await expect(addQuantity(versionId, '1shows')).rejects.toThrow()
+    await expect(addQuantity(versionId, 'a')).rejects.toThrow()
+  })
+
+  it('参数只能跟着这一版里有的规模项变', async () => {
+    const sbuId = await makeSbu('driver-exists')
+    const versionId = await makeDraft(sbuId, 1)
+    // 这一版里还没有 shows：指过去就拒绝。
+    await expect(addParameter(versionId, 'shows')).rejects.toThrow()
+    await addQuantity(versionId, 'shows')
+    await expect(addParameter(versionId, 'shows')).resolves.toBeTruthy()
+    // 不随规模变的不受这一条管。
+    await expect(addParameter(versionId, null)).resolves.toBeTruthy()
+  })
+
+  it('别的版本里的规模项不算数', async () => {
+    const otherVersionId = await makeDraft(await makeSbu('driver-other-a'), 1)
+    await addQuantity(otherVersionId, 'shows')
+    const versionId = await makeDraft(await makeSbu('driver-other-b'), 1)
+    await expect(addParameter(versionId, 'shows')).rejects.toThrow()
+  })
+
+  it('还有参数跟着它变的规模项删不掉；参数删了之后才删得掉', async () => {
+    const sbuId = await makeSbu('quantity-in-use')
+    const versionId = await makeDraft(sbuId, 1)
+    const quantityId = await addQuantity(versionId, 'shows')
+    const parameterId = await addParameter(versionId, 'shows')
+    await expect(
+      database.prepare('DELETE FROM template_quantities WHERE id = ?').bind(quantityId).run()
+    ).rejects.toThrow()
+    await database.prepare('DELETE FROM template_parameters WHERE id = ?').bind(parameterId).run()
+    await expect(
+      database.prepare('DELETE FROM template_quantities WHERE id = ?').bind(quantityId).run()
+    ).resolves.toBeTruthy()
+  })
+
+  it('只有金额能算进账里：百分比、数量、文字只能是备注', async () => {
+    const sbuId = await makeSbu('flow-money-only')
+    const versionId = await makeDraft(sbuId, 1)
+    const insert = (flow: string) =>
+      database
+        .prepare(
+          `INSERT INTO template_parameters
+             (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, flow)
+           VALUES (?, ?, 0, '上座率', 'percent', NULL, '85%', '', 'assumption', ?)`
+        )
+        .bind(newId(), versionId, flow)
+        .run()
+    await expect(insert('revenue')).rejects.toThrow()
+    await expect(insert('info')).resolves.toBeTruthy()
+    // 归类只有四个词，别的写不进去。
+    await expect(insert('income')).rejects.toThrow()
+  })
+
+  it('角色的数有范围：比例不超过 100%，金额和权重不为负，基数只有三个词', async () => {
+    const sbuId = await makeSbu('role-numbers')
+    const versionId = await makeDraft(sbuId, 1)
+    const roleId = await addRole(versionId, '投资人')
+    const set = (column: string, value: number | string) =>
+      database.prepare(`UPDATE template_roles SET ${column} = ? WHERE id = ?`).bind(value, roleId).run()
+    await expect(set('per_mille', 1001)).rejects.toThrow()
+    await expect(set('per_mille', 125)).resolves.toBeTruthy()
+    await expect(set('amount_cents', -1)).rejects.toThrow()
+    await expect(set('amount_cents', 12_960_000)).resolves.toBeTruthy()
+    await expect(set('weight', -1)).rejects.toThrow()
+    await expect(set('weight', 3)).resolves.toBeTruthy()
+    await expect(set('base', 'gmv')).rejects.toThrow()
+    await expect(set('base', 'distributable')).resolves.toBeTruthy()
+  })
+
+  it('发布之后，规模项、参数和角色上的数一个都改不动', async () => {
+    const sbuId = await makeSbu('frozen-numbers')
+    const versionId = await makeDraft(sbuId, 1)
+    const roleId = await addRole(versionId, '房东')
+    const quantityId = await addQuantity(versionId, 'shows')
+    const parameterId = await addParameter(versionId, 'shows')
+    await database
+      .prepare(`UPDATE template_versions SET status = 'published', published_at = ? WHERE id = ?`)
+      .bind(AT, versionId)
+      .run()
+
+    // 改：三张表都拦。模板带着金额和比例，发布后被改掉一个数，照它发起的项目就对不上出处了。
+    await expect(
+      database.prepare('UPDATE template_quantities SET value = 2 WHERE id = ?').bind(quantityId).run()
+    ).rejects.toThrow()
+    await expect(
+      database.prepare('UPDATE template_parameters SET amount_cents = 1 WHERE id = ?').bind(parameterId).run()
+    ).rejects.toThrow()
+    await expect(
+      database.prepare('UPDATE template_roles SET amount_cents = 1 WHERE id = ?').bind(roleId).run()
+    ).rejects.toThrow()
+    // 增和删：规模项和参数也拦。
+    await expect(addQuantity(versionId, 'courts')).rejects.toThrow()
+    await expect(
+      database.prepare('DELETE FROM template_parameters WHERE id = ?').bind(parameterId).run()
+    ).rejects.toThrow()
+    await expect(
+      database.prepare('DELETE FROM template_quantities WHERE id = ?').bind(quantityId).run()
+    ).rejects.toThrow()
   })
 })

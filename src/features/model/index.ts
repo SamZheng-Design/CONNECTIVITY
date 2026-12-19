@@ -16,9 +16,11 @@ export {
   getModel,
   getProjectModel,
   removeParameter,
+  removeQuantity,
   removeRole,
   setParameterAmount,
-  setQuantity
+  setQuantity,
+  setRoleNumber
 } from './service'
 export type {
   ModelView,

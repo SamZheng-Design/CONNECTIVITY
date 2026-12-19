@@ -5,6 +5,7 @@
  * 办成之后跳去哪并说哪句话，以及“模板版本只增不改”这条规矩在网址这一层的表现。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { TEMPLATE_FAILURES } from '../../../src/features/admin/templates.notices'
 import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm, signIn } from '../../support/session'
@@ -120,10 +121,43 @@ function parameterFields(overrides: Record<string, string> = {}): Record<string,
     value: '129600',
     unit: '元 / 月',
     source: 'fact',
-    driver: 'area',
+    flow: 'cost',
+    // 空着就是不随规模变。要跟着某个规模项变，得先把那个规模项加进这一版。
+    driver: '',
+    period: '',
     position: '0',
     ...overrides
   }
+}
+
+/** 一条完整的规模项表单。 */
+function quantityFields(overrides: Record<string, string> = {}): Record<string, string> {
+  return {
+    key: 'shows',
+    label: '场次',
+    unit: '场',
+    value: '1',
+    position: '0',
+    ...overrides
+  }
+}
+
+/** 建一条三层目录，再在最底下建一份空草稿，返回版本编号。 */
+async function emptyDraft(name: string): Promise<string> {
+  const sectorId = await createSector(`${name}行业`)
+  const buId = await createBusinessUnit(sectorId, `${name}业务`)
+  const sbuId = await createSbu(buId, `${name}店型`)
+  return await createDraft(sbuId)
+}
+
+/** 版本页上某个规模项那一行里的编号。删规模项要用。 */
+async function quantityIdOf(versionId: string): Promise<string> {
+  const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+  const id = /name="quantityId" value="([0-9a-f-]{36})"/.exec(page)?.[1]
+  if (id === undefined) {
+    throw new Error('版本页上没找到规模项的删除表单')
+  }
+  return id
 }
 
 /** 一条完整的角色表单。 */
@@ -319,6 +353,156 @@ describe('建模板草稿', () => {
   })
 })
 
+describe('往草稿里加规模项', () => {
+  it('加一个规模项，版本页上看得到它', async () => {
+    const versionId = await emptyDraft('规模项')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities`,
+      quantityFields({ key: 'courts', label: '场地数', unit: '片', value: '4' }),
+      staffCookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('quantity_added')
+
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('场地数')
+    expect(page).toContain('courts')
+  })
+
+  it('标识带大写或汉字时原页重显，填过的内容还在', async () => {
+    const versionId = await emptyDraft('标识不对')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities`,
+      quantityFields({ key: '场次', label: '演出场次' }),
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('演出场次')
+  })
+
+  it('五栏都填错时，五栏各自写明哪里不对', async () => {
+    const versionId = await emptyDraft('全填错')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities`,
+      { key: '', label: '', unit: '一二三四五六七八九十一二三四五六七八九十', value: '很多', position: '-1' },
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    // 五栏的输入框都标成了「填错」。
+    expect(page.match(/aria-invalid="true"/g)?.length ?? 0).toBeGreaterThanOrEqual(5)
+  })
+
+  it('同一版里标识不能重复', async () => {
+    const versionId = await emptyDraft('标识重复')
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/quantities`, quantityFields(), staffCookie)).status
+    ).toBe(303)
+    const again = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities`,
+      quantityFields({ label: '另一个场次' }),
+      staffCookie
+    )
+    expect(again.status).toBe(422)
+    expect(await again.text()).toContain(TEMPLATE_FAILURES.duplicate_key.title)
+  })
+
+  it('没有参数跟着它变的规模项可以删', async () => {
+    const versionId = await emptyDraft('删规模项')
+    await postForm(env, `${TEMPLATES}/${versionId}/quantities`, quantityFields(), staffCookie)
+    const quantityId = await quantityIdOf(versionId)
+
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities/remove`,
+      { quantityId },
+      staffCookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('quantity_removed')
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('还没有规模项。')
+  })
+
+  it('还有参数跟着它变的规模项删不掉，说明先处理那些参数', async () => {
+    const versionId = await emptyDraft('删不掉的规模项')
+    await postForm(env, `${TEMPLATES}/${versionId}/quantities`, quantityFields(), staffCookie)
+    await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/parameters`,
+      parameterFields({ label: '票房收入', flow: 'revenue', driver: 'shows' }),
+      staffCookie
+    )
+    const quantityId = await quantityIdOf(versionId)
+
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities/remove`,
+      { quantityId },
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain(TEMPLATE_FAILURES.quantity_in_use.title)
+  })
+
+  it('要删的规模项不在这一版里时，说明找不到', async () => {
+    const versionId = await emptyDraft('删别人的规模项')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities/remove`,
+      { quantityId: '00000000-0000-4000-8000-000000000000' },
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+  })
+
+  it('规模项编号的格式不对时“页面不存在”', async () => {
+    const versionId = await emptyDraft('规模项编号不对')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities/remove`,
+      { quantityId: '不是编号' },
+      staffCookie
+    )
+    expect(response.status).toBe(404)
+  })
+
+  it('不是运营人员时，规模项加不了也删不了', async () => {
+    const versionId = await emptyDraft('外人加规模项')
+    const cookie = await signIn(env, nextPhone())
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/quantities`, quantityFields(), cookie)).status
+    ).not.toBe(303)
+    expect(
+      (
+        await postForm(
+          env,
+          `${TEMPLATES}/${versionId}/quantities/remove`,
+          { quantityId: '00000000-0000-4000-8000-000000000000' },
+          cookie
+        )
+      ).status
+    ).not.toBe(303)
+  })
+
+  it('发布之后规模项加不进去：模板版本只增不改', async () => {
+    const versionId = await draftReadyToPublish('发布后加规模项')
+    expect((await postForm(env, `${TEMPLATES}/${versionId}/publish`, {}, staffCookie)).status).toBe(303)
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/quantities`,
+      quantityFields(),
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+  })
+})
+
 describe('往草稿里加参数', () => {
   it('加一条金额参数，版本页上看得到它', async () => {
     const sectorId = await createSector('参数行业')
@@ -364,7 +548,7 @@ describe('往草稿里加参数', () => {
     const response = await postForm(
       env,
       `${TEMPLATES}/${versionId}/parameters`,
-      parameterFields({ label: '水电费', kind: 'text', value: '', source: 'todo', driver: 'none' }),
+      parameterFields({ label: '水电费', kind: 'text', value: '', source: 'todo', flow: 'info' }),
       staffCookie
     )
     expect(response.status).toBe(303)
@@ -388,20 +572,91 @@ describe('往草稿里加参数', () => {
     expect(await response.text()).toContain('请选择数值形式。')
   })
 
-  it('驱动没选时原页重显，写明要选这一项跟着什么变', async () => {
-    const sectorId = await createSector('没选驱动行业')
-    const buId = await createBusinessUnit(sectorId, '没选驱动业务')
-    const sbuId = await createSbu(buId, '没选驱动店型')
-    const versionId = await createDraft(sbuId)
+  it('跟着一个这一版里没有的规模项时原页重显，写明先把它加上', async () => {
+    const versionId = await emptyDraft('没有规模项')
 
     const response = await postForm(
       env,
       `${TEMPLATES}/${versionId}/parameters`,
-      parameterFields({ driver: '' }),
+      parameterFields({ driver: 'shows' }),
       staffCookie
     )
     expect(response.status).toBe(422)
-    expect(await response.text()).toContain('请选择这一项跟着什么变。')
+    expect(await response.text()).toContain('这个规模项不在这一版里。')
+  })
+
+  it('规模项叫什么由填的人定：演唱会的「场次」填得进去，参数可以跟着它变', async () => {
+    // 这一条守的是 PRE-SETTING 第 1.1.1 节：业务词汇是数据，不是代码。
+    // 原先「跟着什么变」是写死的网球词汇，演唱会的场次填不进去（DR-049）。
+    const versionId = await emptyDraft('演唱会')
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/quantities`, quantityFields(), staffCookie)).status
+    ).toBe(303)
+
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/parameters`,
+      parameterFields({
+        label: '票房收入',
+        flow: 'revenue',
+        value: '3000000',
+        unit: '元 / 场',
+        driver: 'shows'
+      }),
+      staffCookie
+    )
+    expect(response.status).toBe(303)
+
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('票房收入')
+    expect(page).toContain('收入')
+    expect(page).toContain('场次')
+  })
+
+  it('没选算在哪时原页重显，写明要选', async () => {
+    const versionId = await emptyDraft('没选归类')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/parameters`,
+      parameterFields({ flow: '' }),
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请选择这一项算在哪。')
+  })
+
+  it('数值形式不是金额却要算进账里时拦住：一段文字不能被当成 0 元', async () => {
+    const versionId = await emptyDraft('文字进账')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/parameters`,
+      parameterFields({ kind: 'text', value: '按合同', flow: 'cost' }),
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('只有金额能算进账里。')
+  })
+
+  it('一次性的投入可以写明发生在第几期；期数填得不对时原页重显', async () => {
+    const versionId = await emptyDraft('期数')
+    const good = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/parameters`,
+      parameterFields({ label: '装修', flow: 'investment', value: '800000', unit: '元', period: '0' }),
+      staffCookie
+    )
+    expect(good.status).toBe(303)
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('一次性投入')
+
+    const bad = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/parameters`,
+      parameterFields({ period: '第一期' }),
+      staffCookie
+    )
+    expect(bad.status).toBe(422)
+    expect(await bad.text()).toContain('期数')
   })
 
   it('参数编号的格式不对时“页面不存在”', async () => {
@@ -509,6 +764,101 @@ describe('往草稿里加角色', () => {
     )
     expect(response.status).toBe(422)
     expect(await response.text()).toContain('请填写条款。')
+  })
+
+  it('模板可以给角色一个默认的数：固定报酬给金额，版本页上看得到', async () => {
+    // 原先模板的角色只有一句文字，套用到项目里固定报酬是 0 元（DR-049）。
+    const versionId = await emptyDraft('角色带数')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({ amount: '129600' }),
+      staffCookie
+    )
+    expect(response.status).toBe(303)
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('129,600')
+  })
+
+  it('收入分成给比例和基数；只填比例不选基数时原页重显', async () => {
+    const versionId = await emptyDraft('分成带数')
+    const share = { name: '投资人', category: 'capital', reward: 'revenue_share', stage: 'distribution' }
+
+    const missingBase = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({ ...share, percent: '12.5' }),
+      staffCookie
+    )
+    expect(missingBase.status).toBe(422)
+    expect(await missingBase.text()).toContain('请选择按哪个数分成。')
+
+    const good = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({ ...share, percent: '12.5', base: 'distributable' }),
+      staffCookie
+    )
+    expect(good.status).toBe(303)
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('12.5%')
+    expect(page).toContain('可分配现金')
+  })
+
+  it('股权给权重', async () => {
+    const versionId = await emptyDraft('股权带数')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({
+        name: '发起方',
+        category: 'coordination',
+        reward: 'equity',
+        stage: 'distribution',
+        weight: '3'
+      }),
+      staffCookie
+    )
+    expect(response.status).toBe(303)
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('发起方')
+  })
+
+  it('默认的数填得不对时原页重显：金额、比例、权重各说各的', async () => {
+    const versionId = await emptyDraft('角色数填错')
+    const amount = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({ amount: '十万' }),
+      staffCookie
+    )
+    expect(amount.status).toBe(422)
+    expect(await amount.text()).toContain('金额请填数字')
+
+    const percent = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({ reward: 'revenue_share', stage: 'distribution', percent: '150', base: 'revenue' }),
+      staffCookie
+    )
+    expect(percent.status).toBe(422)
+
+    const weight = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      roleFields({ reward: 'equity', stage: 'distribution', weight: '一半' }),
+      staffCookie
+    )
+    expect(weight.status).toBe(422)
+  })
+
+  it('不给默认的数也行：页面上写明由发起方定，而不是显示 0', async () => {
+    const versionId = await emptyDraft('角色不带数')
+    expect((await postForm(env, `${TEMPLATES}/${versionId}/roles`, roleFields(), staffCookie)).status).toBe(
+      303
+    )
+    const page = await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+    expect(page).toContain('data-role-default="none"')
   })
 
   it('角色编号的格式不对时“页面不存在”', async () => {

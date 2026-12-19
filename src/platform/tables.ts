@@ -19,6 +19,7 @@ export const REQUIRED_TABLES: readonly string[] = [
   'template_versions',
   'template_parameters',
   'template_roles',
+  'template_quantities',
   'projects',
   'project_members',
   'project_invites',

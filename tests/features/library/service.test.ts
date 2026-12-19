@@ -106,6 +106,10 @@ async function makeDraftWithRole(sbuId: string): Promise<string> {
       basis: '每月固定 15,000 元',
       contribution: '全职驻店',
       benefit: '每月固定报酬',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null,
       position: 0
     },
     operation()
@@ -220,7 +224,9 @@ describe('模板草稿', () => {
         valueText: null,
         unit: '元 / 月',
         source: 'reference',
-        driver: 'area',
+        flow: 'cost',
+        driver: null,
+        period: null,
         position: 0
       },
       operation()
@@ -274,7 +280,9 @@ describe('发布之后', () => {
         valueText: '不该加进去',
         unit: '',
         source: 'assumption',
-        driver: 'none',
+        flow: 'info',
+        driver: null,
+        period: null,
         position: 0
       },
       operation()
@@ -301,7 +309,9 @@ describe('发布之后', () => {
         valueText: null,
         unit: '元',
         source: 'assumption',
-        driver: 'none',
+        flow: 'cost',
+        driver: null,
+        period: null,
         position: 0
       },
       operation()

@@ -23,6 +23,18 @@ export const PROJECT_PATHS = {
   addParameter: (projectId: string): string => `/p/${projectId}/model/parameters`,
   /** 自己加一个角色（提交表单）。 */
   addRole: (projectId: string): string => `/p/${projectId}/model/roles`,
+  /** 改一个量现在的取值（提交表单）。基准值不动。 */
+  setQuantity: (projectId: string): string => `/p/${projectId}/model/quantities/set`,
+  /** 删一个量（提交表单）。还有参数跟着它变时删不掉。 */
+  removeQuantity: (projectId: string): string => `/p/${projectId}/model/quantities/remove`,
+  /** 改一条参数的金额（提交表单）。 */
+  setParameter: (projectId: string): string => `/p/${projectId}/model/parameters/set`,
+  /** 删一条参数（提交表单）。 */
+  removeParameter: (projectId: string): string => `/p/${projectId}/model/parameters/remove`,
+  /** 改一个角色拿多少（提交表单）。 */
+  setRole: (projectId: string): string => `/p/${projectId}/model/roles/set`,
+  /** 删一个角色（提交表单）。已经有人承担的删不掉。 */
+  removeRole: (projectId: string): string => `/p/${projectId}/model/roles/remove`,
   /**
    * 项目页 · 各方：每个角色这一项总共多少钱，由谁分担、各自分到多少。
    *

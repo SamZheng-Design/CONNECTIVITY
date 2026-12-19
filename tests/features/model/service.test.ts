@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   addParameter,
+  addQuantity as addTemplateQuantity,
   addRole,
   createBusinessUnit,
   createDraft,
@@ -35,6 +36,7 @@ import {
   insertQuantityStatement,
   insertRoleStatement
 } from '../../../src/features/model/repo'
+import type { TemplateContent } from '../../../src/features/model/service'
 import { createProject } from '../../../src/features/projects'
 import { newId } from '../../../src/platform/crypto'
 import type { Operation } from '../../../src/platform/operation'
@@ -64,6 +66,9 @@ async function newPerson(): Promise<Viewer> {
   phoneCounter += 1
   return viewerFor(env, await signIn(env, `136${String(phoneCounter).padStart(8, '0')}`))
 }
+
+/** 模板取不到时用的空内容。只为了让类型过得去：下面每一处都先断言过模板取得到。 */
+const EMPTY_CONTENT: TemplateContent = { quantities: [], parameters: [], roles: [] }
 
 function yuan(value: number): number {
   return Math.round(value * 100)
@@ -118,6 +123,14 @@ beforeAll(async () => {
     operation()
   )
   templateVersionId = draft.status === 'done' ? draft.id : ''
+  // 规模项是模板自己带的：套用时原样抄进项目，不由调用方另外给。
+  await addTemplateQuantity(
+    database,
+    staff,
+    templateVersionId,
+    { key: 'courts', label: '场地数', unit: '片', value: 4, position: 0 },
+    operation()
+  )
   await addRole(
     database,
     staff,
@@ -131,6 +144,10 @@ beforeAll(async () => {
       basis: '每月固定 129,600 元',
       contribution: '提供场地',
       benefit: '每月收租',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null,
       position: 0
     },
     operation()
@@ -146,7 +163,9 @@ beforeAll(async () => {
       valueText: null,
       unit: '元 / 月',
       source: 'fact',
-      driver: 'area',
+      flow: 'cost',
+      driver: null,
+      period: null,
       position: 0
     },
     operation()
@@ -164,11 +183,7 @@ describe('apply 是复制，不是引用', () => {
     const detail = await getTemplateDetail(database, templateVersionId)
     expect(detail).not.toBeNull()
 
-    await database.batch(
-      applyTemplateStatements(database, projectId, detail?.content ?? { parameters: [], roles: [] }, [
-        { key: 'courts', label: '场地数', unit: '片', value: 4 }
-      ])
-    )
+    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
 
     const model = await getModel(database, projectId)
     expect(model.parameters.map((item) => item.label)).toContain('月租金')
@@ -179,9 +194,7 @@ describe('apply 是复制，不是引用', () => {
   it('抄过来的每一条都标着「沿用模板」，并记下原值', async () => {
     const projectId = await newProject('记出处')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(
-      applyTemplateStatements(database, projectId, detail?.content ?? { parameters: [], roles: [] }, [])
-    )
+    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
 
     const model = await getModel(database, projectId)
     const rent = model.parameters.find((item) => item.label === '月租金')
@@ -192,9 +205,7 @@ describe('apply 是复制，不是引用', () => {
   it('改了项目的参数，标记变成「已修改」，原值还留着——这就是「标准假设 → 本案」', async () => {
     const projectId = await newProject('改一个数')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(
-      applyTemplateStatements(database, projectId, detail?.content ?? { parameters: [], roles: [] }, [])
-    )
+    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
     const before = await getModel(database, projectId)
     const rentId = before.parameters.find((item) => item.label === '月租金')?.id ?? ''
 
@@ -213,9 +224,7 @@ describe('apply 是复制，不是引用', () => {
   it('改项目的参数不会回头改模板：两边各走各的', async () => {
     const projectId = await newProject('不回头改模板')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(
-      applyTemplateStatements(database, projectId, detail?.content ?? { parameters: [], roles: [] }, [])
-    )
+    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
     const model = await getModel(database, projectId)
     const rentId = model.parameters.find((item) => item.label === '月租金')?.id ?? ''
     const actor = await newPerson()
@@ -534,6 +543,10 @@ describe('模板的四种收益形式，抄过来之后对应引擎的三种', (
         basis: '口径一句话',
         contribution: '出资',
         benefit: '取得回报',
+        amountCents: null,
+        perMille: null,
+        base: null,
+        weight: null,
         position: 0
       },
       operation()
@@ -542,9 +555,7 @@ describe('模板的四种收益形式，抄过来之后对应引擎的三种', (
 
     const projectId = await newProject(`收益形式-${name}`)
     const detail = await getTemplateDetail(database, versionId)
-    await database.batch(
-      applyTemplateStatements(database, projectId, detail?.content ?? { parameters: [], roles: [] }, [])
-    )
+    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
     const model = await getModel(database, projectId)
     return model.roles.find((item) => item.name === name)?.reward ?? ''
   }
@@ -841,7 +852,7 @@ describe('项目不在、或者已经终止时，一律写不进去', () => {
       {
         versionId: templateVersionId,
         label: '网球 v1',
-        content: detail?.content ?? { parameters: [], roles: [] }
+        content: detail?.content ?? EMPTY_CONTENT
       },
       operation()
     )

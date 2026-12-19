@@ -1,6 +1,6 @@
 /**
- * 生意库的数据库访问。六张表的 SQL 都在这里：
- * sectors、business_units、sbus、template_versions、template_parameters、template_roles。
+ * 生意库的数据库访问。七张表的 SQL 都在这里：
+ * sectors、business_units、sbus、template_versions、template_quantities、template_parameters、template_roles。
  *
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 service.ts、admin.service.ts）。
@@ -79,7 +79,25 @@ export type TemplateParameterRow = {
   value_text: string | null
   unit: string
   source: string
-  driver: string
+  /** 在账上算什么。数据库的 CHECK 保证只有这四种。 */
+  flow: 'revenue' | 'cost' | 'investment' | 'info'
+  /** 跟着哪个规模项变：规模项的 key。为空表示不随规模变。 */
+  driver: string | null
+  /** 那个规模项叫什么。不随规模变时为空。 */
+  driver_label: string | null
+  /** 发生在第几期。为空表示每期都发生。 */
+  period: number | null
+}
+
+/** 一个规模项：这一版模板用什么描述规模。 */
+export type TemplateQuantityRow = {
+  id: string
+  template_version_id: string
+  position: number
+  key: string
+  label: string
+  unit: string
+  value: number
 }
 
 /** 一个默认角色。 */
@@ -95,6 +113,11 @@ export type TemplateRoleRow = {
   basis: string
   contribution: string
   benefit: string
+  /** 下面四项是模板给的默认数，都可以为空：为空表示模板不给，由发起方自己定。 */
+  amount_cents: number | null
+  per_mille: number | null
+  base: 'revenue' | 'profit' | 'distributable' | null
+  weight: number | null
 }
 
 /** 一层目录下有多少个下级、多少个已发布的模板。列表页用它显示“3 个店型 · 5 个模板”。 */
@@ -320,8 +343,14 @@ export async function listParameters(
 ): Promise<TemplateParameterRow[]> {
   const result = await database
     .prepare(
-      `SELECT id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, driver
-         FROM template_parameters WHERE template_version_id = ? ORDER BY position, label`
+      `SELECT p.id AS id, p.template_version_id AS template_version_id, p.position AS position,
+              p.label AS label, p.value_kind AS value_kind, p.amount_cents AS amount_cents,
+              p.value_text AS value_text, p.unit AS unit, p.source AS source, p.flow AS flow,
+              p.driver AS driver, q.label AS driver_label, p.period AS period
+         FROM template_parameters AS p
+         LEFT JOIN template_quantities AS q
+           ON q.template_version_id = p.template_version_id AND q.key = p.driver
+        WHERE p.template_version_id = ? ORDER BY p.position, p.label`
     )
     .bind(versionId)
     .all<TemplateParameterRow>()
@@ -333,11 +362,26 @@ export async function listRoles(database: D1Database, versionId: string): Promis
   const result = await database
     .prepare(
       `SELECT id, template_version_id, position, name, category, reward, stage, priority, basis,
-              contribution, benefit
+              contribution, benefit, amount_cents, per_mille, base, weight
          FROM template_roles WHERE template_version_id = ? ORDER BY stage DESC, priority, position, name`
     )
     .bind(versionId)
     .all<TemplateRoleRow>()
+  return result.results
+}
+
+/** 一个版本的规模项，按登记的顺序。 */
+export async function listQuantities(
+  database: D1Database,
+  versionId: string
+): Promise<TemplateQuantityRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT id, template_version_id, position, key, label, unit, value
+         FROM template_quantities WHERE template_version_id = ? ORDER BY position, key`
+    )
+    .bind(versionId)
+    .all<TemplateQuantityRow>()
   return result.results
 }
 
@@ -457,7 +501,62 @@ export function insertDraftStatement(
     )
 }
 
-/** 往草稿里加一条参数。只有草稿能加，数据库的触发器也拦着。 */
+/** 往草稿里加一个规模项。只有草稿能加，数据库的触发器也拦着。同一版里 key 不能重复。 */
+export function insertQuantityStatement(
+  database: D1Database,
+  quantity: {
+    id: string
+    versionId: string
+    position: number
+    key: string
+    label: string
+    unit: string
+    value: number
+  }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO template_quantities (id, template_version_id, position, key, label, unit, value)
+       SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
+    )
+    .bind(
+      quantity.id,
+      quantity.versionId,
+      quantity.position,
+      quantity.key,
+      quantity.label,
+      quantity.unit,
+      quantity.value,
+      quantity.versionId
+    )
+}
+
+/**
+ * 从草稿里删一个规模项。还有参数跟着它变时删不掉：
+ * 删了的话那些参数就指向一个不存在的规模项，套用之后悄悄变成「不随规模变」。
+ */
+export function deleteQuantityStatement(
+  database: D1Database,
+  versionId: string,
+  quantityId: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `DELETE FROM template_quantities
+        WHERE id = ? AND template_version_id = ?
+          AND EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')
+          AND NOT EXISTS (
+            SELECT 1 FROM template_parameters
+             WHERE template_version_id = ? AND driver = template_quantities.key)`
+    )
+    .bind(quantityId, versionId, versionId, versionId)
+}
+
+/**
+ * 往草稿里加一条参数。只有草稿能加，数据库的触发器也拦着。
+ * 写了「跟着哪个规模项变」时，那个规模项必须在这一版里：条件写在语句里，不靠先查后写。
+ */
 export function insertParameterStatement(
   database: D1Database,
   parameter: {
@@ -470,15 +569,20 @@ export function insertParameterStatement(
     valueText: string | null
     unit: string
     source: string
-    driver: string
+    flow: string
+    driver: string | null
+    period: number | null
   }
 ): D1PreparedStatement {
   return database
     .prepare(
       `INSERT INTO template_parameters
-         (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source, driver)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
+         (id, template_version_id, position, label, value_kind, amount_cents, value_text, unit, source,
+          flow, driver, period)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')
+          AND (? IS NULL OR EXISTS (
+                SELECT 1 FROM template_quantities WHERE template_version_id = ? AND key = ?))`
     )
     .bind(
       parameter.id,
@@ -490,8 +594,13 @@ export function insertParameterStatement(
       parameter.valueText,
       parameter.unit,
       parameter.source,
+      parameter.flow,
       parameter.driver,
-      parameter.versionId
+      parameter.period,
+      parameter.versionId,
+      parameter.driver,
+      parameter.versionId,
+      parameter.driver
     )
 }
 
@@ -510,14 +619,18 @@ export function insertRoleStatement(
     basis: string
     contribution: string
     benefit: string
+    amountCents: number | null
+    perMille: number | null
+    base: string | null
+    weight: number | null
   }
 ): D1PreparedStatement {
   return database
     .prepare(
       `INSERT INTO template_roles
          (id, template_version_id, position, name, category, reward, stage, priority, basis,
-          contribution, benefit)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          contribution, benefit, amount_cents, per_mille, base, weight)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
     )
     .bind(
@@ -532,6 +645,10 @@ export function insertRoleStatement(
       role.basis,
       role.contribution,
       role.benefit,
+      role.amountCents,
+      role.perMille,
+      role.base,
+      role.weight,
       role.versionId
     )
 }
@@ -599,6 +716,10 @@ export function discardDraftStatements(database: D1Database, versionId: string):
       .bind(versionId, versionId),
     database
       .prepare(`DELETE FROM template_roles WHERE template_version_id = ? AND ${draftOnly}`)
+      .bind(versionId, versionId),
+    // 规模项排在参数后面删：参数指着它。
+    database
+      .prepare(`DELETE FROM template_quantities WHERE template_version_id = ? AND ${draftOnly}`)
       .bind(versionId, versionId),
     database.prepare(`DELETE FROM template_versions WHERE id = ? AND status = 'draft'`).bind(versionId)
   ]

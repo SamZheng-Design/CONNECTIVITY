@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   addParameter,
+  addQuantity as addTemplateQuantity,
   addRole,
   createBusinessUnit,
   createDraft,
@@ -138,6 +139,10 @@ beforeAll(async () => {
       basis: '每月固定 129,600 元',
       contribution: '提供场地',
       benefit: '每月收租',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null,
       position: 0
     },
     operation()
@@ -153,7 +158,9 @@ beforeAll(async () => {
       valueText: null,
       unit: '元 / 月',
       source: 'fact',
-      driver: 'area',
+      flow: 'cost',
+      driver: null,
+      period: null,
       position: 0
     },
     operation()
@@ -1009,5 +1016,461 @@ describe('从零搭出一门全新的生意：不改一行代码', () => {
     expect(investor?.amountCents).toBe(2_880_000_000)
     expect(host?.amountCents).toBe(720_000_000)
     expect((investor?.amountCents ?? 0) + (host?.amountCents ?? 0)).toBe(model.account.distributableCents)
+  })
+})
+
+describe('套用之后能改能删：抄过来就是这个项目自己的（DR-049）', () => {
+  /** 一版一次性结清的演唱会模型：带规模项、收入、待补的成本，以及三种收益形式的角色。 */
+  let concertVersionId = ''
+
+  beforeAll(async () => {
+    const sector = await createSector(
+      database,
+      staff,
+      { slug: 'live', name: '现场演出', summary: '一句话', position: 1 },
+      operation()
+    )
+    const bu = await createBusinessUnit(
+      database,
+      staff,
+      {
+        sectorId: sector.status === 'done' ? sector.id : '',
+        slug: 'concert',
+        name: '演唱会',
+        summary: '一句话',
+        position: 0
+      },
+      operation()
+    )
+    const sbu = await createSbu(
+      database,
+      staff,
+      {
+        buId: bu.status === 'done' ? bu.id : '',
+        slug: 'fixed-fee',
+        name: '固定秀费',
+        summary: '一句话',
+        position: 0
+      },
+      operation()
+    )
+    const draft = await createDraft(
+      database,
+      staff,
+      { sbuId: sbu.status === 'done' ? sbu.id : '', summary: '标准版', note: '', settlementMode: 'one_off' },
+      operation()
+    )
+    concertVersionId = draft.status === 'done' ? draft.id : ''
+    await addTemplateQuantity(
+      database,
+      staff,
+      concertVersionId,
+      { key: 'shows', label: '场次', unit: '场', value: 1, position: 0 },
+      operation()
+    )
+    await addParameter(
+      database,
+      staff,
+      concertVersionId,
+      {
+        label: '票房收入',
+        kind: 'money',
+        amountCents: 300_000_000,
+        valueText: null,
+        unit: '元 / 场',
+        source: 'assumption',
+        flow: 'revenue',
+        driver: 'shows',
+        period: null,
+        position: 0
+      },
+      operation()
+    )
+    await addParameter(
+      database,
+      staff,
+      concertVersionId,
+      {
+        label: '场馆租金',
+        kind: 'money',
+        amountCents: 0,
+        valueText: null,
+        unit: '元 / 场',
+        source: 'todo',
+        flow: 'cost',
+        driver: null,
+        period: null,
+        position: 1
+      },
+      operation()
+    )
+    const role = { basis: '', contribution: '按约定', benefit: '按约定' }
+    await addRole(
+      database,
+      staff,
+      concertVersionId,
+      {
+        ...role,
+        name: '艺人',
+        category: 'labor',
+        reward: 'fixed',
+        stage: 'cost',
+        priority: 10,
+        amountCents: 50_000_000,
+        perMille: null,
+        base: null,
+        weight: null,
+        position: 0
+      },
+      operation()
+    )
+    await addRole(
+      database,
+      staff,
+      concertVersionId,
+      {
+        ...role,
+        name: '投资人',
+        category: 'capital',
+        reward: 'revenue_share',
+        stage: 'distribution',
+        priority: 20,
+        amountCents: null,
+        perMille: 200,
+        base: 'distributable',
+        weight: null,
+        position: 1
+      },
+      operation()
+    )
+    await addRole(
+      database,
+      staff,
+      concertVersionId,
+      {
+        ...role,
+        name: '发起方',
+        category: 'coordination',
+        reward: 'equity',
+        stage: 'distribution',
+        priority: 30,
+        amountCents: null,
+        perMille: null,
+        base: null,
+        weight: 3,
+        position: 2
+      },
+      operation()
+    )
+    expect((await publishDraft(database, staff, concertVersionId, operation())).status).toBe('done')
+  })
+
+  /** 建一个项目并套用演唱会那一版。 */
+  async function concertProject(cookie: string, name: string, publish = false): Promise<string> {
+    const projectId = publish ? await publishedProject(cookie, name) : await newProject(cookie, name)
+    const response = await postForm(
+      env,
+      `/p/${projectId}/model/apply`,
+      { templateVersionId: concertVersionId },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    return projectId
+  }
+
+  async function parameterOf(projectId: string, label: string) {
+    return await database
+      .prepare(
+        `SELECT id, flow, amount_cents, driver, source, origin FROM project_parameters
+          WHERE project_id = ? AND label = ?`
+      )
+      .bind(projectId, label)
+      .first<{
+        id: string
+        flow: string
+        amount_cents: number
+        driver: string | null
+        source: string
+        origin: string
+      }>()
+  }
+
+  async function roleOf(projectId: string, name: string) {
+    return await database
+      .prepare(
+        `SELECT id, reward, amount_cents, per_mille, base, weight, origin FROM project_roles
+          WHERE project_id = ? AND name = ?`
+      )
+      .bind(projectId, name)
+      .first<{
+        id: string
+        reward: string
+        amount_cents: number | null
+        per_mille: number | null
+        base: string | null
+        weight: number | null
+        origin: string
+      }>()
+  }
+
+  /** 让另一个人加入项目，返回他的登录凭证。 */
+  async function joinedMember(projectId: string, ownerCookie: string): Promise<string> {
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '' }, ownerCookie)).status).toBe(303)
+    const row = await database
+      .prepare(`SELECT code FROM project_invites WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ code: string }>()
+    const { cookie } = await verifiedPerson()
+    expect((await postForm(env, `/p/${projectId}/join/${row?.code ?? ''}`, {}, cookie)).status).toBe(303)
+    return cookie
+  }
+
+  it('套用把规模项、归类和角色的数一起抄过来，并记下出处和结算方式', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '演唱会套用')
+
+    // 出处和结算方式记在项目上：原先套用之后这两样都是空的、错的。
+    const project = await database
+      .prepare(`SELECT template_version_id, settlement_mode FROM projects WHERE id = ?`)
+      .bind(projectId)
+      .first<{ template_version_id: string | null; settlement_mode: string }>()
+    expect(project).toEqual({ template_version_id: concertVersionId, settlement_mode: 'one_off' })
+
+    // 票房是收入，不再被一律当成成本；它跟着「场次」变。
+    const ticket = await parameterOf(projectId, '票房收入')
+    expect(ticket?.flow).toBe('revenue')
+    expect(ticket?.driver).toBe('shows')
+
+    // 角色的数跟过来了：固定报酬不再是 0 元。
+    expect((await roleOf(projectId, '艺人'))?.amount_cents).toBe(50_000_000)
+    const investor = await roleOf(projectId, '投资人')
+    expect(investor?.per_mille).toBe(200)
+    expect(investor?.base).toBe('distributable')
+    expect((await roleOf(projectId, '发起方'))?.weight).toBe(3)
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('data-quantity="shows"')
+    expect(page).toContain('随场次变')
+    // 发起方看得到改和删。
+    expect(page).toContain('data-quantity-edit="shows"')
+
+    // 项目页上写着它是照哪一版建的。
+    const overview = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(overview).toContain('固定秀费')
+  })
+
+  it('改规模：跟着它变的收入一起动；填得不对时那一行写明哪里不对', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '改场次')
+    const path = `/p/${projectId}/model/quantities/set`
+
+    const done = await postForm(env, path, { key: 'shows', value: '3' }, cookie)
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location') ?? '').toContain('quantity_set')
+    const model = await getModel(database, projectId)
+    expect(model.account.revenueCents).toBe(900_000_000)
+
+    const bad = await postForm(env, path, { key: 'shows', value: '很多' }, cookie)
+    expect(bad.status).toBe(422)
+    expect(await bad.text()).toContain('aria-invalid="true"')
+
+    // 标识的格式不对是「页面不存在」；格式对但项目里没有，是「没有找到」。
+    expect((await postForm(env, path, { key: '场次', value: '3' }, cookie)).status).toBe(404)
+    expect((await postForm(env, path, { key: 'courts', value: '3' }, cookie)).status).toBe(422)
+  })
+
+  it('还有参数跟着它变的量删不掉；参数删了之后才删得掉', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '删场次')
+    const path = `/p/${projectId}/model/quantities/remove`
+
+    const blocked = await postForm(env, path, { key: 'shows' }, cookie)
+    expect(blocked.status).toBe(422)
+    expect(await blocked.text()).toContain('还有参数跟着这个量变，删不掉。')
+
+    const ticket = await parameterOf(projectId, '票房收入')
+    const removed = await postForm(
+      env,
+      `/p/${projectId}/model/parameters/remove`,
+      { parameterId: ticket?.id ?? '' },
+      cookie
+    )
+    expect(removed.status).toBe(303)
+    expect(removed.headers.get('location') ?? '').toContain('parameter_removed')
+
+    const done = await postForm(env, path, { key: 'shows' }, cookie)
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location') ?? '').toContain('quantity_removed')
+    // 再删一次：已经不在了。
+    expect((await postForm(env, path, { key: 'shows' }, cookie)).status).toBe(422)
+    expect((await postForm(env, path, { key: '不是标识' }, cookie)).status).toBe(404)
+  })
+
+  it('改参数的金额：标成「已改」；待补的填上数之后不再是待补', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '改参数')
+    const path = `/p/${projectId}/model/parameters/set`
+
+    const before = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(before).toContain('有参数还没填。')
+
+    const ticket = await parameterOf(projectId, '票房收入')
+    const done = await postForm(env, path, { parameterId: ticket?.id ?? '', amount: '2500000' }, cookie)
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location') ?? '').toContain('parameter_set')
+    const changed = await parameterOf(projectId, '票房收入')
+    expect(changed?.amount_cents).toBe(250_000_000)
+    expect(changed?.origin).toBe('modified')
+
+    const venue = await parameterOf(projectId, '场馆租金')
+    expect(venue?.source).toBe('todo')
+    expect(
+      (await postForm(env, path, { parameterId: venue?.id ?? '', amount: '400000' }, cookie)).status
+    ).toBe(303)
+    // 发起方自己填的数没有核实过，所以记成「假设」，不记成「事实」。
+    expect((await parameterOf(projectId, '场馆租金'))?.source).toBe('assumption')
+    const after = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(after).not.toContain('有参数还没填。')
+
+    const bad = await postForm(env, path, { parameterId: ticket?.id ?? '', amount: '两百万' }, cookie)
+    expect(bad.status).toBe(422)
+    expect(await bad.text()).toContain('金额请填数字')
+    expect((await postForm(env, path, { parameterId: '不是编号', amount: '1' }, cookie)).status).toBe(404)
+    expect(
+      (
+        await postForm(
+          env,
+          path,
+          { parameterId: '00000000-0000-4000-8000-000000000000', amount: '1' },
+          cookie
+        )
+      ).status
+    ).toBe(422)
+    expect(
+      (await postForm(env, `/p/${projectId}/model/parameters/remove`, { parameterId: 'x' }, cookie)).status
+    ).toBe(404)
+  })
+
+  it('改角色拿多少：固定金额按元、分成按百分比、分剩下的按权重', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '改角色')
+    const path = `/p/${projectId}/model/roles/set`
+    const artist = await roleOf(projectId, '艺人')
+    const investor = await roleOf(projectId, '投资人')
+    const owner = await roleOf(projectId, '发起方')
+
+    const fixed = await postForm(
+      env,
+      path,
+      { roleId: artist?.id ?? '', reward: 'fixed', value: '600000' },
+      cookie
+    )
+    expect(fixed.status).toBe(303)
+    expect(fixed.headers.get('location') ?? '').toContain('role_set')
+    const changed = await roleOf(projectId, '艺人')
+    expect(changed?.amount_cents).toBe(60_000_000)
+    expect(changed?.origin).toBe('modified')
+
+    expect(
+      (
+        await postForm(
+          env,
+          path,
+          { roleId: investor?.id ?? '', reward: 'share_of_base', value: '25' },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+    expect((await roleOf(projectId, '投资人'))?.per_mille).toBe(250)
+
+    expect(
+      (await postForm(env, path, { roleId: owner?.id ?? '', reward: 'residual', value: '5' }, cookie)).status
+    ).toBe(303)
+    expect((await roleOf(projectId, '发起方'))?.weight).toBe(5)
+
+    // 填得不对：那一行写明哪里不对，库里的数不动。
+    const bad = await postForm(
+      env,
+      path,
+      { roleId: investor?.id ?? '', reward: 'share_of_base', value: '150' },
+      cookie
+    )
+    expect(bad.status).toBe(422)
+    expect((await roleOf(projectId, '投资人'))?.per_mille).toBe(250)
+
+    // 页面上看到的收益形式和库里的对不上：这一次不生效，不会把金额写进权重那一列。
+    const mismatch = await postForm(
+      env,
+      path,
+      { roleId: artist?.id ?? '', reward: 'residual', value: '9' },
+      cookie
+    )
+    expect(mismatch.status).toBe(422)
+    expect((await roleOf(projectId, '艺人'))?.weight).toBeNull()
+
+    expect(
+      (await postForm(env, path, { roleId: artist?.id ?? '', reward: '白拿', value: '1' }, cookie)).status
+    ).toBe(404)
+    expect((await postForm(env, path, { roleId: 'x', reward: 'fixed', value: '1' }, cookie)).status).toBe(404)
+  })
+
+  it('删角色：没人用的删得掉；已经为它发过邀请的删不掉，说得清原因', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '删角色', true)
+    const path = `/p/${projectId}/model/roles/remove`
+    const artist = await roleOf(projectId, '艺人')
+    const investor = await roleOf(projectId, '投资人')
+
+    const done = await postForm(env, path, { roleId: artist?.id ?? '' }, cookie)
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location') ?? '').toContain('role_removed')
+    expect(await roleOf(projectId, '艺人')).toBeNull()
+
+    // 给「投资人」这个角色挂一张定向邀请：数据库的外键从此拦着它。
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '' }, cookie)).status).toBe(303)
+    await database
+      .prepare(`UPDATE project_invites SET role_id = ? WHERE project_id = ?`)
+      .bind(investor?.id ?? '', projectId)
+      .run()
+    const blocked = await postForm(env, path, { roleId: investor?.id ?? '' }, cookie)
+    expect(blocked.status).toBe(422)
+    expect(await blocked.text()).toContain('这个角色已经在用了，删不掉。')
+    expect(await roleOf(projectId, '投资人')).not.toBeNull()
+
+    expect((await postForm(env, path, { roleId: 'x' }, cookie)).status).toBe(404)
+    expect((await postForm(env, path, { roleId: artist?.id ?? '' }, cookie)).status).toBe(422)
+  })
+
+  it('不是发起方的人看得到数，看不到改和删，提交了也不生效（R13）', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await concertProject(ownerCookie, '成员改不了数', true)
+    const memberCookie = await joinedMember(projectId, ownerCookie)
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, memberCookie)).text()
+    expect(page).toContain('票房收入')
+    expect(page).not.toContain('data-quantity-edit')
+    expect(page).not.toContain('/model/roles/remove')
+
+    const artist = await roleOf(projectId, '艺人')
+    const ticket = await parameterOf(projectId, '票房收入')
+    const attempts: [string, Record<string, string>][] = [
+      ['quantities/set', { key: 'shows', value: '9' }],
+      ['quantities/remove', { key: 'shows' }],
+      ['parameters/set', { parameterId: ticket?.id ?? '', amount: '1' }],
+      ['parameters/remove', { parameterId: ticket?.id ?? '' }],
+      ['roles/set', { roleId: artist?.id ?? '', reward: 'fixed', value: '1' }],
+      ['roles/remove', { roleId: artist?.id ?? '' }]
+    ]
+    for (const [suffix, fields] of attempts) {
+      const response = await postForm(env, `/p/${projectId}/model/${suffix}`, fields, memberCookie)
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('你改不了这个项目的模型')
+      // 没登录的人被带去登录。
+      const anonymous = await postForm(env, `/p/${projectId}/model/${suffix}`, fields)
+      expect(anonymous.headers.get('location') ?? '').toContain('/login')
+    }
+    // 一个数都没动。
+    expect((await roleOf(projectId, '艺人'))?.amount_cents).toBe(50_000_000)
+    expect((await parameterOf(projectId, '票房收入'))?.amount_cents).toBe(300_000_000)
   })
 })

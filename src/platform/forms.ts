@@ -29,6 +29,28 @@ export function parseField(schema: z.ZodType<string, string>, input: string): Fi
   return { ok: false, message: parsed.error.issues[0]?.message ?? '填写的内容不合规。' }
 }
 
+/** 一项数字入参核对的结果。 */
+export type NumberFieldResult = { ok: true; value: number } | { ok: false; message: string }
+
+/**
+ * 核对一项整理之后是数字的入参：金额（元 → 分）、比例（百分比 → 千分数）、期数、份数。
+ * 与 parseField 是同一件事，只是整理出来的是数字。
+ */
+export function parseNumberField(schema: z.ZodType<number, string>, input: string): NumberFieldResult {
+  const parsed = schema.safeParse(input)
+  if (parsed.success) {
+    return { ok: true, value: parsed.data }
+  }
+  // 不合规时 zod 至少给出一条原因；几条一起给时只说第一条，一次改一处。
+  return {
+    ok: false,
+    message: parsed.error.issues
+      .map((issue) => issue.message)
+      .slice(0, 1)
+      .join('')
+  }
+}
+
 /**
  * 读出表单里的各项。文件之类不是文字的项一律当作没填。
  * @returns 一个按名字取值的函数；没有这一项时返回空字符串

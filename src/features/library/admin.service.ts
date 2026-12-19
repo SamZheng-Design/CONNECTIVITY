@@ -1,7 +1,7 @@
 /**
  * 生意库的维护（运营后台那一侧）。
  *
- * 负责：建三层目录、建草稿、往草稿里加减参数和角色、发布、停用、丢弃草稿；每个写入动作都留下操作记录。
+ * 负责：建三层目录、建草稿、往草稿里加减规模项、参数和角色、发布、停用、丢弃草稿；每个写入动作都留下操作记录。
  * 不负责：页面和网址（在运营后台功能里，见 src/features/admin），以及数据库语句本身（见 repo.ts）。
  *
  * 这里的每个函数都遵循同一条路子：
@@ -13,9 +13,11 @@ import type { Operation } from '../../platform/operation'
 import { auditStatement } from '../../platform/repo'
 import { toIso } from '../../platform/time'
 import type { Viewer } from '../../platform/viewer'
+import type { ParameterFlow } from '../../domain/model'
 import {
   countTemplateVersions,
   deleteParameterStatement,
+  deleteQuantityStatement,
   deleteRoleStatement,
   discardDraftStatements,
   findSbuWithParents,
@@ -24,10 +26,13 @@ import {
   insertBusinessUnitStatement,
   insertDraftStatement,
   insertParameterStatement,
+  insertQuantityStatement,
   insertRoleStatement,
   insertSbuStatement,
   insertSectorStatement,
   listBusinessUnits,
+  listParameters,
+  listQuantities,
   listRoles,
   listSbus,
   listSectors,
@@ -41,9 +46,9 @@ import { getTemplateVersionContent } from './service'
 import type { TemplateVersionView } from './service'
 import { isTemplateStatus } from './labels'
 import type {
-  ParameterDriver,
   ParameterKind,
   ParameterSource,
+  RoleBase,
   RoleCategory,
   RoleReward,
   RoleStage,
@@ -63,6 +68,12 @@ export type LibraryWriteResult =
   | { status: 'not_draft' }
   | { status: 'no_roles' }
   | { status: 'not_published' }
+  /** 这一版里已经有一个标识相同的规模项。 */
+  | { status: 'duplicate_key' }
+  /** 参数要跟着变的那个规模项不在这一版里。 */
+  | { status: 'unknown_quantity' }
+  /** 还有参数跟着这个规模项变，删不掉。 */
+  | { status: 'quantity_in_use' }
 
 /** 后台“模板管理”首页需要的内容。 */
 export type TemplateAdminView = {
@@ -307,7 +318,94 @@ async function draftOrReason(
   return { ok: true, version: version.version }
 }
 
-/** 往草稿里加一条建议参数。 */
+/**
+ * 往草稿里加一个规模项：这一版模板用什么描述规模。
+ *
+ * 规模项叫什么、标识是什么都由填的人定。网球填「场地数 courts」，演唱会填「场次 shows」，
+ * 这里两个都不认识（docs/PRE-SETTING.md 第 1.1.1 节）。
+ */
+export async function addQuantity(
+  database: D1Database,
+  actor: Viewer,
+  versionId: string,
+  input: { key: string; label: string; unit: string; value: number; position: number },
+  operation: Operation
+): Promise<LibraryWriteResult> {
+  const draft = await draftOrReason(database, versionId)
+  if (!draft.ok) {
+    return draft.result
+  }
+  const id = newId()
+  try {
+    const results = await database.batch([
+      insertQuantityStatement(database, { id, versionId, ...input }),
+      auditStatement(database, {
+        accountId: actor.accountId,
+        subjectId: null,
+        action: 'library.quantity.add',
+        targetType: 'template_version',
+        targetId: versionId,
+        detail: { key: input.key, label: input.label, value: input.value },
+        requestId: operation.requestId,
+        occurredAt: operation.now
+      })
+    ])
+    return changed(results) ? { status: 'done', id } : { status: 'not_draft' }
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return { status: 'duplicate_key' }
+    }
+    throw error
+  }
+}
+
+/**
+ * 从草稿里删一个规模项。还有参数跟着它变时删不掉，要先把那些参数删掉或者改掉。
+ */
+export async function removeQuantity(
+  database: D1Database,
+  actor: Viewer,
+  versionId: string,
+  quantityId: string,
+  operation: Operation
+): Promise<LibraryWriteResult> {
+  const draft = await draftOrReason(database, versionId)
+  if (!draft.ok) {
+    return draft.result
+  }
+  const [quantities, parameters] = await Promise.all([
+    listQuantities(database, versionId),
+    listParameters(database, versionId)
+  ])
+  const target = quantities.find((quantity) => quantity.id === quantityId)
+  if (target === undefined) {
+    return { status: 'not_found' }
+  }
+  if (parameters.some((parameter) => parameter.driver === target.key)) {
+    return { status: 'quantity_in_use' }
+  }
+  const results = await database.batch([
+    deleteQuantityStatement(database, versionId, quantityId),
+    auditStatement(database, {
+      accountId: actor.accountId,
+      subjectId: null,
+      action: 'library.quantity.remove',
+      targetType: 'template_version',
+      targetId: versionId,
+      detail: { key: target.key },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return changed(results) ? { status: 'done', id: quantityId } : { status: 'not_draft' }
+}
+
+/**
+ * 往草稿里加一条建议参数。
+ *
+ * 要跟着某个规模项变时，那个规模项必须已经在这一版里。先查一遍是为了说得清原因；
+ * 插入语句自己也带着这个条件，所以先查后写之间被人删掉了规模项，这一条照样写不进去。
+ */
 export async function addParameter(
   database: D1Database,
   actor: Viewer,
@@ -319,7 +417,12 @@ export async function addParameter(
     valueText: string | null
     unit: string
     source: ParameterSource
-    driver: ParameterDriver
+    /** 在账上算什么。数值形式不是金额时只能是备注。 */
+    flow: ParameterFlow
+    /** 跟着哪个规模项变：那个规模项的标识。null 表示不随规模变。 */
+    driver: string | null
+    /** 发生在第几期。null 表示每期都发生。 */
+    period: number | null
     position: number
   },
   operation: Operation
@@ -327,6 +430,12 @@ export async function addParameter(
   const draft = await draftOrReason(database, versionId)
   if (!draft.ok) {
     return draft.result
+  }
+  if (input.driver !== null) {
+    const quantities = await listQuantities(database, versionId)
+    if (quantities.every((quantity) => quantity.key !== input.driver)) {
+      return { status: 'unknown_quantity' }
+    }
   }
   const id = newId()
   const results = await database.batch([
@@ -340,7 +449,9 @@ export async function addParameter(
       valueText: input.valueText,
       unit: input.unit,
       source: input.source,
-      driver: input.driver
+      flow: input.flow,
+      driver: input.driver,
+      period: input.period
     }),
     auditStatement(database, {
       accountId: actor.accountId,
@@ -348,7 +459,7 @@ export async function addParameter(
       action: 'library.parameter.add',
       targetType: 'template_version',
       targetId: versionId,
-      detail: { label: input.label, source: input.source },
+      detail: { label: input.label, source: input.source, flow: input.flow },
       requestId: operation.requestId,
       occurredAt: operation.now
     })
@@ -394,6 +505,11 @@ export async function addRole(
     basis: string
     contribution: string
     benefit: string
+    /** 模板给的默认数。null 表示模板不给，由发起方自己定。 */
+    amountCents: number | null
+    perMille: number | null
+    base: RoleBase | null
+    weight: number | null
     position: number
   },
   operation: Operation
@@ -534,8 +650,11 @@ export async function discardDraft(
       occurredAt: operation.now
     })
   ])
-  // 草稿本身是第三条语句；前两条删参数和角色，可能本来就是 0 条。
-  return (results[2]?.meta.changes ?? 0) > 0 ? { status: 'done', id: versionId } : { status: 'not_draft' }
+  // 草稿本身是这一组语句里的最后一条；前面几条删参数、角色和规模项，可能本来就是 0 条。
+  // 按「这一组的最后一条」取，不写死第几条：加规模项那一次多了一条语句，
+  // 写死的下标就指到了别的语句上，草稿明明删掉了却回报没删（DR-049）。
+  const removed = results[statements.length - 1]?.meta.changes ?? 0
+  return removed > 0 ? { status: 'done', id: versionId } : { status: 'not_draft' }
 }
 
 /** 网址参数里拿到的状态，不认识时按“已发布”处理。 */

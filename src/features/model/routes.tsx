@@ -1,13 +1,21 @@
 /**
  * 项目页 · 生意的网址。
  *
- * GET  /p/:projectId/model              这门生意怎么算、各方分多少
- * POST /p/:projectId/model/apply        套用一个已有的模型（抄一份进来）
- * POST /p/:projectId/model/quantities   自己加一个量
- * POST /p/:projectId/model/parameters   自己加一条参数
- * POST /p/:projectId/model/roles        自己加一个角色
+ * GET  /p/:projectId/model                     这门生意怎么算、各方分多少
+ * POST /p/:projectId/model/apply               套用一个已有的模型（抄一份进来，并记下出处）
+ * POST /p/:projectId/model/quantities          自己加一个量
+ * POST /p/:projectId/model/parameters          自己加一条参数
+ * POST /p/:projectId/model/roles               自己加一个角色
+ * POST /p/:projectId/model/quantities/set      改一个量现在的取值
+ * POST /p/:projectId/model/quantities/remove   删一个量
+ * POST /p/:projectId/model/parameters/set      改一条参数的金额
+ * POST /p/:projectId/model/parameters/remove   删一条参数
+ * POST /p/:projectId/model/roles/set           改一个角色拿多少
+ * POST /p/:projectId/model/roles/remove        删一个角色
  *
- * 后三条是「自己从零搭」那条路：不依据任何模型，自己定规模、收支和各方条款。
+ * 三条「加」是「自己从零搭」那条路：不依据任何模型，自己定规模、收支和各方条款。
+ * 六条「改」和「删」两条路共用：套用来的模型不是定死的，抄过来之后就是这个项目自己的，
+ * 发起方要能照线下谈定的结果改（R13）。没有这六条，套用就成了一锤子买卖。
  *
  * 这几条归在 model 功能里，不归 projects：
  * 这样 projects 不用反过来引用 model，省掉一圈相互引用。
@@ -26,7 +34,7 @@ import type { ProjectView } from '../projects'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
-import { idSchema, parseField, readForm } from '../../platform/forms'
+import { idSchema, parseField, parseNumberField, readForm } from '../../platform/forms'
 import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import type { Viewer } from '../../platform/viewer'
@@ -46,9 +54,23 @@ import {
   quantityValueSchema,
   roleNameSchema,
   termSchema,
-  unitSchema
+  unitSchema,
+  weightSchema
 } from './schema'
-import { addParameter, addQuantity, addRole, applyTemplate, getProjectModel } from './service'
+import {
+  addParameter,
+  addQuantity,
+  addRole,
+  applyTemplate,
+  getProjectModel,
+  removeParameter,
+  removeQuantity,
+  removeRole,
+  setParameterAmount,
+  setQuantity,
+  setRoleNumber
+} from './service'
+import type { ModelWriteResult } from './service'
 
 export const modelRoutes = new Hono<AppEnv>()
 
@@ -86,7 +108,13 @@ function pathsOf(projectId: string) {
     applyTemplate: PROJECT_PATHS.applyTemplate(projectId),
     addQuantity: PROJECT_PATHS.addQuantity(projectId),
     addParameter: PROJECT_PATHS.addParameter(projectId),
-    addRole: PROJECT_PATHS.addRole(projectId)
+    addRole: PROJECT_PATHS.addRole(projectId),
+    setQuantity: PROJECT_PATHS.setQuantity(projectId),
+    removeQuantity: PROJECT_PATHS.removeQuantity(projectId),
+    setParameter: PROJECT_PATHS.setParameter(projectId),
+    removeParameter: PROJECT_PATHS.removeParameter(projectId),
+    setRole: PROJECT_PATHS.setRole(projectId),
+    removeRole: PROJECT_PATHS.removeRole(projectId)
   }
 }
 
@@ -203,8 +231,7 @@ modelRoutes.post(PROJECT_PATHS.applyTemplate(':projectId'), async (context) => {
     })
   }
 
-  // 量不在模板里：量属于项目，不属于模板。所以这里抄的是参数和角色，
-  // 量由发起方自己加（见「自己从零搭」那条路）。
+  // 抄三样：规模项、参数、角色。抄过来之后就是这个项目自己的，可以改、可以删。
   const label = `${detail.path.sector} / ${detail.path.unit} / ${detail.path.sbu} v${detail.content.version}`
   const result = await applyTemplate(
     context.env.DB,
@@ -556,4 +583,185 @@ modelRoutes.post(PROJECT_PATHS.addRole(':projectId'), async (context) => {
     })
   }
   return context.redirect(appendNotice(PROJECT_PATHS.model(projectId), 'role_added'), SEE_OTHER)
+})
+
+// ---------------------------------------------------------------- 改和删
+
+/**
+ * 「改」和「删」六条路由共用的收尾：办成了跳回本页并说一句结果，没办成原页重显并说清原因。
+ */
+async function afterEdit(
+  context: Context<AppEnv>,
+  project: ProjectView,
+  result: ModelWriteResult,
+  success:
+    'quantity_set' | 'quantity_removed' | 'parameter_set' | 'parameter_removed' | 'role_set' | 'role_removed'
+): Promise<Response> {
+  if (result.status !== 'done') {
+    return await renderModel(context, project, {
+      notice: MODEL_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.model(project.project.id), success), SEE_OTHER)
+}
+
+modelRoutes.post(PROJECT_PATHS.setQuantity(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const key = parseField(quantityKeySchema, form('key'))
+  if (!key.ok) {
+    throw notFoundError()
+  }
+  const value = parseNumberField(quantityValueSchema, form('value'))
+  if (!value.ok) {
+    // 每一行各有一个输入框，所以出错提示按行标：键里带着这个量的标识。
+    return await renderModel(context, opened.project, {
+      notice: MODEL_FAILURES.invalid,
+      errors: { [`quantity-${key.value}`]: value.message },
+      status: UNPROCESSABLE
+    })
+  }
+  const result = await setQuantity(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    key.value,
+    value.value,
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'quantity_set')
+})
+
+modelRoutes.post(PROJECT_PATHS.removeQuantity(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const key = parseField(quantityKeySchema, form('key'))
+  if (!key.ok) {
+    throw notFoundError()
+  }
+  const result = await removeQuantity(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    key.value,
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'quantity_removed')
+})
+
+modelRoutes.post(PROJECT_PATHS.setParameter(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const parameterId = parseField(idSchema, form('parameterId'))
+  if (!parameterId.ok) {
+    throw notFoundError()
+  }
+  const amount = parseNumberField(moneyYuanSchema, form('amount'))
+  if (!amount.ok) {
+    return await renderModel(context, opened.project, {
+      notice: MODEL_FAILURES.invalid,
+      errors: { [`parameter-${parameterId.value}`]: amount.message },
+      status: UNPROCESSABLE
+    })
+  }
+  const result = await setParameterAmount(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    parameterId.value,
+    amount.value,
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'parameter_set')
+})
+
+modelRoutes.post(PROJECT_PATHS.removeParameter(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const parameterId = parseField(idSchema, form('parameterId'))
+  if (!parameterId.ok) {
+    throw notFoundError()
+  }
+  const result = await removeParameter(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    parameterId.value,
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'parameter_removed')
+})
+
+modelRoutes.post(PROJECT_PATHS.setRole(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const roleId = parseField(idSchema, form('roleId'))
+  const reward = form('reward')
+  if (!roleId.ok || !isRewardKind(reward)) {
+    throw notFoundError()
+  }
+  // 改的是哪个数由收益形式决定：固定金额按元填，按基数分成按百分比填，分剩下的填权重。
+  const value = parseNumberField(
+    reward === 'fixed' ? moneyYuanSchema : reward === 'share_of_base' ? perMilleSchema : weightSchema,
+    form('value')
+  )
+  if (!value.ok) {
+    return await renderModel(context, opened.project, {
+      notice: MODEL_FAILURES.invalid,
+      errors: { [`role-${roleId.value}`]: value.message },
+      status: UNPROCESSABLE
+    })
+  }
+  const result = await setRoleNumber(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    roleId.value,
+    reward,
+    value.value,
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'role_set')
+})
+
+modelRoutes.post(PROJECT_PATHS.removeRole(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const roleId = parseField(idSchema, form('roleId'))
+  if (!roleId.ok) {
+    throw notFoundError()
+  }
+  const result = await removeRole(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    roleId.value,
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'role_removed')
 })

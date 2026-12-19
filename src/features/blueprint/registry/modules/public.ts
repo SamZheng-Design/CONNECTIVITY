@@ -87,6 +87,14 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       { path: 'src/features/library/components/DirectoryList.tsx', role: '目录列表，前三层共用' },
       { path: 'src/features/library/components/ParameterTable.tsx', role: '建议经营账参数的表格' },
       { path: 'src/features/library/components/RoleTable.tsx', role: '默认角色的表格' },
+      {
+        path: 'src/features/library/components/QuantityList.tsx',
+        role: '规模项的列表：这一版用什么描述规模'
+      },
+      {
+        path: 'src/features/library/components/RoleDefault.tsx',
+        role: '模板给一个角色的默认数；没给时写“由发起方定”'
+      },
       { path: 'src/features/library/components/VersionHistory.tsx', role: '版本记录' }
     ],
     tests: [

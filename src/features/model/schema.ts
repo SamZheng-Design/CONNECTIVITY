@@ -120,3 +120,10 @@ export const termSchema = z
   .string()
   .transform((input) => input.trim())
   .pipe(z.string().max(200, '条款不要超过 200 个字。'))
+
+/** 分剩下的那部分时占几份：0 到 9999 的整数。0 表示这一轮不参与分。 */
+export const weightSchema = z
+  .string()
+  .transform((input) => input.trim())
+  .pipe(z.string().regex(/^\d{1,4}$/, '权重请填 0 到 9999 的整数。'))
+  .transform((input) => Number(input))

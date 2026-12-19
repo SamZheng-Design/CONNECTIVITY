@@ -14,6 +14,12 @@ const NOTICES = {
     title: '草稿已新建。',
     text: '先把建议参数和默认角色填好，再发布。发布之后这一版就固定了。'
   },
+  quantity_added: {
+    tone: 'success',
+    title: '规模项已加入。',
+    text: '下面加参数时，可以让它跟着这个规模项变。'
+  },
+  quantity_removed: { tone: 'success', title: '规模项已删除。' },
   parameter_added: { tone: 'success', title: '参数已加入。' },
   parameter_removed: { tone: 'success', title: '参数已删除。' },
   role_added: { tone: 'success', title: '角色已加入。' },
@@ -70,5 +76,20 @@ export const TEMPLATE_FAILURES = {
     tone: 'warning',
     title: '只有已发布的版本才能停用。',
     text: '草稿请直接丢弃。'
+  },
+  duplicate_key: {
+    tone: 'error',
+    title: '这一版里已经有一个标识相同的规模项。',
+    text: '标识在同一版里不能重复。换一个再试。'
+  },
+  unknown_quantity: {
+    tone: 'error',
+    title: '要跟着变的那个规模项不在这一版里。',
+    text: '先把规模项加上，或者选「不随规模变」。'
+  },
+  quantity_in_use: {
+    tone: 'warning',
+    title: '还有参数跟着这个规模项变，删不掉。',
+    text: '先把那几条参数删掉，再删这个规模项。'
   }
 } as const satisfies Record<string, NoticeMessage>

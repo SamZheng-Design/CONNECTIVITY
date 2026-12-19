@@ -15,15 +15,16 @@ import {
   findSectorBySlug,
   listBusinessUnits,
   listParameters,
+  listQuantities,
   listRoles,
   listSbus,
   listSectors,
   listTemplateVersions
 } from './repo'
-import type { CountsRow } from './repo'
+import type { ParameterFlow } from '../../domain/model'
+import type { CountsRow, TemplateParameterRow, TemplateQuantityRow, TemplateRoleRow } from './repo'
 import { LIBRARY_PATHS } from './paths'
 import {
-  isParameterDriver,
   isParameterKind,
   isParameterSource,
   isRoleCategory,
@@ -33,9 +34,9 @@ import {
   isTemplateStatus
 } from './labels'
 import type {
-  ParameterDriver,
   ParameterKind,
   ParameterSource,
+  RoleBase,
   RoleCategory,
   RoleReward,
   RoleStage,
@@ -84,8 +85,24 @@ export type ParameterView = {
   text: string | null
   unit: string
   source: ParameterSource
-  /** 这一项跟着什么变：改了场地数、营业时长、教练人数之后要不要动。 */
-  driver: ParameterDriver
+  /** 在账上算什么：收入、成本、一次性投入，还是只是备注。 */
+  flow: ParameterFlow
+  /** 跟着哪个规模项变：那个规模项的标识。null 表示不随规模变。 */
+  driver: string | null
+  /** 那个规模项叫什么，例如「场地数」「场次」。不随规模变时为 null。 */
+  driverLabel: string | null
+  /** 发生在第几期。null 表示每期都发生。 */
+  period: number | null
+}
+
+/** 一个规模项：这一版模板用什么描述规模。 */
+export type QuantityView = {
+  id: string
+  key: string
+  label: string
+  unit: string
+  /** 基准规模：参数上的金额是在这个规模下填的。 */
+  value: number
 }
 
 /** 一个默认角色。 */
@@ -102,6 +119,15 @@ export type RoleView = {
   basis: string
   contribution: string
   benefit: string
+  /**
+   * 模板给的默认数。四项都可以是 null：null 表示模板不给，由发起方自己定。
+   * 固定报酬和债权看 amountCents；收入分成看 perMille 和 base；股权看 weight。
+   */
+  amountCents: number | null
+  /** 千分数。5% 是 50。 */
+  perMille: number | null
+  base: RoleBase | null
+  weight: number | null
 }
 
 /** 一个模板版本连同它的内容。 */
@@ -115,6 +141,7 @@ export type TemplateVersionView = {
   note: string
   createdAt: string
   publishedAt: string | null
+  quantities: QuantityView[]
   parameters: ParameterView[]
   roles: RoleView[]
 }
@@ -217,17 +244,12 @@ export async function getBusinessUnit(
   }
 }
 
+function toQuantityView(row: TemplateQuantityRow): QuantityView {
+  return { id: row.id, key: row.key, label: row.label, unit: row.unit, value: row.value }
+}
+
 /** 把数据库里的一行参数整理成页面要显示的样子。取值不认识时按“待补”和“文字”处理，页面不会因此崩掉。 */
-function toParameterView(row: {
-  id: string
-  label: string
-  value_kind: string
-  amount_cents: number | null
-  value_text: string | null
-  unit: string
-  source: string
-  driver: string
-}): ParameterView {
+function toParameterView(row: TemplateParameterRow): ParameterView {
   const kind: ParameterKind = isParameterKind(row.value_kind) ? row.value_kind : 'text'
   return {
     id: row.id,
@@ -237,22 +259,15 @@ function toParameterView(row: {
     text: kind === 'money' ? null : row.value_text,
     unit: row.unit,
     source: isParameterSource(row.source) ? row.source : 'todo',
-    driver: isParameterDriver(row.driver) ? row.driver : 'none'
+    flow: row.flow,
+    driver: row.driver,
+    driverLabel: row.driver_label,
+    period: row.period
   }
 }
 
 /** 把数据库里的一行角色整理成页面要显示的样子。 */
-function toRoleView(row: {
-  id: string
-  name: string
-  category: string
-  reward: string
-  stage: string
-  priority: number
-  basis: string
-  contribution: string
-  benefit: string
-}): RoleView {
+function toRoleView(row: TemplateRoleRow): RoleView {
   return {
     id: row.id,
     name: row.name,
@@ -262,11 +277,15 @@ function toRoleView(row: {
     priority: row.priority,
     basis: row.basis,
     contribution: row.contribution,
-    benefit: row.benefit
+    benefit: row.benefit,
+    amountCents: row.amount_cents,
+    perMille: row.per_mille,
+    base: row.base,
+    weight: row.weight
   }
 }
 
-/** 取一个版本的全部内容：版本本身、建议参数、默认角色。 */
+/** 取一个版本的全部内容：版本本身、规模项、建议参数、默认角色。 */
 export async function getTemplateVersionContent(
   database: D1Database,
   version: {
@@ -280,7 +299,8 @@ export async function getTemplateVersionContent(
     published_at: string | null
   }
 ): Promise<TemplateVersionView> {
-  const [parameters, roles] = await Promise.all([
+  const [quantities, parameters, roles] = await Promise.all([
+    listQuantities(database, version.id),
     listParameters(database, version.id),
     listRoles(database, version.id)
   ])
@@ -293,6 +313,7 @@ export async function getTemplateVersionContent(
     note: version.note,
     createdAt: version.created_at,
     publishedAt: version.published_at,
+    quantities: quantities.map(toQuantityView),
     parameters: parameters.map(toParameterView),
     roles: roles.map(toRoleView)
   }

@@ -14,7 +14,10 @@
  */
 export { ProjectCard, ProjectCardGrid } from './components/ProjectCard'
 export { PROJECT_PATHS } from './paths'
-export { insertEventStatement as projectEventStatement } from './repo'
+export {
+  insertEventStatement as projectEventStatement,
+  setTemplateStatement as projectTemplateStatement
+} from './repo'
 export { projectRoutes } from './routes'
 export {
   BOARD_LIMIT,

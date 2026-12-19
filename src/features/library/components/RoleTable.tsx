@@ -18,6 +18,7 @@ import {
 } from '../labels'
 import type { RoleStage } from '../labels'
 import type { RoleView } from '../service'
+import { RoleDefault } from './RoleDefault'
 
 type RoleTableProps = {
   roles: RoleView[]
@@ -31,6 +32,7 @@ const COLUMNS: TableColumn<RoleView>[] = [
     header: '收益形式',
     cell: (row) => <Tag variant="soft">{ROLE_REWARD_LABELS[row.reward]}</Tag>
   },
+  { key: 'default', header: '默认的数', align: 'right', cell: (row) => <RoleDefault role={row} /> },
   {
     key: 'basis',
     header: '钱按什么算',

@@ -425,6 +425,31 @@ export function publishStatement(
     .bind(visibility, at, at, projectId)
 }
 
+/**
+ * 记下这个项目是照哪一版模型套用的，连同那一版的结算方式（按月反复结算，还是一次性结清）。
+ *
+ * 这是「出处」不是「依赖」：记下之后两边各走各的。
+ * 条件写在语句里：项目没有终止，而且那一版是已发布的——草稿随时会变，不能作为依据
+ * （数据库的触发器也拦着，见 migrations/0021_template_model.sql）。
+ */
+export function setTemplateStatement(
+  database: D1Database,
+  projectId: string,
+  templateVersionId: string,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE projects
+          SET template_version_id = ?,
+              settlement_mode = (SELECT settlement_mode FROM template_versions WHERE id = ?),
+              updated_at = ?
+        WHERE id = ? AND stage <> 'terminated'
+          AND EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'published')`
+    )
+    .bind(templateVersionId, templateVersionId, at, projectId, templateVersionId)
+}
+
 /** 推进到下一阶段。条件写在语句里：它现在正在 fromStage 上。 */
 export function advanceStatement(
   database: D1Database,

@@ -108,6 +108,10 @@ beforeAll(async () => {
       basis: '每月固定 129,600 元',
       contribution: '提供场地',
       benefit: '每月收租',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null,
       position: 0
     },
     operation()
@@ -123,7 +127,9 @@ beforeAll(async () => {
       valueText: null,
       unit: '元 / 月',
       source: 'fact',
-      driver: 'area',
+      flow: 'cost',
+      driver: null,
+      period: null,
       position: 0
     },
     operation()

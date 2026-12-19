@@ -84,6 +84,10 @@ beforeAll(async () => {
       basis: '每月固定 129,600 元',
       contribution: '提供场地',
       benefit: '每月收租',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null,
       position: 0
     },
     operation()
@@ -101,6 +105,10 @@ beforeAll(async () => {
       basis: '分成基数 × 比例',
       contribution: '出资',
       benefit: '按月分成',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null,
       position: 1
     },
     operation()
@@ -116,7 +124,9 @@ beforeAll(async () => {
       valueText: null,
       unit: '元 / 月',
       source: 'fact',
-      driver: 'area',
+      flow: 'cost',
+      driver: null,
+      period: null,
       position: 0
     },
     operation()
@@ -132,7 +142,9 @@ beforeAll(async () => {
       valueText: '待补',
       unit: '',
       source: 'todo',
-      driver: 'none',
+      flow: 'info',
+      driver: null,
+      period: null,
       position: 1
     },
     operation()

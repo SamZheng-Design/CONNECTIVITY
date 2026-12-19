@@ -120,24 +120,19 @@ export function isRoleStage(value: string): value is RoleStage {
 }
 
 /**
- * 经营账参数的数量驱动：改了场地数、营业时长、教练人数之后，哪些参数跟着变。
- * 没有它，发起项目时改一个场地数，成本不会跟着动。
+ * 收入分成按哪个数算。取值与项目那一侧（project_roles.base）相同，套用时原样抄过去。
  */
-export const PARAMETER_DRIVERS = ['none', 'courts', 'hours', 'coaches', 'area', 'revenue', 'volume'] as const
-export type ParameterDriver = (typeof PARAMETER_DRIVERS)[number]
+export const ROLE_BASES = ['revenue', 'profit', 'distributable'] as const
+export type RoleBase = (typeof ROLE_BASES)[number]
 
-export const PARAMETER_DRIVER_LABELS: Record<ParameterDriver, string> = {
-  none: '不随规模变',
-  courts: '随场地数',
-  hours: '随营业时长',
-  coaches: '随教练人数',
-  area: '随租赁面积',
-  revenue: '随营业收入',
-  volume: '随业务量'
+export const ROLE_BASE_LABELS: Record<RoleBase, string> = {
+  revenue: '营业收入',
+  profit: '净利润',
+  distributable: '可分配现金'
 }
 
-export function isParameterDriver(value: string): value is ParameterDriver {
-  return (PARAMETER_DRIVERS as readonly string[]).includes(value)
+export function isRoleBase(value: string): value is RoleBase {
+  return (ROLE_BASES as readonly string[]).includes(value)
 }
 
 /** 收益形式。四种，见 docs/PRE-SETTING.md 第 13 节 D7。 */

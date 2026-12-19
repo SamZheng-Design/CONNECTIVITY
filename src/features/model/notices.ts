@@ -21,7 +21,17 @@ const NOTICES = {
     tone: 'success',
     title: '角色加好了。',
     text: '条款先定下来，谁承担这个角色以后再说。'
-  }
+  },
+  quantity_set: {
+    tone: 'success',
+    title: '规模改好了。',
+    text: '跟着它变的收入和成本一起动了；基准值没动。'
+  },
+  quantity_removed: { tone: 'success', title: '这个量删掉了。' },
+  parameter_set: { tone: 'success', title: '金额改好了。' },
+  parameter_removed: { tone: 'success', title: '这一项删掉了。' },
+  role_set: { tone: 'success', title: '这个角色拿多少改好了。' },
+  role_removed: { tone: 'success', title: '角色删掉了。' }
 } as const satisfies Record<string, NoticeMessage>
 
 /** 可以用的提示的名字。 */
@@ -48,6 +58,16 @@ export const MODEL_FAILURES = {
     tone: 'warning',
     title: '这个项目已经有内容了。',
     text: '套用模型只能在空项目上做一次。要换一套，先把现有的量、参数和角色删掉。'
+  },
+  quantity_in_use: {
+    tone: 'warning',
+    title: '还有参数跟着这个量变，删不掉。',
+    text: '先把那几条参数删掉，再删这个量。'
+  },
+  role_in_use: {
+    tone: 'warning',
+    title: '这个角色已经在用了，删不掉。',
+    text: '已经有人承担它，或者为它发过邀请、开过募资、挂过广场帖子。先把那些处理掉。'
   },
   template_unusable: {
     tone: 'error',

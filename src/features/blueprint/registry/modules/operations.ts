@@ -90,7 +90,10 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
       { path: 'src/features/admin/components/TemplateTree.tsx', role: '三层目录树' },
       { path: 'src/features/admin/components/DirectoryForms.tsx', role: '新建行业、业务、店型三张表单' },
       { path: 'src/features/admin/components/DraftStartForm.tsx', role: '新建模板草稿的表单' },
-      { path: 'src/features/admin/components/DraftForms.tsx', role: '往草稿里加参数、加角色两张表单' },
+      {
+        path: 'src/features/admin/components/DraftForms.tsx',
+        role: '往草稿里加规模项、加参数、加角色三张表单'
+      },
       { path: 'src/features/admin/components/TemplateActions.tsx', role: '发布、停用、丢弃草稿' },
       { path: 'src/features/admin/service.ts', role: '业务流程：后台首页和认证审核列表需要的内容' },
       { path: 'src/features/admin/notices.ts', role: '办完一件事之后页面顶部显示的那句结果' },

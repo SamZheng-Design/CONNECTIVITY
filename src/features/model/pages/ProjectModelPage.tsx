@@ -10,6 +10,9 @@
  *   后参与账   在上面那份账的基础上，各方分多少。
  * 两本账在页面上也必须分开摆，不能混成一张表——
  * 混在一起的那一刻，「这门生意行不行」和「我能拿多少」就分不清了。
+ *
+ * 改得了的人（发起方）在三张表上都看得到「改」和「删除」：
+ * 套用来的模型不是定死的，抄过来之后就是这个项目自己的（DR-049）。
  */
 import { Money } from '../../../design/ui/Money'
 import { Button, ButtonLink } from '../../../design/ui/Button'
@@ -52,6 +55,12 @@ type ProjectModelPageProps = {
     addQuantity: string
     addParameter: string
     addRole: string
+    setQuantity: string
+    removeQuantity: string
+    setParameter: string
+    removeParameter: string
+    setRole: string
+    removeRole: string
   }
   view: ProjectModelView
   /** 可以套用的模型。只在空项目、而且访问者改得了时才用得上。 */
@@ -100,6 +109,17 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
     amountCents: line.amountCents,
     basis: line.basis
   }))
+  // 改和删只给改得了的人。不给这三样，三张表就是只读的。
+  const errors = props.errors ?? {}
+  const quantityEdit = view.editable
+    ? { setPath: props.paths.setQuantity, removePath: props.paths.removeQuantity, errors }
+    : undefined
+  const parameterEdit = view.editable
+    ? { setPath: props.paths.setParameter, removePath: props.paths.removeParameter, errors }
+    : undefined
+  const roleEdit = view.editable
+    ? { setPath: props.paths.setRole, removePath: props.paths.removeRole, errors }
+    : undefined
 
   return (
     <SiteShell title={`${props.project.name} · 生意`} visit={props.visit}>
@@ -193,14 +213,14 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
               <div class="mt-8">
                 <h3 class="text-xs tracking-label text-ink-mute">规模</h3>
                 <div class="mt-3">
-                  <QuantityPanel quantities={view.quantities} />
+                  <QuantityPanel quantities={view.quantities} edit={quantityEdit} />
                 </div>
               </div>
 
               <div class="mt-8">
                 <h3 class="text-xs tracking-label text-ink-mute">参数</h3>
                 <div class="mt-3">
-                  <ParameterList parameters={view.parameters} />
+                  <ParameterList parameters={view.parameters} edit={parameterEdit} />
                 </div>
               </div>
             </Section>
@@ -241,7 +261,7 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
               <div class="mt-8">
                 <h3 class="text-xs tracking-label text-ink-mute">角色与条款</h3>
                 <div class="mt-3">
-                  <RoleList roles={view.roles} />
+                  <RoleList roles={view.roles} edit={roleEdit} />
                 </div>
               </div>
             </Section>
@@ -329,11 +349,11 @@ function EmptyChoices(props: EmptyChoicesProps) {
             }
           >
             <p class="text-xs leading-relaxed text-ink-soft">
-              把那一版的参数和角色<strong class="font-medium text-ink">抄一份</strong>
-              进这个项目。抄完之后两边各走各的：模型改版不动这个项目，这个项目改数也不会回头改模型。
+              把那一版的规模项、参数和角色<strong class="font-medium text-ink">抄一份</strong>
+              进这个项目，并记下这个项目是照哪一版建的。抄完之后两边各走各的：模型改版不动这个项目，这个项目改数也不会回头改模型。
             </p>
             <p class="mt-2 text-xs leading-relaxed text-ink-mute">
-              抄过来的每一条都标着出处，改过哪几项一眼看得出来。
+              抄过来的每一条都标着出处，之后可以改、可以删，改过哪几项一眼看得出来。
             </p>
           </Card>
 

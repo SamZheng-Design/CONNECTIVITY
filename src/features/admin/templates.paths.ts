@@ -20,6 +20,10 @@ export const TEMPLATE_PATHS = {
   /** 一个模板版本的详情。 */
   version: (versionId: string): string => `${TEMPLATES}/${versionId}`,
   /** 往草稿里加一条参数（提交表单）。 */
+  /** 往草稿里加一个规模项（提交表单）。 */
+  addQuantity: (versionId: string): string => `${TEMPLATES}/${versionId}/quantities`,
+  /** 从草稿里删一个规模项（提交表单）。 */
+  removeQuantity: (versionId: string): string => `${TEMPLATES}/${versionId}/quantities/remove`,
   addParameter: (versionId: string): string => `${TEMPLATES}/${versionId}/parameters`,
   /** 从草稿里删一条参数（提交表单）。 */
   removeParameter: (versionId: string): string => `${TEMPLATES}/${versionId}/parameters/remove`,

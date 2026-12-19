@@ -1,5 +1,5 @@
 /**
- * SBU 页：一个店型的模型摘要、默认角色，以及版本记录。
+ * SBU 页：一个店型的模型摘要、规模项、建议参数、默认角色，以及版本记录。
  *
  * 前台看不到草稿。当前给新项目用的是最新的已发布版本；此前的版本列在下面，
  * 因为老项目仍然引用着它们（模板版本只增不改）。
@@ -12,9 +12,10 @@ import { StatusTag } from '../../../design/ui/StatusTag'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { ParameterTable } from '../components/ParameterTable'
+import { QuantityList } from '../components/QuantityList'
 import { RoleTable } from '../components/RoleTable'
 import { VersionHistory } from '../components/VersionHistory'
-import { TEMPLATE_STATUS_LABELS, TEMPLATE_STATUS_SHAPES } from '../labels'
+import { SETTLEMENT_MODE_LABELS, TEMPLATE_STATUS_LABELS, TEMPLATE_STATUS_SHAPES } from '../labels'
 import { LIBRARY_PATHS } from '../paths'
 import type { SbuView } from '../service'
 
@@ -71,7 +72,7 @@ export function SbuPage(props: SbuPageProps) {
               id="summary"
               eyebrow="01"
               title="这一版"
-              description={`v${current.version}。${
+              description={`v${current.version}。${SETTLEMENT_MODE_LABELS[current.settlementMode]}。${
                 current.publishedAt === null ? '尚未发布' : `发布于 ${formatDateTime(current.publishedAt)}`
               }。`}
             >
@@ -83,19 +84,27 @@ export function SbuPage(props: SbuPageProps) {
           </div>
 
           <Section
-            id="parameters"
+            id="quantities"
             eyebrow="02"
+            title="规模"
+            description="这门生意用什么描述规模。下面的参数是在这个规模下填的；套用到项目之后改规模，跟着它变的参数一起动。"
+          >
+            <QuantityList quantities={current.quantities} />
+          </Section>
+          <Section
+            id="parameters"
+            eyebrow="03"
             title="建议的经营账参数"
-            description="每一项都标明来源。标“待补”的还没有数，发起项目时要自己填，不按 0 计算。"
+            description="每一项都写明算在哪、从哪来。标“待补”的还没有数，发起项目时要自己填，不按 0 计算。"
           >
             <ParameterTable parameters={current.parameters} />
           </Section>
 
           <Section
             id="roles"
-            eyebrow="03"
+            eyebrow="04"
             title="默认角色"
-            description="模板给的是一套默认条款。发起项目时可以增减角色、改条款。条款只存在于角色上。"
+            description="模板给的是一套默认条款和默认的数。套用到项目之后可以增减角色、另定数。条款只存在于角色上。"
           >
             <RoleTable roles={current.roles} />
           </Section>
@@ -105,7 +114,7 @@ export function SbuPage(props: SbuPageProps) {
       {props.view.history.length > 0 && (
         <Section
           id="history"
-          eyebrow={current === null ? '02' : '04'}
+          eyebrow={current === null ? '02' : '05'}
           title="此前的版本"
           description="模板版本只增不改。改动产生新版本，已经按旧版本发起的项目不受影响。"
         >

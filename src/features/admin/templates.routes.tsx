@@ -7,6 +7,8 @@
  * POST /admin/templates/sbus                     新建店型
  * POST /admin/templates/drafts                   新建模板草稿
  * GET  /admin/templates/:id                      一个模板版本
+ * POST /admin/templates/:id/quantities           加一个规模项
+ * POST /admin/templates/:id/quantities/remove    删一个规模项
  * POST /admin/templates/:id/parameters           加一条参数
  * POST /admin/templates/:id/parameters/remove    删一条参数
  * POST /admin/templates/:id/roles                加一个角色
@@ -23,6 +25,7 @@ import type { Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import {
   addParameter,
+  addQuantity,
   addRole,
   basisSchema,
   DEFAULT_PRIORITY,
@@ -33,9 +36,9 @@ import {
   discardDraft,
   getTemplateAdmin,
   getTemplateDetail,
-  isParameterDriver,
   isParameterKind,
   isParameterSource,
+  isRoleBase,
   isRoleCategory,
   isRoleReward,
   isRoleStage,
@@ -43,9 +46,15 @@ import {
   moneyYuanSchema,
   nameSchema,
   noteSchema,
+  percentSchema,
+  periodSchema,
   positionSchema,
   publishDraft,
+  quantityKeySchema,
+  quantityLabelSchema,
+  quantityValueSchema,
   removeParameter,
+  removeQuantity,
   removeRole,
   retireVersion,
   slugSchema,
@@ -53,21 +62,24 @@ import {
   templateStatusOf,
   termSchema,
   unitSchema,
-  valueTextSchema
+  valueTextSchema,
+  weightSchema
 } from '../library'
 import type {
   LibraryWriteResult,
-  ParameterDriver,
   ParameterKind,
   ParameterSource,
+  RoleBase,
   RoleReward,
   RoleStage,
   SettlementMode
 } from '../library'
 import type { NoticeMessage } from '../../design/ui/Notice'
+import { isParameterFlow } from '../../domain/model'
+import type { ParameterFlow } from '../../domain/model'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
-import { idSchema, parseField, readForm } from '../../platform/forms'
+import { idSchema, parseField, parseNumberField, readForm } from '../../platform/forms'
 import { operationOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import type { FormDraft } from './components/DirectoryForms'
@@ -326,7 +338,7 @@ templateRoutes.get(TEMPLATE_PATHS.version(':id'), async (context) => {
 /** 一个版本页，可以带上提示和填过一半的表单。 */
 async function showDetail(
   context: Context<AppEnv>,
-  options: { notice?: NoticeMessage | null; parameter?: FormDraft; role?: FormDraft }
+  options: { notice?: NoticeMessage | null; quantity?: FormDraft; parameter?: FormDraft; role?: FormDraft }
 ): Promise<Response> {
   const detail = await loadDetail(context)
   return context.html(
@@ -334,6 +346,7 @@ async function showDetail(
       visit={visitOf(context)}
       detail={detail}
       notice={options.notice ?? null}
+      quantity={options.quantity}
       parameter={options.parameter}
       role={options.role}
     />,
@@ -354,6 +367,71 @@ async function afterVersionWrite(
   return await showDetail(context, { notice: failureOf(result) })
 }
 
+templateRoutes.post(TEMPLATE_PATHS.addQuantity(':id'), async (context) => {
+  const staff = staffOrResponse(context, TEMPLATE_PATHS.home)
+  if (staff instanceof Response) {
+    return staff
+  }
+  const detail = await loadDetail(context)
+  const form = await readForm(context)
+  const key = parseField(quantityKeySchema, form('key'))
+  const label = parseField(quantityLabelSchema, form('label'))
+  const unit = parseField(unitSchema, form('unit'))
+  const value = parseNumberField(quantityValueSchema, form('value'))
+  const position = parseNumberField(positionSchema, form('position'))
+
+  if (!key.ok || !label.ok || !unit.ok || !value.ok || !position.ok) {
+    return await showDetail(context, {
+      quantity: {
+        values: {
+          key: form('key'),
+          label: form('label'),
+          unit: form('unit'),
+          value: form('value'),
+          position: form('position')
+        },
+        errors: {
+          ...(key.ok ? {} : { key: key.message }),
+          ...(label.ok ? {} : { label: label.message }),
+          ...(unit.ok ? {} : { unit: unit.message }),
+          ...(value.ok ? {} : { value: value.message }),
+          ...(position.ok ? {} : { position: position.message })
+        }
+      }
+    })
+  }
+
+  const result = await addQuantity(
+    context.env.DB,
+    staff,
+    detail.content.id,
+    { key: key.value, label: label.value, unit: unit.value, value: value.value, position: position.value },
+    operationOf(context)
+  )
+  return await afterVersionWrite(context, detail.content.id, result, 'quantity_added')
+})
+
+templateRoutes.post(TEMPLATE_PATHS.removeQuantity(':id'), async (context) => {
+  const staff = staffOrResponse(context, TEMPLATE_PATHS.home)
+  if (staff instanceof Response) {
+    return staff
+  }
+  const detail = await loadDetail(context)
+  const form = await readForm(context)
+  const quantityId = parseField(idSchema, form('quantityId'))
+  if (!quantityId.ok) {
+    throw notFoundError()
+  }
+  const result = await removeQuantity(
+    context.env.DB,
+    staff,
+    detail.content.id,
+    quantityId.value,
+    operationOf(context)
+  )
+  return await afterVersionWrite(context, detail.content.id, result, 'quantity_removed')
+})
+
 templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
   const staff = staffOrResponse(context, TEMPLATE_PATHS.home)
   if (staff instanceof Response) {
@@ -366,8 +444,12 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
   const position = positionSchema.safeParse(form('position'))
   const kindInput = form('kind')
   const sourceInput = form('source')
-  const driverInput = form('driver')
-  const driver: ParameterDriver = isParameterDriver(driverInput) ? driverInput : 'none'
+  const flowInput = form('flow')
+  // 「跟着什么变」填的是这一版里某个规模项的标识。空着就是不随规模变。
+  const driverInput = form('driver').trim()
+  const driver = driverInput === '' ? null : driverInput
+  const periodInput = form('period').trim()
+  const flow: ParameterFlow = isParameterFlow(flowInput) ? flowInput : 'info'
   const kind: ParameterKind = isParameterKind(kindInput) ? kindInput : 'text'
   const source: ParameterSource = isParameterSource(sourceInput) ? sourceInput : 'assumption'
 
@@ -387,8 +469,24 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
   if (!isParameterSource(sourceInput)) {
     errors['source'] = '请选择来源。'
   }
-  if (!isParameterDriver(driverInput)) {
-    errors['driver'] = '请选择这一项跟着什么变。'
+  if (!isParameterFlow(flowInput)) {
+    errors['flow'] = '请选择这一项算在哪。'
+  } else if (flow !== 'info' && isParameterKind(kindInput) && kind !== 'money') {
+    // 百分比、数量、文字算不进账里。让它参与计算，等于把一段文字当成 0 元。
+    errors['flow'] = '只有金额能算进账里。数值形式不是金额时，这里请选“备注”。'
+  }
+  if (driver !== null && detail.content.quantities.every((quantity) => quantity.key !== driver)) {
+    errors['driver'] = '这个规模项不在这一版里。先把它加上，或者选“不随规模变”。'
+  }
+  // 不填表示每期都发生。
+  let period: number | null = null
+  if (periodInput !== '') {
+    const parsedPeriod = parseNumberField(periodSchema, periodInput)
+    if (parsedPeriod.ok) {
+      period = parsedPeriod.value
+    } else {
+      errors['period'] = parsedPeriod.message
+    }
   }
 
   // 来源是“待补”时可以不填数值；其余形式必须有值。金额按元填，存的是分。
@@ -422,7 +520,9 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
           value: form('value'),
           unit: form('unit'),
           source: sourceInput,
+          flow: flowInput,
           driver: driverInput,
+          period: periodInput,
           position: form('position')
         },
         errors
@@ -441,7 +541,9 @@ templateRoutes.post(TEMPLATE_PATHS.addParameter(':id'), async (context) => {
       valueText,
       unit: unit.ok ? unit.value : '',
       source,
+      flow,
       driver,
+      period,
       position: position.success ? position.data : 0
     },
     operationOf(context)
@@ -519,6 +621,46 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
   if (typeof priority !== 'number' && !priority.success) {
     errors['priority'] = priority.error.issues[0]?.message ?? '顺序填得不对。'
   }
+
+  // 模板给的默认数。四栏都可以不填：不填表示模板不给，由发起方自己定。
+  // 每种收益形式只认自己那一栏，别的栏填了也不存——免得一个固定报酬的角色身上带着一个没人用的比例。
+  const amountInput = form('amount').trim()
+  const percentInput = form('percent').trim()
+  const baseInput = form('base')
+  const weightInput = form('weight').trim()
+  let amountCents: number | null = null
+  let perMille: number | null = null
+  let base: RoleBase | null = null
+  let weight: number | null = null
+  if ((reward === 'fixed' || reward === 'debt') && amountInput !== '') {
+    const parsed = parseNumberField(moneyYuanSchema, amountInput)
+    if (parsed.ok) {
+      amountCents = parsed.value
+    } else {
+      errors['amount'] = parsed.message
+    }
+  }
+  if (reward === 'revenue_share' && percentInput !== '') {
+    const parsed = parseNumberField(percentSchema, percentInput)
+    if (parsed.ok) {
+      perMille = parsed.value
+    } else {
+      errors['percent'] = parsed.message
+    }
+    if (isRoleBase(baseInput)) {
+      base = baseInput
+    } else {
+      errors['base'] = '请选择按哪个数分成。'
+    }
+  }
+  if (reward === 'equity' && weightInput !== '') {
+    const parsed = parseNumberField(weightSchema, weightInput)
+    if (parsed.ok) {
+      weight = parsed.value
+    } else {
+      errors['weight'] = parsed.message
+    }
+  }
   if (Object.keys(errors).length > 0) {
     return await showDetail(context, {
       role: {
@@ -528,6 +670,10 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
           reward: rewardInput,
           stage: stageInput,
           priority: form('priority'),
+          amount: amountInput,
+          percent: percentInput,
+          base: baseInput,
+          weight: weightInput,
           basis: form('basis'),
           contribution: form('contribution'),
           benefit: form('benefit'),
@@ -551,6 +697,10 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
       basis: basis.ok ? basis.value : '',
       contribution: contribution.ok ? contribution.value : '',
       benefit: benefit.ok ? benefit.value : '',
+      amountCents,
+      perMille,
+      base,
+      weight,
       position: position.success ? position.data : 0
     },
     operationOf(context)
