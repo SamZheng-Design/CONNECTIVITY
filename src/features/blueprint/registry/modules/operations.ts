@@ -118,14 +118,16 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
     name: '演示数据',
     summary: '一组演示数据：生意库模板、各类参与方、铺满各阶段的项目、广场帖子。全部带演示标记。',
     bricks: ['B16'],
-    status: 'planned',
+    status: 'building',
     directory: 'seed',
     responsibilities: [
-      '样板项目的模板、角色条款、成员、方案、合约、各期经营数据',
-      '一条命令把本地数据重置回样板状态',
-      '样板数据只通过各功能已有的入口写入，不绕过规则直接改表'
+      '演示内容：1 个行业、2 条业务、5 个店型的模板，16 个人和 12 家企业，11 个铺满各阶段的项目，广场帖子与互评',
+      '一条命令把本地数据清空并重新灌成演示状态；灌完自己数一遍，数目对不上就报错',
+      '只通过各功能已有的入口写入：向运行着的站点提交真实的表单，不直接改业务表',
+      '两处例外是站点上本来就没有页面能改的名单：演示手机号、运营人员'
     ],
     dependsOn: ['library', 'projects', 'model', 'roles', 'proposal', 'contracts', 'ledger', 'settlement'],
+    files: [{ path: 'seed/seed.ts', role: '演示数据的内容，以及把它灌进本地库的脚本' }],
     simulated: ['样板项目的经营数据是示意数据，不是真实经营结果']
   })
 ]

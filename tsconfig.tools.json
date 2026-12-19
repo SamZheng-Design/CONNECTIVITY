@@ -4,5 +4,5 @@
     "lib": ["ESNext"],
     "types": ["node", "@cloudflare/workers-types"]
   },
-  "include": ["tests", "ops", "types", "vite.config.ts", "vitest.config.ts"]
+  "include": ["tests", "ops", "seed", "types", "vite.config.ts", "vitest.config.ts"]
 }
