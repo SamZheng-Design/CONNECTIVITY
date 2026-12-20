@@ -15,6 +15,8 @@ export {
   PROJECT_ROLES
 } from './actions'
 export type { ProjectAction, ProjectRole } from './actions'
+export { entryBlockers, STAGE_WORKS, stageAllows, stageRefusal } from './gates'
+export type { StageFacts, StageWork } from './gates'
 export {
   canMoveTo,
   isActive,

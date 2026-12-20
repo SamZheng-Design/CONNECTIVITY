@@ -407,12 +407,80 @@ describe('POST /p/:projectId/follow 关注', () => {
 })
 
 describe('POST /p/:projectId/advance 推进阶段', () => {
-  it('发起方推进之后，阶段条上走到下一步', async () => {
-    const { cookie } = await verifiedPerson()
+  /** 加一个由发起方自己承担的角色，再把现状发布成一版方案：进入「确认」的条件就齐了。 */
+  async function withProposal(projectId: string, cookie: string, viewer: Viewer): Promise<void> {
+    await database.batch([
+      insertRoleStatement(database, projectId, {
+        name: '运营',
+        category: 'labor',
+        stage: 'cost',
+        reward: 'fixed',
+        amountCents: 8_000_000,
+        perMille: null,
+        base: null,
+        weight: null,
+        priority: 10,
+        contribution: '线下谈定',
+        benefit: '按约定拿',
+        basis: '线下谈定的条款',
+        origin: 'added',
+        position: 0
+      })
+    ])
+    const role = await database
+      .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = '运营'`)
+      .bind(projectId)
+      .first<{ id: string }>()
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/roles/participations`,
+          { roleId: role?.id ?? '', subjectId: viewer.acting.id, units: '1', note: '' },
+          cookie
+        )
+      ).status
+    ).toBe(303)
+    expect(
+      (await postForm(env, `/p/${projectId}/proposal/versions`, { summary: '第一版' }, cookie)).status
+    ).toBe(303)
+  }
+
+  it('条件齐了，发起方推进之后阶段条上走到下一步', async () => {
+    const { cookie, viewer } = await verifiedPerson()
     const projectId = await publishedProject(cookie, '可以推进的项目')
+    await withProposal(projectId, cookie, viewer)
     const response = await postForm(env, `/p/${projectId}/advance`, { stage: 'confirming' }, cookie)
     expect(response.status).toBe(303)
     expect(response.headers.get('location') ?? '').toContain('advanced')
+  })
+
+  it('条件没齐时推不动：原页重显，说清要进哪个阶段、还差什么（DR-050）', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '条件没齐')
+    // 还没点「推进」，页面上就写着这个去向还差什么。
+    const before = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(before).toContain('data-stage-blockers="confirming"')
+    expect(before).toContain('还没有发布方案版本')
+
+    const response = await postForm(env, `/p/${projectId}/advance`, { stage: 'confirming' }, cookie)
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('还不能进入「确认」。')
+    expect(page).toContain('还没有发布方案版本')
+    const row = await database
+      .prepare(`SELECT stage FROM projects WHERE id = ?`)
+      .bind(projectId)
+      .first<{ stage: string }>()
+    expect(row?.stage).toBe('forming')
+  })
+
+  it('条件齐了之后，页面上不再列「还差什么」', async () => {
+    const { cookie, viewer } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '条件齐了')
+    await withProposal(projectId, cookie, viewer)
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).not.toContain('data-stage-blockers="confirming"')
   })
 
   it('阶段名写了个没有的值时，原页重显并说明不能这么做', async () => {

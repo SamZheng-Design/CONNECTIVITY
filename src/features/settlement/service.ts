@@ -64,6 +64,7 @@ export type SettlementWriteResult =
   | { status: 'nothing_to_compute' }
   | { status: 'has_disputes' }
   | { status: 'not_all_confirmed' }
+  | { status: 'insufficient_funds'; shortfallCents: number }
 
 /** 页面上的一行分账。 */
 export type PayoutView = {
@@ -126,6 +127,10 @@ export type SettlementView = {
   entries: EntryView[]
   /** 项目账户上现在有多少钱。由台账加减算出来，不单独存（R8）。 */
   balanceCents: number
+  /** 其中投入款这一本：各方出资到位的合计。分配不动它。 */
+  investedCents: number
+  /** 其中经营收款这一本：历期收款减去已经分出去和付出去的。分配只从这里出。 */
+  operatingCents: number
   /** 累计分给各方多少。 */
   distributedCents: number
   /** 访问者能不能开期、录数、核算、执行。只有发起方能（R13）。 */
@@ -187,6 +192,24 @@ function toPeriod(row: PeriodRow, payouts: PayoutView[]): PeriodView {
   }
 }
 
+/** 台账上的余额：进的减出的。 */
+function balanceOf(entries: EntryRow[]): number {
+  return entries.reduce(
+    (sum, entry) => sum + (entry.direction === 'in' ? entry.amount_cents : -entry.amount_cents),
+    0
+  )
+}
+
+/**
+ * 投入款这一本：出资到位的合计（docs/PRE-SETTING.md 第 1 节，项目账户分两本台账）。
+ * 余额减去它，就是经营收款那一本。
+ */
+function investedOf(entries: EntryRow[]): number {
+  return entries
+    .filter((entry) => entry.kind === 'contribution')
+    .reduce((sum, entry) => sum + entry.amount_cents, 0)
+}
+
 /**
  * 取项目页 · 结算的内容。
  *
@@ -214,10 +237,8 @@ export async function getSettlement(
     )
   }
 
-  const balanceCents = entryRows.reduce(
-    (sum, entry) => sum + (entry.direction === 'in' ? entry.amount_cents : -entry.amount_cents),
-    0
-  )
+  const balanceCents = balanceOf(entryRows)
+  const investedCents = investedOf(entryRows)
 
   return {
     periods,
@@ -232,6 +253,8 @@ export async function getSettlement(
       occurredAt: row.occurred_at
     })),
     balanceCents,
+    investedCents,
+    operatingCents: balanceCents - investedCents,
     distributedCents: entryRows
       .filter((entry) => entry.kind === 'payout')
       .reduce((sum, entry) => sum + entry.amount_cents, 0),
@@ -708,7 +731,7 @@ export async function reopenPeriod(
 /**
  * 执行分配：把钱付给各方，并记台账。
  *
- * 三道前置：这一期在确认中、没有异议、每一行都确认过了。
+ * 四道前置：这一期在确认中、没有异议、每一行都确认过了、经营收款够付。
  *
  * **有一行有异议就全期付不了**，不是「跳过他、先付别人」。理由：
  * 分账是一个整体，各方之和严格等于总额（R7）。少付一行，
@@ -738,6 +761,26 @@ export async function settlePeriod(
   }
   if (payouts.some((item) => item.status === 'pending')) {
     return { status: 'not_all_confirmed' }
+  }
+
+  // 第四道：钱够不够付（DR-050）。
+  //
+  // 这一期要出去的钱有两笔：分账单上的各行，和成本里付给项目外的那一部分
+  // （录的成本 = 付给成本段角色的 + 付给项目外的，前者已经在分账单上）。
+  // 它们只能从经营收款那一本里出：以前各期结余的，加上这一期收进来的。
+  // 投入款是各方出的本钱，不拿来垫付分配。
+  //
+  // 不够就整期不付，不替各方决定谁少拿——那是要线下谈、再由发起方退回重算的事。
+  const paidOutCents = payouts.reduce((sum, item) => sum + item.amount_cents, 0)
+  const costStageCents = payouts
+    .filter((item) => item.stage === 'cost')
+    .reduce((sum, item) => sum + item.amount_cents, 0)
+  const expenseCents = Math.max(0, row.cost_cents - costStageCents)
+  const entries = await listEntries(database, projectId)
+  const operatingCents = balanceOf(entries) - investedOf(entries)
+  const afterCents = operatingCents + row.revenue_cents - paidOutCents - expenseCents
+  if (afterCents < 0) {
+    return { status: 'insufficient_funds', shortfallCents: -afterCents }
   }
 
   const provider = getPaymentProvider()
@@ -794,6 +837,26 @@ export async function settlePeriod(
         periodId: row.id,
         subjectId: payout.subject_id,
         externalId: receipt.externalId,
+        occurredAt: at,
+        accountId: actor.accountId
+      })
+    )
+  }
+
+  // 成本里付给项目外的那一部分也是真金白银出去的，记一笔。
+  // 不记的话台账上的余额每结一期就虚高一截，「账上够不够付」也就无从查起。
+  if (expenseCents > 0) {
+    statements.push(
+      insertEntryStatement(database, {
+        id: newId(),
+        projectId,
+        direction: 'out',
+        kind: 'expense',
+        amountCents: expenseCents,
+        summary: `第 ${row.sequence} 期付给项目外的经营支出`,
+        periodId: row.id,
+        subjectId: null,
+        externalId: '',
         occurredAt: at,
         accountId: actor.accountId
       })

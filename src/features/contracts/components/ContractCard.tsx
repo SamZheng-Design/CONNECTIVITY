@@ -81,7 +81,19 @@ export function ContractCard(props: ContractCardProps) {
           </div>
         )}
 
-        {contract.status === 'pending' && contract.mine && (
+        {contract.status !== 'void' && contract.stale && (
+          <p
+            class="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-ink-mute"
+            data-stale={contract.id}
+          >
+            方案已经出了新版，这一份是照 v{contract.version} 出的。
+            {contract.status === 'pending'
+              ? '它签不了，等发起方按新方案重新生成。'
+              : '它留着可查，但不算进当前这一版的签署进度。'}
+          </p>
+        )}
+
+        {contract.status === 'pending' && contract.mine && !contract.stale && (
           <form method="post" action={props.action} class="mt-4 border-t border-line pt-3 space-y-2">
             <input type="hidden" name="contractId" value={contract.id} />
             <p class="text-xs leading-relaxed text-ink-mute">

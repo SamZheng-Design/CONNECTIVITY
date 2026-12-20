@@ -23,6 +23,7 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -75,6 +76,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
     throw new Error('建项目之后没有跳到项目页')
   }
   expect((await postForm(env, `/p/${id}/publish`, { visibility: 'public' }, cookie)).status).toBe(303)
+  // 募资和认购只在「募资」阶段办（DR-050）。这里测的是募资本身，所以直接把项目摆到那个阶段。
+  await placeAtStage(database, id, 'funding')
   return id
 }
 
@@ -777,5 +780,60 @@ describe('编号格式不对时当场拦住', () => {
     const response = await closeOffer(projectId, owner, '00000000-0000-4000-8000-000000000000')
     expect(response.status).toBe(422)
     expect(await response.text()).toContain('没找到这一份要约')
+  })
+})
+
+describe('募资只在「募资」阶段办（DR-050）', () => {
+  it('项目不在募资阶段时，开要约、认购、撤回都办不了，并说清要到哪个阶段', async () => {
+    const { projectId, owner, roleId, offerId } = await readyProject('阶段不对')
+    const early = await verifiedPerson('先认了一笔的人')
+    expect((await subscribe(projectId, early.cookie, offerId, '2')).status).toBe(303)
+    const subscriptionId = await subscriptionOf(projectId, early.subjectId)
+
+    // 项目往前走到了签约：募资这一步已经过去了。
+    await placeAtStage(database, projectId, 'signing')
+    const late = await verifiedPerson('来晚了的人')
+    const attempts = [
+      await openOffer(projectId, owner, roleId),
+      await subscribe(projectId, late.cookie, offerId, '1'),
+      await withdraw(projectId, early.cookie, subscriptionId)
+    ]
+    for (const response of attempts) {
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('项目现在在「签约」阶段，募资和认购要到「募资」阶段才能办。')
+    }
+
+    // 什么都没变：要约还是那一份，认购还是那一笔。
+    const offers = await database
+      .prepare(`SELECT COUNT(*) AS n FROM funding_offers WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(offers?.n).toBe(1)
+    const subscriptions = await database
+      .prepare(`SELECT COUNT(*) AS n FROM funding_subscriptions WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(subscriptions?.n).toBe(1)
+  })
+
+  it('还在组局、方案都没发的项目开不了要约', async () => {
+    const { projectId, owner, roleId } = await readyProject('组局时开要约')
+    await placeAtStage(database, projectId, 'forming')
+    const second = await addRole(projectId, { name: '第二个资金角色', amountCents: yuan(50_000) })
+    const response = await openOffer(projectId, owner, second)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('项目现在在「组局」阶段')
+    expect(roleId).not.toBe(second)
+  })
+
+  it('停止认购不看阶段：项目退回别的阶段之后，还开着的要约照样停得掉', async () => {
+    const { projectId, owner, offerId } = await readyProject('退回之后停要约')
+    await placeAtStage(database, projectId, 'confirming')
+    expect((await closeOffer(projectId, owner, offerId)).status).toBe(303)
+    const row = await database
+      .prepare(`SELECT status FROM funding_offers WHERE id = ?`)
+      .bind(offerId)
+      .first<{ status: string }>()
+    expect(row?.status).toBe('closed')
   })
 })

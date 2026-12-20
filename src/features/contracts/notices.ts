@@ -56,5 +56,10 @@ export const CONTRACT_FAILURES = {
     tone: 'warning',
     title: '这一份已经签过了。',
     text: '签署之后不能重签，也不能撤销。'
+  },
+  superseded: {
+    tone: 'warning',
+    title: '方案已经出了新版，这一份是照旧方案出的，签不了。',
+    text: '合约的条款取自方案版本（R6）。等发起方按新方案重新生成合约，再签新的那一份。'
   }
 } as const satisfies Record<string, NoticeMessage>

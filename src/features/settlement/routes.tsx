@@ -20,6 +20,8 @@ import { loginRedirect } from '../auth'
 import { getProject, PROJECT_PATHS } from '../projects'
 import type { ProjectView } from '../projects'
 import { getModelWithParticipations } from '../roles'
+import { formatMoney } from '../../design/format/money'
+import { stageAllows, stageRefusal } from '../../domain/lifecycle'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
@@ -165,6 +167,15 @@ async function badInput(
   })
 }
 
+/**
+ * 开期、录数、核算、确认、分配只在各自的阶段办（docs/PRE-SETTING.md 第 4.1 节，DR-050）。
+ * 不在这个阶段时返回要显示的那句话：现在在哪个阶段、这件事要到哪个阶段。
+ */
+function wrongStage(project: ProjectView): NoticeMessage | null {
+  const stage = project.project.stage
+  return stageAllows(stage, 'settlement') ? null : { tone: 'warning', ...stageRefusal(stage, 'settlement') }
+}
+
 settlementRoutes.post(PROJECT_PATHS.openPeriod(':projectId'), async (context) => {
   const { projectId } = context.req.param() as { projectId: string }
   const opened = await openForWrite(context, projectId)
@@ -176,6 +187,10 @@ settlementRoutes.post(PROJECT_PATHS.openPeriod(':projectId'), async (context) =>
       notice: SETTLEMENT_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)
@@ -205,6 +220,10 @@ settlementRoutes.post(PROJECT_PATHS.recordFigures(':projectId'), async (context)
       notice: SETTLEMENT_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)
@@ -261,6 +280,10 @@ settlementRoutes.post(PROJECT_PATHS.computePeriod(':projectId'), async (context)
       notice: SETTLEMENT_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)
@@ -324,6 +347,10 @@ settlementRoutes.post(PROJECT_PATHS.respondPayout(':projectId'), async (context)
   if (blocked !== null) {
     return blocked
   }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
 
   const form = await readForm(context)
   const payoutId = parseField(idSchema, form('payoutId'))
@@ -367,6 +394,10 @@ async function advancePeriod(context: Context<AppEnv>, action: 'reopen' | 'settl
       status: UNPROCESSABLE
     })
   }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
 
   const form = await readForm(context)
   const periodId = parseField(idSchema, form('periodId'))
@@ -379,6 +410,16 @@ async function advancePeriod(context: Context<AppEnv>, action: 'reopen' | 'settl
 
   const run = action === 'reopen' ? reopenPeriod : settlePeriod
   const result = await run(context.env.DB, opened.viewer, projectId, periodId.value, operationOf(context))
+  // 钱不够：把差多少说出来。只说「不够」的话，发起方没法去跟各方谈。
+  if (result.status === 'insufficient_funds') {
+    return await renderSettlement(context, opened.project, {
+      notice: {
+        ...SETTLEMENT_FAILURES.insufficient_funds,
+        title: `经营收款不够付这一期，还差 ${formatMoney(result.shortfallCents)}，没有执行分配。`
+      },
+      status: UNPROCESSABLE
+    })
+  }
   if (result.status !== 'done') {
     return await renderSettlement(context, opened.project, {
       notice: SETTLEMENT_FAILURES[result.status],

@@ -625,6 +625,7 @@ const PROJECTS: ProjectSpec[] = [
     ],
     parties: [
       ['场地方', 'binhe'],
+      ['运营团队', 'tinglan'],
       ['发起方', 'langqiao']
     ],
     offer: {
@@ -1554,9 +1555,10 @@ async function runProject(spec: ProjectSpec): Promise<void> {
     return
   }
 
-  // 确认：第一版方案，已经就位的各方逐项确认。
-  await advance(spec, projectId, 'confirming')
+  // 确认：先把谈定的结果发布成第一版方案，再进入确认——进入确认的条件就是有一版方案
+  // （docs/PRE-SETTING.md 第 4.1 节）。然后已经就位的各方逐项确认。
   await publishProposal(spec, projectId, '第一版：把线下谈定的条件录成方案。')
+  await advance(spec, projectId, 'confirming')
   await confirmProposal(projectId, spec.confirmedBy ?? [...new Set(parties.map(([, key]) => key))])
   if (!reaches('funding')) {
     await addOnlookers(spec, projectId)
@@ -1746,6 +1748,40 @@ function verify(): void {
       '结算期',
       count('SELECT COUNT(*) FROM settlement_periods'),
       PROJECTS.flatMap((project) => project.periods ?? []).length
+    ],
+    [
+      '出资到位的流水（应等于已核验的现金出资笔数）',
+      count(`SELECT COUNT(*) FROM ledger_entries WHERE kind = 'contribution'`),
+      count(
+        `SELECT COUNT(*) FROM contributions WHERE kind = 'cash' AND status = 'verified' AND amount_cents > 0`
+      )
+    ],
+    [
+      '出资到位的流水合计（元，应等于已核验的现金出资合计）',
+      count(`SELECT COALESCE(SUM(amount_cents), 0) / 100 FROM ledger_entries WHERE kind = 'contribution'`),
+      count(
+        `SELECT COALESCE(SUM(amount_cents), 0) / 100 FROM contributions WHERE kind = 'cash' AND status = 'verified'`
+      )
+    ],
+    [
+      '经营收款结余为负的项目',
+      count(
+        `SELECT COUNT(*) FROM (
+           SELECT project_id FROM ledger_entries WHERE kind <> 'contribution'
+            GROUP BY project_id
+           HAVING SUM(CASE direction WHEN 'in' THEN amount_cents ELSE -amount_cents END) < 0)`
+      ),
+      0
+    ],
+    [
+      '照旧方案签下的合约',
+      count(
+        `SELECT COUNT(*) FROM contract_signatures AS g
+           JOIN contracts AS c ON c.id = g.contract_id
+           JOIN proposal_versions AS v ON v.id = c.version_id
+          WHERE v.status <> 'published'`
+      ),
+      0
     ],
     ['广场帖子', count('SELECT COUNT(*) FROM plaza_posts'), POSTS.length],
     ['互评', count('SELECT COUNT(*) FROM peer_ratings'), RATINGS.length]

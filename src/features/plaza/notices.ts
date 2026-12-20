@@ -31,6 +31,21 @@ export const PLAZA_FAILURES = {
     title: '这不是你发的帖子。',
     text: '只有发帖的人关得掉自己的帖子。'
   },
+  bad_title: {
+    tone: 'warning',
+    title: '帖子没发出去：标题不对。',
+    text: '标题要填一句话，最多 60 个字。详细的写在正文里。'
+  },
+  bad_body: {
+    tone: 'warning',
+    title: '帖子没发出去：正文太长了。',
+    text: '正文最多 2000 字。'
+  },
+  bad_kind: {
+    tone: 'warning',
+    title: '帖子没发出去：没选是哪一类。',
+    text: '从「有资源」「找资源」「动态」里选一类再发。'
+  },
   role_not_public: {
     tone: 'warning',
     title: '这个角色关联不了。',

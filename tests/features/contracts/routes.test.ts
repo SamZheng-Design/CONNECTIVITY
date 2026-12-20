@@ -16,11 +16,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { insertRoleStatement } from '../../../src/features/model/repo'
+import { insertSignatureStatement, markSignedStatement } from '../../../src/features/contracts/repo'
 import { sampleIdNumber } from '../../../src/features/verification/samples'
 import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -94,6 +96,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
     throw new Error('建项目之后没有跳到项目页')
   }
   expect((await postForm(env, `/p/${id}/publish`, { visibility: 'public' }, cookie)).status).toBe(303)
+  // 生成和签署合约只在「签约」阶段办（DR-050）。这里测的是合约本身，所以直接把项目摆到那个阶段。
+  await placeAtStage(database, id, 'signing')
   return id
 }
 
@@ -182,6 +186,18 @@ async function contractOf(projectId: string, subjectId: string): Promise<string>
     .first<{ id: string }>()
   if (row === null) {
     throw new Error('找不到这一份合约')
+  }
+  return row.id
+}
+
+/** 一个个人主体背后的账户编号。签署记录要记是哪个账户签的。 */
+async function accountOf(subjectId: string): Promise<string> {
+  const row = await database
+    .prepare(`SELECT owner_account_id AS id FROM subjects WHERE id = ?`)
+    .bind(subjectId)
+    .first<{ id: string }>()
+  if (row === null) {
+    throw new Error('找不到这个主体的账户')
   }
   return row.id
 }
@@ -574,5 +590,121 @@ describe('看得到和改得了是两件事（R12、R13）', () => {
     const page = await (await getPage(env, `/p/${projectId}/contracts`, owner)).text()
     expect(page).toContain('还没有生成合约')
     expect(page).toContain('按方案生成')
+  })
+})
+
+describe('方案换了版，照旧方案出的合约签不了（R6，DR-050）', () => {
+  it('发起方发了新方案、还没重新生成时，旧版的待签合约签不下去', async () => {
+    const { projectId, owner, party } = await readyProject('换版后不能签旧的')
+    expect((await generate(projectId, owner)).status).toBe(303)
+    const contractId = await contractOf(projectId, party.subjectId)
+    // 条款变了：发起方出了第二版，但还没按它重新生成合约。
+    expect((await publish(projectId, owner, '第二版')).status).toBe(303)
+
+    const response = await sign(projectId, party.cookie, contractId)
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('方案已经出了新版，这一份是照旧方案出的，签不了。')
+
+    const row = await database
+      .prepare(`SELECT status FROM contracts WHERE id = ?`)
+      .bind(contractId)
+      .first<{ status: string }>()
+    expect(row?.status).toBe('pending')
+    const signatures = await database
+      .prepare(`SELECT COUNT(*) AS n FROM contract_signatures WHERE contract_id = ?`)
+      .bind(contractId)
+      .first<{ n: number }>()
+    expect(signatures?.n).toBe(0)
+  })
+
+  it('旧版的待签合约在页面上没有签署按钮，并写明为什么', async () => {
+    const { projectId, owner, party } = await readyProject('旧版没有按钮')
+    expect((await generate(projectId, owner)).status).toBe(303)
+    const before = await (await getPage(env, `/p/${projectId}/contracts`, party.cookie)).text()
+    expect(before).toContain('name="contractId"')
+
+    expect((await publish(projectId, owner, '第二版')).status).toBe(303)
+    const after = await (await getPage(env, `/p/${projectId}/contracts`, party.cookie)).text()
+    expect(after).not.toContain('name="contractId"')
+    expect(after).toContain('data-stale=')
+    expect(after).toContain('它签不了，等发起方按新方案重新生成。')
+    // 当事方的「待签」提醒也不再指着这一份。
+    expect(after).not.toContain('份合约待签')
+  })
+
+  it('就算绕过页面直接提交，写入的语句自己也拦得住', async () => {
+    const { projectId, owner, party } = await readyProject('语句也拦')
+    expect((await generate(projectId, owner)).status).toBe(303)
+    const contractId = await contractOf(projectId, party.subjectId)
+    expect((await publish(projectId, owner, '第二版')).status).toBe(303)
+
+    // 两个人同时「发新版」和「签字」时，先读后写之间会有空当。条件写在语句里，空当里也漏不过去。
+    const results = await database.batch([
+      insertSignatureStatement(database, {
+        contractId,
+        projectId,
+        subjectId: party.subjectId,
+        provider: 'simulated',
+        externalId: 'simulated:race',
+        signedAt: '2027-01-01T00:00:00.000Z',
+        accountId: await accountOf(party.subjectId)
+      }),
+      markSignedStatement(database, projectId, contractId)
+    ])
+    expect(results.map((result) => result.meta.changes)).toEqual([0, 0])
+  })
+
+  it('照旧方案签下的那一份留着可查，但不算进当前这一版的签署进度', async () => {
+    const { projectId, owner, party } = await readyProject('旧签不算进度')
+    expect((await generate(projectId, owner)).status).toBe(303)
+    const oldId = await contractOf(projectId, party.subjectId)
+    expect((await sign(projectId, party.cookie, oldId)).status).toBe(303)
+    const signed = await (await getPage(env, `/p/${projectId}/contracts`, owner)).text()
+    expect(signed).toContain('1 / 1 份已签')
+
+    // 出第二版并重新生成：旧的已签那一份不作废，新的一份待签。
+    expect((await publish(projectId, owner, '第二版')).status).toBe(303)
+    expect((await generate(projectId, owner)).status).toBe(303)
+    const page = await (await getPage(env, `/p/${projectId}/contracts`, owner)).text()
+    expect(page).toContain('0 / 1 份已签')
+    expect(page).toContain('它留着可查，但不算进当前这一版的签署进度。')
+
+    // 新的那一份照常签得了。
+    const fresh = await database
+      .prepare(`SELECT id FROM contracts WHERE project_id = ? AND subject_id = ? AND status = 'pending'`)
+      .bind(projectId, party.subjectId)
+      .first<{ id: string }>()
+    expect((await sign(projectId, party.cookie, fresh?.id ?? '')).status).toBe(303)
+    const done = await (await getPage(env, `/p/${projectId}/contracts`, owner)).text()
+    expect(done).toContain('1 / 1 份已签')
+  })
+})
+
+describe('合约只在「签约」阶段办（DR-050）', () => {
+  it('项目不在签约阶段时，生成和签署都办不了，并说清要到哪个阶段', async () => {
+    const { projectId, owner, party } = await readyProject('阶段不对')
+    await placeAtStage(database, projectId, 'confirming')
+    const early = await generate(projectId, owner)
+    expect(early.status).toBe(422)
+    expect(await early.text()).toContain('项目现在在「确认」阶段，生成和签署合约要到「签约」阶段才能办。')
+    const none = await database
+      .prepare(`SELECT COUNT(*) AS n FROM contracts WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(none?.n).toBe(0)
+
+    await placeAtStage(database, projectId, 'signing')
+    expect((await generate(projectId, owner)).status).toBe(303)
+    const contractId = await contractOf(projectId, party.subjectId)
+    await placeAtStage(database, projectId, 'funded')
+    const late = await sign(projectId, party.cookie, contractId)
+    expect(late.status).toBe(422)
+    expect(await late.text()).toContain('项目现在在「到位」阶段')
+    const row = await database
+      .prepare(`SELECT status FROM contracts WHERE id = ?`)
+      .bind(contractId)
+      .first<{ status: string }>()
+    expect(row?.status).toBe('pending')
   })
 })

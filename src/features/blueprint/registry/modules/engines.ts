@@ -83,7 +83,11 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     files: [
       { path: 'src/domain/lifecycle/index.ts', role: '对外出口' },
       { path: 'src/domain/lifecycle/stages.ts', role: '九个阶段、允许的流转、每个阶段的叫法与主数字口径' },
-      { path: 'src/domain/lifecycle/actions.ts', role: '五种身份、十个动作，以及此刻该做的那一件事' }
+      { path: 'src/domain/lifecycle/actions.ts', role: '五种身份、十个动作，以及此刻该做的那一件事' },
+      {
+        path: 'src/domain/lifecycle/gates.ts',
+        role: '进入每个阶段要满足的条件，以及募资、合约、到位、结算各自在哪个阶段才能办'
+      }
     ],
     tests: ['tests/domain/lifecycle.test.ts']
   }),

@@ -12,6 +12,7 @@
 import {
   allowedActions,
   canMoveTo,
+  entryBlockers,
   isInsider,
   isProjectRole,
   isProjectStage,
@@ -21,7 +22,7 @@ import {
   STAGE_LABELS,
   STAGE_METRIC_LABELS
 } from '../../domain/lifecycle'
-import type { ProjectAction, ProjectRole, ProjectStage } from '../../domain/lifecycle'
+import type { ProjectAction, ProjectRole, ProjectStage, StageFacts } from '../../domain/lifecycle'
 import { newId, randomToken } from '../../platform/crypto'
 import type { Operation } from '../../platform/operation'
 import { auditStatement } from '../../platform/repo'
@@ -35,6 +36,7 @@ import {
   findInvite,
   findMembership,
   findProject,
+  findStageFacts,
   insertEventStatement,
   insertInviteStatement,
   insertMemberStatement,
@@ -73,6 +75,12 @@ export type ProjectWriteResult =
   | { status: 'conflict' }
   | { status: 'invite_unusable' }
   | { status: 'template_unusable' }
+
+/**
+ * 推进阶段的结果。比别的写入多一种：条件没满足，被拦下了。
+ * 拦下时带着原因——每一句都说得出还差什么，发起方看了知道下一步去办哪件事。
+ */
+export type AdvanceResult = ProjectWriteResult | { status: 'blocked'; to: ProjectStage; reasons: string[] }
 
 /** 项目卡片上的内容。首页、生意库、个人看板共用这一份。 */
 export type ProjectCard = {
@@ -154,8 +162,11 @@ export type ProjectView = {
   invites: InviteView[]
   /** 项目动态。项目外的人看不到，为空。 */
   events: EventView[]
-  /** 可以推进到的下一个阶段。不是发起方、或者不能推进时为空。 */
-  nextStages: { stage: ProjectStage; label: string }[]
+  /**
+   * 可以推进到的下一个阶段。不是发起方、或者不能推进时为空。
+   * blockers 是现在还进不去的原因；为空就是可以进。
+   */
+  nextStages: { stage: ProjectStage; label: string; blockers: string[] }[]
 }
 
 /**
@@ -319,10 +330,13 @@ export async function getProject(
 
   const actions = allowedActions(role, stage, open)
   const inside = isInsider(role)
-  const [members, invites, events] = await Promise.all([
+  // 只有能推进的人才需要知道「下一阶段还差什么」，别人不查。
+  const canAdvance = role === 'initiator' && actions.includes('advance')
+  const [members, invites, events, facts] = await Promise.all([
     inside ? listMembers(database, projectId) : Promise.resolve([]),
     role === 'initiator' ? listInvites(database, projectId) : Promise.resolve([]),
-    inside ? listEvents(database, projectId, EVENT_LIMIT) : Promise.resolve([])
+    inside ? listEvents(database, projectId, EVENT_LIMIT) : Promise.resolve([]),
+    canAdvance ? stageFactsOf(database, projectId) : Promise.resolve(NO_FACTS)
   ])
 
   return {
@@ -340,10 +354,55 @@ export async function getProject(
       role === 'initiator' ? members.filter((member) => member.role === 'applicant').map(toMember) : [],
     invites: invites.map(toInvite),
     events: events.map(toEvent),
-    nextStages:
-      role === 'initiator' && actions.includes('advance')
-        ? nextStagesFor(stage).map((next) => ({ stage: next, label: STAGE_LABELS[next] }))
-        : []
+    nextStages: canAdvance
+      ? nextStagesFor(stage).map((next) => ({
+          stage: next,
+          label: STAGE_LABELS[next],
+          blockers: entryBlockers(stage, next, facts)
+        }))
+      : []
+  }
+}
+
+/**
+ * 一无所有的项目。给不能推进的人用：他们的页面上没有「推进」那张卡片，
+ * 不必为他们去数一遍六处的表。按它算，每一道门都是关着的。
+ */
+const NO_FACTS: StageFacts = {
+  hasProposal: false,
+  memberCount: 0,
+  confirmedCount: 0,
+  capitalRoleCount: 0,
+  vacantRoleCount: 0,
+  vacantNonCapitalRoleCount: 0,
+  openOfferCount: 0,
+  participationCount: 0,
+  unsignedParticipationCount: 0,
+  hasAccount: false,
+  contributionCount: 0,
+  unverifiedContributionCount: 0,
+  settledPeriodCount: 0,
+  unsettledPeriodCount: 0
+}
+
+/** 项目现在的实际情况。进入下一阶段的条件按它判。 */
+async function stageFactsOf(database: D1Database, projectId: string): Promise<StageFacts> {
+  const row = await findStageFacts(database, projectId)
+  return {
+    hasProposal: row.proposals > 0,
+    memberCount: row.members,
+    confirmedCount: row.confirmed,
+    capitalRoleCount: row.capital_roles,
+    vacantRoleCount: row.vacant_roles,
+    vacantNonCapitalRoleCount: row.vacant_non_capital_roles,
+    openOfferCount: row.open_offers,
+    participationCount: row.participations,
+    unsignedParticipationCount: row.unsigned_participations,
+    hasAccount: row.accounts > 0,
+    contributionCount: row.contributions,
+    unverifiedContributionCount: row.unverified_contributions,
+    settledPeriodCount: row.settled_periods,
+    unsettledPeriodCount: row.unsettled_periods
   }
 }
 
@@ -699,20 +758,31 @@ export async function reviewApplication(
   return changed(results) ? { status: 'done', id: projectId } : { status: 'conflict' }
 }
 
-/** 推进到下一阶段。能不能走由 src/domain/lifecycle 判断。 */
+/**
+ * 推进到下一阶段。三道判断都由 src/domain/lifecycle 给出：
+ * 这个人有没有权推进、这两个阶段之间有没有路、进入那个阶段的条件满足了没有。
+ *
+ * 第三道是硬拦，不是提醒（DR-050）：方案没人确认就签约、合约没签完就算资金到位，
+ * 之后每一步的记录都立不住。条件见 docs/PRE-SETTING.md 第 4.1 节。
+ * 往回退不设条件——那是发起方处理意外的出口（第 4.3 节）。
+ */
 export async function advanceProject(
   database: D1Database,
   actor: Viewer,
   projectId: string,
   toStage: ProjectStage,
   operation: Operation
-): Promise<ProjectWriteResult> {
+): Promise<AdvanceResult> {
   const checked = await guard(database, projectId, actor, 'advance')
   if (!checked.ok) {
     return checked.result
   }
   if (!canMoveTo(checked.stage, toStage) || toStage === 'terminated') {
     return { status: 'not_allowed' }
+  }
+  const reasons = entryBlockers(checked.stage, toStage, await stageFactsOf(database, projectId))
+  if (reasons.length > 0) {
+    return { status: 'blocked', to: toStage, reasons }
   }
   const at = toIso(operation.now)
   const results = await database.batch([

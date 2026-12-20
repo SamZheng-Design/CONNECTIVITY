@@ -25,6 +25,7 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -106,6 +107,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
     throw new Error('建项目之后没有跳到项目页')
   }
   expect((await postForm(env, `/p/${id}/publish`, { visibility: 'public' }, cookie)).status).toBe(303)
+  // 准备步骤先要开要约、认购，那只在「募资」阶段办（DR-050）。签约、到位时再各自摆过去。
+  await placeAtStage(database, id, 'funding')
   return id
 }
 
@@ -205,6 +208,7 @@ async function subscribe(projectId: string, cookie: string, offerId: string, uni
 
 /** 发布方案、生成合约、让每个当事方都签掉。到位的前提是合约全签完。 */
 async function signEverything(projectId: string, ownerCookie: string, parties: Person[]): Promise<void> {
+  await placeAtStage(database, projectId, 'signing')
   expect(
     (await postForm(env, `/p/${projectId}/proposal/versions`, { summary: '' }, ownerCookie)).status
   ).toBe(303)
@@ -220,6 +224,8 @@ async function signEverything(projectId: string, ownerCookie: string, parties: P
       ).toBe(303)
     }
   }
+  // 合约签完，进入「到位」：开账户、列清单、交付、核验都在这个阶段办。
+  await placeAtStage(database, projectId, 'funded')
 }
 
 async function openAccount(projectId: string, cookie: string): Promise<Response> {
@@ -380,7 +386,11 @@ describe('按合约列清单（R3、R10）', () => {
     expect(
       (await postForm(env, `/p/${projectId}/proposal/versions`, { summary: '' }, owner.cookie)).status
     ).toBe(303)
+    await placeAtStage(database, projectId, 'signing')
     expect((await postForm(env, `/p/${projectId}/contracts/generate`, {}, owner.cookie)).status).toBe(303)
+    // 合约还没签完，正常走不到「到位」（推进时会被拦）。这里直接摆过去，
+    // 是为了验到位这一侧自己的那道检查：就算阶段到了，没签完的也列不了、交不了。
+    await placeAtStage(database, projectId, 'funded')
     expect((await openAccount(projectId, owner.cookie)).status).toBe(303)
 
     const response = await listContributions(projectId, owner.cookie)
@@ -561,7 +571,11 @@ describe('说「我交了」只有本人做得了', () => {
     expect(
       (await postForm(env, `/p/${projectId}/proposal/versions`, { summary: '' }, owner.cookie)).status
     ).toBe(303)
+    await placeAtStage(database, projectId, 'signing')
     expect((await postForm(env, `/p/${projectId}/contracts/generate`, {}, owner.cookie)).status).toBe(303)
+    // 合约还没签完，正常走不到「到位」（推进时会被拦）。这里直接摆过去，
+    // 是为了验到位这一侧自己的那道检查：就算阶段到了，没签完的也列不了、交不了。
+    await placeAtStage(database, projectId, 'funded')
     expect((await openAccount(projectId, owner.cookie)).status).toBe(303)
 
     const response = await deliver(projectId, landlord.cookie, '00000000-0000-4000-8000-000000000000')
@@ -776,5 +790,137 @@ describe('看得到和改得了是两件事（R12、R13）', () => {
     const response = await postForm(env, `/p/${projectId}/ledger/account`, {})
     expect(response.status).toBe(303)
     expect(response.headers.get('location')).toContain('/login')
+  })
+})
+
+describe('核验一笔就往台账记一笔（R8，DR-050）', () => {
+  it('现金出资核验之后，台账上多一笔「出资到位」，金额、当事方、对应哪一项都对得上', async () => {
+    const { projectId, owner, investor } = await readyProject('出资进台账')
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    const id = await contributionOf(projectId, investor.subjectId)
+    expect((await deliver(projectId, investor.cookie, id)).status).toBe(303)
+
+    // 只是「说交了」还不记：钱可能还在路上。
+    const midway = await database
+      .prepare(`SELECT COUNT(*) AS n FROM ledger_entries WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(midway?.n).toBe(0)
+
+    expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
+    const entries = await database
+      .prepare(
+        `SELECT direction, kind, amount_cents AS cents, subject_id, contribution_id, period_id, summary
+           FROM ledger_entries WHERE project_id = ?`
+      )
+      .bind(projectId)
+      .all<{
+        direction: string
+        kind: string
+        cents: number
+        subject_id: string
+        contribution_id: string
+        period_id: string | null
+        summary: string
+      }>()
+    expect(entries.results).toHaveLength(1)
+    expect(entries.results[0]).toMatchObject({
+      direction: 'in',
+      kind: 'contribution',
+      cents: yuan(60_000),
+      subject_id: investor.subjectId,
+      contribution_id: id,
+      period_id: null
+    })
+    expect(entries.results[0]?.summary).toContain('出资到位（投资人）')
+  })
+
+  it('非现金贡献核验之后不记台账：房子和时间不走项目账户', async () => {
+    const { projectId, owner, landlord } = await readyProject('场地不进台账')
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    const id = await contributionOf(projectId, landlord.subjectId)
+    expect((await deliver(projectId, landlord.cookie, id)).status).toBe(303)
+    expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
+    const entries = await database
+      .prepare(`SELECT COUNT(*) AS n FROM ledger_entries WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(entries?.n).toBe(0)
+  })
+
+  it('同一项出资最多进一次台账：再核验一次不多记，直接往库里插第二笔也插不进', async () => {
+    const { projectId, owner, investor } = await readyProject('不重复记')
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    const id = await contributionOf(projectId, investor.subjectId)
+    expect((await deliver(projectId, investor.cookie, id)).status).toBe(303)
+    expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
+    expect((await verify(projectId, owner.cookie, id)).status).toBe(422)
+
+    await expect(
+      database
+        .prepare(
+          `INSERT INTO ledger_entries
+             (id, project_id, direction, kind, amount_cents, summary, contribution_id, occurred_at,
+              created_by_account_id)
+           SELECT 'dup-' || c.id, c.project_id, 'in', 'contribution', c.amount_cents, '重复的一笔', c.id,
+                  c.verified_at, c.created_by_account_id
+             FROM contributions AS c WHERE c.id = ?`
+        )
+        .bind(id)
+        .run()
+    ).rejects.toThrow()
+    const entries = await database
+      .prepare(`SELECT COUNT(*) AS n FROM ledger_entries WHERE contribution_id = ?`)
+      .bind(id)
+      .first<{ n: number }>()
+    expect(entries?.n).toBe(1)
+  })
+
+  it('出资流水不能挂到别的项目名下', async () => {
+    const mine = await readyProject('这个项目的出资')
+    const other = await readyProject('别的项目')
+    expect((await listContributions(mine.projectId, mine.owner.cookie)).status).toBe(303)
+    const id = await contributionOf(mine.projectId, mine.investor.subjectId)
+    await expect(
+      database
+        .prepare(
+          `INSERT INTO ledger_entries
+             (id, project_id, direction, kind, amount_cents, summary, contribution_id, occurred_at,
+              created_by_account_id)
+           SELECT 'cross-' || c.id, ?, 'in', 'contribution', c.amount_cents, '挂错项目', c.id,
+                  '2027-01-01T00:00:00.000Z', c.created_by_account_id
+             FROM contributions AS c WHERE c.id = ?`
+        )
+        .bind(other.projectId, id)
+        .run()
+    ).rejects.toThrow(/same project/)
+  })
+})
+
+describe('到位只在「到位」阶段办（DR-050）', () => {
+  it('项目不在到位阶段时，开账户、列清单、交付、核验、打回都办不了', async () => {
+    const { projectId, owner, investor } = await readyProject('阶段不对')
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    const id = await contributionOf(projectId, investor.subjectId)
+
+    await placeAtStage(database, projectId, 'signing')
+    const attempts = [
+      await openAccount(projectId, owner.cookie),
+      await listContributions(projectId, owner.cookie),
+      await deliver(projectId, investor.cookie, id),
+      await verify(projectId, owner.cookie, id),
+      await returnBack(projectId, owner.cookie, id)
+    ]
+    for (const response of attempts) {
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain(
+        '项目现在在「签约」阶段，出资到位和核验要到「到位」阶段才能办。'
+      )
+    }
+    const row = await database
+      .prepare(`SELECT status FROM contributions WHERE id = ?`)
+      .bind(id)
+      .first<{ status: string }>()
+    expect(row?.status).toBe('pending')
   })
 })

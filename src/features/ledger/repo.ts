@@ -4,8 +4,9 @@
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 service.ts）；**真的收钱**（在支付机构，见 src/providers/payment）。
  *
- * 这里没有「余额」这一列，也没有流水表：余额由到位记录加总推算。
- * 同一笔钱存两处，一定会有对不上的那一天。
+ * 这里没有「余额」这一列：余额由台账流水推算（R8）。
+ * 现金出资核验的那一刻往 ledger_entries 追加一笔「出资到位」（迁移 0022），
+ * 「已到位多少」读的就是这些流水的合计——同一笔钱不存两处，就没有对不上的那一天。
  */
 
 /** 到位的种类。和建表时的 CHECK 是同一套词（迁移 0015）。 */
@@ -269,4 +270,57 @@ export async function listPledgedByParticipation(
     .bind(projectId)
     .all<{ participation_id: string; amount_cents: number }>()
   return new Map(result.results.map((row) => [row.participation_id, row.amount_cents]))
+}
+
+/** 记一笔「出资到位」的流水要填的东西。 */
+export type NewContributionEntry = {
+  id: string
+  projectId: string
+  contributionId: string
+  summary: string
+  accountId: string
+}
+
+/**
+ * 现金出资核验之后，往台账追加一笔「出资到位」。只追加（R8）。
+ *
+ * 金额、当事方、流水号、时间都从出资那一行里取，不由调用的人另给一份——
+ * 另给一份就有抄错的可能，而这一笔是之后算余额的依据。
+ *
+ * 条件都写在语句里，所以它可以和「标记已核验」放进同一批：
+ *   只有已核验的现金出资才记；非现金贡献（房子、时间）不走项目账户，不记；
+ *   同一项出资已经记过就不再记（数据库那边还有唯一索引拦着）。
+ */
+export function insertContributionEntryStatement(
+  database: D1Database,
+  input: NewContributionEntry
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO ledger_entries
+         (id, project_id, direction, kind, amount_cents, summary,
+          period_id, subject_id, contribution_id, external_id, occurred_at, created_by_account_id)
+       SELECT ?, c.project_id, 'in', 'contribution', c.amount_cents, ?,
+              NULL, c.subject_id, c.id, c.external_id, c.verified_at, ?
+         FROM contributions AS c
+        WHERE c.id = ? AND c.project_id = ?
+          AND c.status = 'verified' AND c.kind = 'cash' AND c.amount_cents > 0
+          AND NOT EXISTS (SELECT 1 FROM ledger_entries AS e WHERE e.contribution_id = c.id)`
+    )
+    .bind(input.id, input.summary, input.accountId, input.contributionId, input.projectId)
+}
+
+/** 台账上「出资到位」的流水合计：项目账户里投入款这一本现在有多少。 */
+export async function sumContributionEntries(database: D1Database, projectId: string): Promise<number> {
+  const row = await database
+    .prepare(
+      `SELECT COALESCE(SUM(amount_cents), 0) AS total
+         FROM ledger_entries
+        WHERE project_id = ? AND kind = 'contribution' AND direction = 'in'`
+    )
+    .bind(projectId)
+    .first<{ total: number }>()
+  // COALESCE(SUM(...), 0) 这条聚合查询恒有一行，一笔都没有时它返回 0。
+  // 所以 row 不会是 null，不写兜底分支（DR-017）。
+  return (row as { total: number }).total
 }

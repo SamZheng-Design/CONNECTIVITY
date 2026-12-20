@@ -450,6 +450,82 @@ export function setTemplateStatement(
     .bind(templateVersionId, templateVersionId, at, projectId, templateVersionId)
 }
 
+/** 一个项目现在的实际情况：进入下一阶段的条件按它判（src/domain/lifecycle/gates.ts）。 */
+export type StageFactsRow = {
+  proposals: number
+  members: number
+  confirmed: number
+  capital_roles: number
+  vacant_roles: number
+  vacant_non_capital_roles: number
+  open_offers: number
+  participations: number
+  unsigned_participations: number
+  accounts: number
+  contributions: number
+  unverified_contributions: number
+  settled_periods: number
+  unsettled_periods: number
+}
+
+/**
+ * 数出一个项目现在的实际情况。
+ *
+ * 这一条读了方案、参与、募资、合约、到位、结算六处的表，只读、只数数：
+ * 推进阶段是项目自己的事，但「能不能推进」取决于这六处各自办到了哪一步。
+ * 放在一条语句里，是为了让推进时看到的是同一个时刻的情况。
+ *
+ * 「确认了」的口径：对**当前这一版**方案，「认可事」「认可利」两项都做了。
+ * 「签了」的口径：这一行参与有一份**依据当前方案**的已签合约——依据旧版签的不算。
+ */
+export async function findStageFacts(database: D1Database, projectId: string): Promise<StageFactsRow> {
+  const row = await database
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM proposal_versions
+           WHERE project_id = ? AND status = 'published') AS proposals,
+         (SELECT COUNT(*) FROM project_members
+           WHERE project_id = ? AND role IN ('initiator', 'member')) AS members,
+         (SELECT COUNT(*) FROM project_members AS m
+           WHERE m.project_id = ? AND m.role IN ('initiator', 'member')
+             AND (SELECT COUNT(DISTINCT c.kind) FROM proposal_confirmations AS c
+                    JOIN proposal_versions AS v ON v.id = c.version_id
+                   WHERE v.project_id = m.project_id AND v.status = 'published'
+                     AND c.subject_id = m.subject_id) >= 2) AS confirmed,
+         (SELECT COUNT(*) FROM project_roles
+           WHERE project_id = ? AND category = 'capital') AS capital_roles,
+         (SELECT COUNT(*) FROM project_roles AS r
+           WHERE r.project_id = ?
+             AND NOT EXISTS (SELECT 1 FROM project_participations AS x WHERE x.role_id = r.id)) AS vacant_roles,
+         (SELECT COUNT(*) FROM project_roles AS r
+           WHERE r.project_id = ? AND r.category <> 'capital'
+             AND NOT EXISTS (SELECT 1 FROM project_participations AS x WHERE x.role_id = r.id))
+           AS vacant_non_capital_roles,
+         (SELECT COUNT(*) FROM funding_offers
+           WHERE project_id = ? AND status = 'open') AS open_offers,
+         (SELECT COUNT(*) FROM project_participations WHERE project_id = ?) AS participations,
+         (SELECT COUNT(*) FROM project_participations AS x
+           WHERE x.project_id = ?
+             AND NOT EXISTS (SELECT 1 FROM contracts AS c
+                               JOIN proposal_versions AS v ON v.id = c.version_id
+                              WHERE c.participation_id = x.id AND c.status = 'signed'
+                                AND v.status = 'published')) AS unsigned_participations,
+         (SELECT COUNT(*) FROM project_accounts WHERE project_id = ?) AS accounts,
+         (SELECT COUNT(*) FROM contributions WHERE project_id = ?) AS contributions,
+         (SELECT COUNT(*) FROM contributions
+           WHERE project_id = ? AND status <> 'verified') AS unverified_contributions,
+         (SELECT COUNT(*) FROM settlement_periods
+           WHERE project_id = ? AND status = 'settled') AS settled_periods,
+         (SELECT COUNT(*) FROM settlement_periods
+           WHERE project_id = ? AND status <> 'settled') AS unsettled_periods`
+    )
+    .bind(...Array.from({ length: 14 }, () => projectId))
+    .first<StageFactsRow>()
+  // 每一列都是一个计数的子查询，所以这条语句恒有一行；项目不存在时各项都是 0。
+  // row 不会是 null，不写兜底分支（DR-017）。
+  return row as StageFactsRow
+}
+
 /** 推进到下一阶段。条件写在语句里：它现在正在 fromStage 上。 */
 export function advanceStatement(
   database: D1Database,

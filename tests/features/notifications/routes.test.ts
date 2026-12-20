@@ -23,6 +23,7 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -77,6 +78,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
     throw new Error('建项目之后没有跳到项目页')
   }
   expect((await postForm(env, `/p/${id}/publish`, { visibility: 'public' }, cookie)).status).toBe(303)
+  // 合约只在「签约」阶段办（DR-050）。后面用到到位、结算时再各自摆过去。
+  await placeAtStage(database, id, 'signing')
   return id
 }
 
@@ -347,6 +350,7 @@ describe('出资和分账也各有一条', () => {
         ).status
       ).toBe(303)
     }
+    await placeAtStage(database, ready.projectId, 'funded')
     expect((await postForm(env, `/p/${ready.projectId}/ledger/account`, {}, ready.owner.cookie)).status).toBe(
       303
     )
@@ -387,6 +391,7 @@ describe('出资和分账也各有一条', () => {
 
   it('分账单一算出来，每一行的当事方收到「待确认分账」；表过态就销', async () => {
     const ready = await projectWithContracts('分账通知')
+    await placeAtStage(database, ready.projectId, 'operating')
 
     expect(
       (

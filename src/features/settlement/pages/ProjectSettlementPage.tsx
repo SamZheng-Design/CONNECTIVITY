@@ -57,6 +57,7 @@ const ENTRY_LABELS = {
   contribution: '出资到位',
   revenue: '经营收款',
   payout: '分配付出',
+  expense: '经营支出',
   correction: '冲正'
 } as const
 
@@ -130,9 +131,28 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
       )}
 
       <Section title="项目账户" description="余额由台账加减算出来，不单独存一个数（R8）。">
-        <div class="border border-line bg-surface px-5 py-4" data-balance={view.balanceCents}>
+        <div
+          class="border border-line bg-surface px-5 py-4"
+          data-balance={view.balanceCents}
+          data-invested={view.investedCents}
+          data-operating={view.operatingCents}
+        >
           <StatGroup label="账户概要">
-            <Stat label="账上余额" value={<Money cents={view.balanceCents} size="lg" />} />
+            <Stat
+              label="账上余额"
+              value={<Money cents={view.balanceCents} size="lg" />}
+              note="投入款加经营收款结余"
+            />
+            <Stat
+              label="其中投入款"
+              value={<Money cents={view.investedCents} size="lg" />}
+              note="各方出资到位的合计，分配不动它"
+            />
+            <Stat
+              label="其中经营收款结余"
+              value={<Money cents={view.operatingCents} size="lg" />}
+              note="分配只从这里出"
+            />
             <Stat
               label="累计分给各方"
               value={<Money cents={view.distributedCents} size="lg" />}
@@ -191,7 +211,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                       prefix="¥"
                       suffix="元"
                       value={String(Math.round(current.costCents / 100))}
-                      hint="不含成本段角色的钱——那几项由分账单单独列出来。"
+                      hint="这一期的全部成本，含付给成本段角色的钱（房租、人工这些）。分账单会把那几项逐行列出来，其余算作付给项目外的经营支出。"
                     />
                   </div>
                   <TextInput

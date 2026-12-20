@@ -21,6 +21,7 @@ import { getContracts } from '../contracts'
 import { getProject, PROJECT_PATHS } from '../projects'
 import type { ProjectView } from '../projects'
 import { getModelWithParticipations } from '../roles'
+import { stageAllows, stageRefusal } from '../../domain/lifecycle'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
@@ -133,6 +134,15 @@ function notOwner(project: ProjectView): boolean {
   return !project.actions.includes('publish_proposal')
 }
 
+/**
+ * 开账户、列清单、交付、核验只在各自的阶段办（docs/PRE-SETTING.md 第 4.1 节，DR-050）。
+ * 不在这个阶段时返回要显示的那句话：现在在哪个阶段、这件事要到哪个阶段。
+ */
+function wrongStage(project: ProjectView): NoticeMessage | null {
+  const stage = project.project.stage
+  return stageAllows(stage, 'ledger') ? null : { tone: 'warning', ...stageRefusal(stage, 'ledger') }
+}
+
 ledgerRoutes.post(PROJECT_PATHS.openAccount(':projectId'), async (context) => {
   const { projectId } = context.req.param() as { projectId: string }
   const opened = await openForWrite(context, projectId)
@@ -144,6 +154,10 @@ ledgerRoutes.post(PROJECT_PATHS.openAccount(':projectId'), async (context) => {
       notice: LEDGER_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderLedger(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const result = await openAccount(
@@ -173,6 +187,10 @@ ledgerRoutes.post(PROJECT_PATHS.listContributions(':projectId'), async (context)
       notice: LEDGER_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderLedger(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   // 到位是按合约来的。合约没签完就列清单，列出来的数没有合约撑着。
@@ -234,6 +252,10 @@ ledgerRoutes.post(PROJECT_PATHS.deliverContribution(':projectId'), async (contex
   if (blocked !== null) {
     return blocked
   }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderLedger(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
 
   const form = await readForm(context)
   const contributionId = parseField(idSchema, form('contributionId'))
@@ -280,6 +302,10 @@ async function reviewContribution(context: Context<AppEnv>, action: 'verify' | '
       notice: LEDGER_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderLedger(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)

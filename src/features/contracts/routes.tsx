@@ -19,6 +19,7 @@ import type { Context } from 'hono'
 import { loginRedirect } from '../auth'
 import { getProject, PROJECT_PATHS } from '../projects'
 import type { ProjectView } from '../projects'
+import { stageAllows, stageRefusal } from '../../domain/lifecycle'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
@@ -117,6 +118,15 @@ async function openProject(
   return { ok: true, viewer, project }
 }
 
+/**
+ * 生成和签署合约只在各自的阶段办（docs/PRE-SETTING.md 第 4.1 节，DR-050）。
+ * 不在这个阶段时返回要显示的那句话：现在在哪个阶段、这件事要到哪个阶段。
+ */
+function wrongStage(project: ProjectView): NoticeMessage | null {
+  const stage = project.project.stage
+  return stageAllows(stage, 'contracts') ? null : { tone: 'warning', ...stageRefusal(stage, 'contracts') }
+}
+
 contractRoutes.post(PROJECT_PATHS.generateContracts(':projectId'), async (context) => {
   const { projectId } = context.req.param() as { projectId: string }
   const opened = await openProject(context, projectId)
@@ -128,6 +138,10 @@ contractRoutes.post(PROJECT_PATHS.generateContracts(':projectId'), async (contex
       notice: CONTRACT_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderContracts(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const result = await generateContracts(
@@ -157,6 +171,10 @@ contractRoutes.post(PROJECT_PATHS.signContract(':projectId'), async (context) =>
   const blocked = requireAction(context, 'contract.sign', PROJECT_PATHS.contracts(projectId))
   if (blocked !== null) {
     return blocked
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderContracts(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)

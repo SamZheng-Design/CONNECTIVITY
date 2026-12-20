@@ -11,7 +11,7 @@
  *
  * 这一页要让人一眼看明白的两件事：
  *   **平台不碰钱。** 账户开在第三方支付机构，这里只记「该是多少、到没到」。
- *   **余额是算出来的。** 已核验的那几笔加总就是账户上的钱，不另存一个数。
+ *   **余额是算出来的。** 核验一笔就往台账记一笔，「已到位」是这些流水的合计，不另存一个数。
  */
 import { Button } from '../../../design/ui/Button'
 import { Card } from '../../../design/ui/Card'
@@ -133,7 +133,7 @@ export function ProjectLedgerPage(props: ProjectLedgerPageProps) {
               <p class="mt-2 text-xs text-ink-mute" data-received={view.receivedCents}>
                 已到位 <Money cents={view.receivedCents} size="sm" />
                 ，应到位 <Money cents={view.targetCents} size="sm" muted />。 这个数是
-                <span class="text-ink">已核验的那几笔加总算出来的</span>
+                <span class="text-ink">台账上「出资到位」的流水加总算出来的</span>
                 ，不另存一份——两边各存一个数，就一定有对不上的那天。
               </p>
             </div>

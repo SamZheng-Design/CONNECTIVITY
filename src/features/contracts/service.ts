@@ -45,6 +45,7 @@ export type ContractWriteResult =
   | { status: 'no_proposal' }
   | { status: 'nothing_to_generate' }
   | { status: 'already_signed' }
+  | { status: 'superseded' }
 
 /** 页面上的一份合约。 */
 export type ContractView = {
@@ -66,10 +67,17 @@ export type ContractView = {
   signatureExternalId: string | null
   /** 这一份是不是访问者自己的。自己的那几份排在最前面。 */
   mine: boolean
+  /**
+   * 这一份依据的方案是不是已经被新版取代了。
+   * 取代了的待签合约签不了：条款已经变了，要等发起方按新方案重新生成。
+   * 取代了的已签合约留着可查，但不再算进「签完了没有」。
+   */
+  stale: boolean
 }
 
 function toView(row: ContractRow, mySubjectIds: string[]): ContractView {
   return {
+    stale: row.version_status !== 'published',
     id: row.id,
     roleName: row.role_name,
     subjectId: row.subject_id,
@@ -125,17 +133,23 @@ export async function getContracts(
   ])
   const all = rows.map((row) => toView(row, context.mySubjectIds))
   const live = all.filter((item) => item.status !== 'void')
+  // 进度只数依据当前方案的那几份：照旧方案签的不算「签完了」（DR-050）。
+  const inForce = live.filter((item) => !item.stale)
   // 还有几行参与没出合约：发起方据此决定要不要再生成一次。
-  // 没有当前版本时谈不上缺不缺，算 0。
-  const covered = new Set(rows.filter((row) => row.status !== 'void').map((row) => row.participation_id))
+  // 没有当前版本时谈不上缺不缺，算 0。同样只认依据当前方案的。
+  const covered = new Set(
+    rows
+      .filter((row) => row.status !== 'void' && row.version_status === 'published')
+      .map((row) => row.participation_id)
+  )
   const missingCount = current === null ? 0 : participations.filter((item) => !covered.has(item.id)).length
 
   return {
     contracts: live,
     voided: all.filter((item) => item.status === 'void'),
-    mine: live.filter((item) => item.mine && item.status === 'pending'),
-    signedCount: live.filter((item) => item.status === 'signed').length,
-    totalCount: live.length,
+    mine: inForce.filter((item) => item.mine && item.status === 'pending'),
+    signedCount: inForce.filter((item) => item.status === 'signed').length,
+    totalCount: inForce.length,
     currentVersion: current === null ? null : current.version,
     canGenerate: context.canGenerate,
     missingCount,
@@ -284,6 +298,12 @@ export async function signContract(
   // 作废的合约签不了：方案已经换版，这一份不再有效。
   if (row.status === 'void') {
     return { status: 'not_found' }
+  }
+  // 方案换了版、发起方还没重新生成合约的那段时间里，旧版的待签合约还摆在那儿。
+  // 它依据的条款已经不是现在这一版了，签下去签的是旧条款（R6）——拦住。
+  // 这里判一次，写入的语句里再判一次：两个人同时「发新版」和「签字」时不会漏过去。
+  if (row.version_status !== 'published') {
+    return { status: 'superseded' }
   }
   // 只有当事方本人签得了。一个账户可以代表几个主体，取其中对得上的那个。
   if (!actor.subjects.some((subject) => subject.id === row.subject_id)) {

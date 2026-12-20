@@ -29,6 +29,9 @@ import {
   roleOf,
   terminateProject
 } from '../../../src/features/projects/service'
+import { insertRoleStatement } from '../../../src/features/model/repo'
+import { publishVersion } from '../../../src/features/proposal'
+import { addParticipation } from '../../../src/features/roles'
 import type { Operation } from '../../../src/platform/operation'
 import type { Viewer } from '../../../src/platform/viewer'
 import { createMigratedDatabase } from '../../support/database'
@@ -387,13 +390,110 @@ describe('邀请链接', () => {
 })
 
 describe('推进阶段', () => {
-  it('发起方可以一步一步往前推', async () => {
+  /** 给项目加一个由发起方自己承担的角色，再把现状发布成一版方案。 */
+  async function withProposal(owner: Viewer, projectId: string): Promise<void> {
+    await database.batch([
+      insertRoleStatement(database, projectId, {
+        name: '运营',
+        category: 'labor',
+        stage: 'cost',
+        reward: 'fixed',
+        amountCents: 8_000_000,
+        perMille: null,
+        base: null,
+        weight: null,
+        priority: 10,
+        contribution: '线下谈定',
+        benefit: '按约定拿',
+        basis: '线下谈定的条款',
+        origin: 'added',
+        position: 0
+      })
+    ])
+    const role = await database
+      .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = '运营'`)
+      .bind(projectId)
+      .first<{ id: string }>()
+    const assigned = await addParticipation(
+      database,
+      owner,
+      projectId,
+      {
+        roleId: role?.id ?? '',
+        subjectId: owner.acting.id,
+        subjectName: owner.acting.name,
+        roleName: '运营',
+        units: 1,
+        note: ''
+      },
+      operation()
+    )
+    expect(assigned.status).toBe('done')
+    expect((await publishVersion(database, owner, projectId, '第一版', operation())).status).toBe('done')
+  }
+
+  it('没发方案时进不了确认：被拦下，说得出还差什么，阶段不动（DR-050）', async () => {
+    const { owner, projectId } = await newProject('没方案推不动')
+    await publishProject(database, owner, projectId, 'public', operation())
+
+    const result = await advanceProject(database, owner, projectId, 'confirming', operation())
+    expect(result.status).toBe('blocked')
+    expect(result.status === 'blocked' ? result.to : '').toBe('confirming')
+    expect(result.status === 'blocked' ? result.reasons.join('') : '').toContain('还没有发布方案版本')
+
+    const view = await getProject(database, projectId, owner)
+    expect(view?.project.stage).toBe('forming')
+    // 发起方在点「推进」之前，就看得到这个去向还差什么。
+    expect(view?.nextStages.find((next) => next.stage === 'confirming')?.blockers.join('')).toContain(
+      '还没有发布方案版本'
+    )
+    // 被拦下的推进不留动态、不留操作记录：什么都没发生。
+    const logged = await database
+      .prepare(`SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'project.advance' AND target_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(logged?.n).toBe(0)
+  })
+
+  it('发了方案之后，发起方可以往前推到确认', async () => {
     const { owner, projectId } = await newProject('往前推')
     await publishProject(database, owner, projectId, 'public', operation())
     expect((await getProject(database, projectId, owner))?.project.stage).toBe('forming')
+    await withProposal(owner, projectId)
 
+    const view = await getProject(database, projectId, owner)
+    expect(view?.nextStages.find((next) => next.stage === 'confirming')?.blockers).toEqual([])
     expect((await advanceProject(database, owner, projectId, 'confirming', operation())).status).toBe('done')
     expect((await getProject(database, projectId, owner))?.project.stage).toBe('confirming')
+  })
+
+  it('方案没有全员确认时进不了签约；往回退到组局不设条件', async () => {
+    const { owner, projectId } = await newProject('没确认推不动')
+    await publishProject(database, owner, projectId, 'public', operation())
+    await withProposal(owner, projectId)
+    expect((await advanceProject(database, owner, projectId, 'confirming', operation())).status).toBe('done')
+
+    const blocked = await advanceProject(database, owner, projectId, 'signing', operation())
+    expect(blocked.status).toBe('blocked')
+    expect(blocked.status === 'blocked' ? blocked.reasons.join('') : '').toContain(
+      '还有 1 方没有对当前这一版方案做完'
+    )
+    // 这个项目没有资金角色：募资那一步不用走，说得出为什么。
+    const funding = await advanceProject(database, owner, projectId, 'funding', operation())
+    expect(funding.status === 'blocked' ? funding.reasons.join('') : '').toContain('不需要募资')
+
+    // 往回退是处理意外的出口，不看条件（第 4.3 节）。
+    expect((await advanceProject(database, owner, projectId, 'forming', operation())).status).toBe('done')
+    expect((await getProject(database, projectId, owner))?.project.stage).toBe('forming')
+  })
+
+  it('不是发起方的人看不到「还差什么」：那是推进的人才需要的', async () => {
+    const { owner, projectId } = await newProject('别人不查')
+    await publishProject(database, owner, projectId, 'public', operation())
+    const member = await newPerson()
+    await applyToJoin(database, member, projectId, '', operation())
+    await reviewApplication(database, owner, projectId, member.acting.id, true, operation())
+    expect((await getProject(database, projectId, member))?.nextStages).toEqual([])
   })
 
   it('不能跳步', async () => {

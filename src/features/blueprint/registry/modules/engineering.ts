@@ -206,6 +206,10 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'tests/support/render.ts', role: '把一个组件经由真实的响应输出成文本，供组件测试使用' },
       { path: 'tests/support/session.ts', role: '测试用的登录辅助：走一遍真实的登录流程，拿到登录凭证' },
       {
+        path: 'tests/support/stage.ts',
+        role: '测试的准备步骤：把已发布的项目直接摆到某个阶段。不是产品的入口，推进的条件另有用例单独测'
+      },
+      {
         path: 'tests/support/verification.ts',
         role: '测试用的认证辅助：登记运营人员、提交认证、走后台审核，都经由真实的网址'
       },

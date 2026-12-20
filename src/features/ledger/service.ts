@@ -36,11 +36,13 @@ import {
   findAccount,
   findContribution,
   insertAccountStatement,
+  insertContributionEntryStatement,
   insertContributionStatement,
   listContributions,
   markDeliveredStatement,
   markReturnedStatement,
-  markVerifiedStatement
+  markVerifiedStatement,
+  sumContributionEntries
 } from './repo'
 import type { ContributionKindValue, ContributionRow, ContributionStatusValue } from './repo'
 
@@ -130,18 +132,19 @@ function changed(results: D1Result[]): boolean {
 /**
  * 取项目页 · 到位的内容。
  *
- * 余额不向支付机构要，由已核验的那几笔加总算出来。两边各存一份
- * 就一定有对不上的那天，而对不上的时候谁也说不清哪个才是对的。
+ * 「已到位多少」不向支付机构要，也不另存一个数：由台账里「出资到位」的流水加总算出来（R8）。
+ * 两边各存一份就一定有对不上的那天，而对不上的时候谁也说不清哪个才是对的。
  */
 export async function getLedger(
   database: D1Database,
   projectId: string,
   context: { mySubjectIds: string[]; canManage: boolean }
 ): Promise<LedgerView> {
-  const [account, rows, contracts] = await Promise.all([
+  const [account, rows, contracts, receivedCents] = await Promise.all([
     findAccount(database, projectId),
     listContributions(database, projectId),
-    getContracts(database, projectId, { mySubjectIds: context.mySubjectIds, canGenerate: false })
+    getContracts(database, projectId, { mySubjectIds: context.mySubjectIds, canGenerate: false }),
+    sumContributionEntries(database, projectId)
   ])
 
   const contributions = rows.map((row) => toView(row, context.mySubjectIds))
@@ -157,9 +160,7 @@ export async function getLedger(
     mine: contributions.filter((item) => item.mine && item.status === 'pending'),
     awaitingVerify: contributions.filter((item) => item.status === 'delivered'),
     targetCents: cash.reduce((sum, item) => sum + item.amountCents, 0),
-    receivedCents: cash
-      .filter((item) => item.status === 'verified')
-      .reduce((sum, item) => sum + item.amountCents, 0),
+    receivedCents,
     verifiedCount: contributions.filter((item) => item.status === 'verified').length,
     totalCount: contributions.length,
     canManage: context.canManage,
@@ -465,6 +466,15 @@ export async function verifyContribution(
       detail: { contributionId: row.id, amountCents: row.amount_cents },
       requestId: operation.requestId,
       occurredAt: operation.now
+    }),
+    // 钱到了就记一笔台账，和核验放在同一批：不会出现「核验了但账上没有」。
+    // 是不是现金、记没记过，条件都在语句里；非现金贡献这一条不会写入任何东西。
+    insertContributionEntryStatement(database, {
+      id: newId(),
+      projectId,
+      contributionId: row.id,
+      summary: `${row.subject_name} 的出资到位（${row.role_name}）`,
+      accountId: actor.accountId
     }),
     // 核验通过这一项才算真的到位，待办到这一步才销。
     // 贡献方点「我交了」的时候不销：那时候钱可能还在路上。

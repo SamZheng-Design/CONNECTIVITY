@@ -7,6 +7,7 @@ import {
   allowedActions,
   canDo,
   canMoveTo,
+  entryBlockers,
   isActive,
   isFinal,
   isInsider,
@@ -19,9 +20,12 @@ import {
   PROJECT_STAGES,
   STAGE_LABELS,
   STAGE_SUMMARIES,
+  STAGE_WORKS,
+  stageAllows,
+  stageRefusal,
   stepOf
 } from '../../src/domain/lifecycle'
-import type { ProjectStage } from '../../src/domain/lifecycle'
+import type { ProjectStage, StageFacts, StageWork } from '../../src/domain/lifecycle'
 
 describe('阶段表与文档一致', () => {
   it('九个阶段，顺序与 PRE-SETTING 第 4.1 节一致', () => {
@@ -234,6 +238,193 @@ describe('行动面板上的那一件事', () => {
           expect(primary.text.length, `${role}/${stage}`).toBeGreaterThan(0)
         }
       }
+    }
+  })
+})
+
+describe('进入每个阶段要满足什么（第 4.1 节，DR-050）', () => {
+  /** 样样齐备的项目。每个用例从它出发，只改要测的那一项。 */
+  const READY: StageFacts = {
+    hasProposal: true,
+    memberCount: 3,
+    confirmedCount: 3,
+    capitalRoleCount: 1,
+    vacantRoleCount: 0,
+    vacantNonCapitalRoleCount: 0,
+    openOfferCount: 0,
+    participationCount: 3,
+    unsignedParticipationCount: 0,
+    hasAccount: true,
+    contributionCount: 3,
+    unverifiedContributionCount: 0,
+    settledPeriodCount: 2,
+    unsettledPeriodCount: 0
+  }
+  /** 一无所有的项目。 */
+  const EMPTY: StageFacts = {
+    hasProposal: false,
+    memberCount: 1,
+    confirmedCount: 0,
+    capitalRoleCount: 0,
+    vacantRoleCount: 0,
+    vacantNonCapitalRoleCount: 0,
+    openOfferCount: 0,
+    participationCount: 0,
+    unsignedParticipationCount: 0,
+    hasAccount: false,
+    contributionCount: 0,
+    unverifiedContributionCount: 0,
+    settledPeriodCount: 0,
+    unsettledPeriodCount: 0
+  }
+  const FORWARD: [ProjectStage, ProjectStage][] = [
+    ['forming', 'confirming'],
+    ['confirming', 'funding'],
+    ['confirming', 'signing'],
+    ['funding', 'signing'],
+    ['signing', 'funded'],
+    ['funded', 'operating'],
+    ['operating', 'closed']
+  ]
+
+  it('样样齐备时，主线上每一步都进得去', () => {
+    for (const [from, to] of FORWARD) {
+      expect(entryBlockers(from, to, READY), `${from} → ${to}`).toEqual([])
+    }
+  })
+
+  it('一无所有时，主线上每一步都进不去——没有哪一道门是敞着的', () => {
+    for (const [from, to] of FORWARD) {
+      expect(entryBlockers(from, to, EMPTY).length, `${from} → ${to}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('进入确认：要有一版方案，非资金角色都有人承担', () => {
+    expect(entryBlockers('forming', 'confirming', { ...READY, hasProposal: false }).join('')).toContain(
+      '还没有发布方案版本'
+    )
+    expect(
+      entryBlockers('forming', 'confirming', { ...READY, vacantNonCapitalRoleCount: 2 }).join('')
+    ).toContain('还有 2 个非资金角色没有人承担')
+    // 资金角色空着不拦：出钱的人要到募资那一步才找。
+    expect(entryBlockers('forming', 'confirming', { ...READY, vacantRoleCount: 1 })).toEqual([])
+  })
+
+  it('进入募资：全员确认了当前方案，非资金角色都有人；没有资金角色就不用募资', () => {
+    expect(entryBlockers('confirming', 'funding', { ...READY, hasProposal: false }).join('')).toContain(
+      '还没有发布方案版本'
+    )
+    expect(entryBlockers('confirming', 'funding', { ...READY, confirmedCount: 1 }).join('')).toContain(
+      '还有 2 方没有对当前这一版方案做完'
+    )
+    expect(
+      entryBlockers('confirming', 'funding', { ...READY, vacantNonCapitalRoleCount: 1 }).join('')
+    ).toContain('还有 1 个非资金角色没有人承担')
+    expect(entryBlockers('confirming', 'funding', { ...READY, capitalRoleCount: 0 }).join('')).toContain(
+      '不需要募资，可以直接进入签约'
+    )
+  })
+
+  it('进入签约：全员确认，每个角色都有人，要约都停了', () => {
+    for (const from of ['confirming', 'funding'] as const) {
+      expect(entryBlockers(from, 'signing', { ...READY, confirmedCount: 2 }).join('')).toContain(
+        '还有 1 方没有对当前这一版方案做完'
+      )
+      expect(entryBlockers(from, 'signing', { ...READY, vacantRoleCount: 1 }).join('')).toContain(
+        '还有 1 个角色没有人承担'
+      )
+      expect(entryBlockers(from, 'signing', { ...READY, openOfferCount: 1 }).join('')).toContain(
+        '还有 1 份募资要约在接受认购'
+      )
+    }
+    // 没有资金角色的项目跳过募资直接签约，是允许的。
+    expect(entryBlockers('confirming', 'signing', { ...READY, capitalRoleCount: 0 })).toEqual([])
+  })
+
+  it('进入到位：每一行参与都签了依据当前方案的合约', () => {
+    expect(
+      entryBlockers('signing', 'funded', { ...READY, unsignedParticipationCount: 3 }).join('')
+    ).toContain('还有 3 行参与没有签完依据当前方案的合约')
+    // 一行参与都没有时，「没签的是 0」不等于「签完了」。
+    expect(
+      entryBlockers('signing', 'funded', {
+        ...READY,
+        participationCount: 0,
+        unsignedParticipationCount: 0
+      }).join('')
+    ).toContain('没有合约可签')
+  })
+
+  it('进入运营：开了账户、列了清单、每一项都核验了', () => {
+    expect(entryBlockers('funded', 'operating', { ...READY, hasAccount: false }).join('')).toContain(
+      '还没有开立项目账户'
+    )
+    expect(entryBlockers('funded', 'operating', { ...READY, contributionCount: 0 }).join('')).toContain(
+      '还没有列出各方应到位的清单'
+    )
+    expect(
+      entryBlockers('funded', 'operating', { ...READY, unverifiedContributionCount: 4 }).join('')
+    ).toContain('还有 4 项出资或交付没有核验到位')
+  })
+
+  it('进入结束：至少分完一期，而且没有开着没分完的', () => {
+    expect(entryBlockers('operating', 'closed', { ...READY, settledPeriodCount: 0 }).join('')).toContain(
+      '还没有完成过一期结算'
+    )
+    expect(entryBlockers('operating', 'closed', { ...READY, unsettledPeriodCount: 1 }).join('')).toContain(
+      '还有 1 期结算没有分完'
+    )
+  })
+
+  it('差几样就说几样，不是只报第一样', () => {
+    expect(entryBlockers('funded', 'operating', EMPTY)).toHaveLength(2)
+    expect(
+      entryBlockers('confirming', 'signing', {
+        ...READY,
+        confirmedCount: 0,
+        vacantRoleCount: 1,
+        openOfferCount: 1
+      })
+    ).toHaveLength(3)
+  })
+
+  it('往回退不设条件：那是发起方处理意外的出口（第 4.3 节）', () => {
+    const BACK: [ProjectStage, ProjectStage][] = [
+      ['confirming', 'forming'],
+      ['funding', 'confirming'],
+      ['signing', 'forming'],
+      ['signing', 'funding'],
+      ['funded', 'signing']
+    ]
+    for (const [from, to] of BACK) {
+      expect(canMoveTo(from, to), `${from} → ${to} 这条路在`).toBe(true)
+      expect(entryBlockers(from, to, EMPTY), `${from} → ${to}`).toEqual([])
+    }
+  })
+})
+
+describe('募资、合约、到位、结算各在各的阶段办（DR-050）', () => {
+  const HOME: Record<StageWork, ProjectStage> = {
+    funding: 'funding',
+    contracts: 'signing',
+    ledger: 'funded',
+    settlement: 'operating'
+  }
+
+  it('每一类事只在它自己的那个阶段办得了，别的阶段一律不行', () => {
+    for (const work of STAGE_WORKS) {
+      for (const stage of PROJECT_STAGES) {
+        expect(stageAllows(stage, work), `${stage} / ${work}`).toBe(stage === HOME[work])
+      }
+    }
+  })
+
+  it('办不了时说得出现在在哪个阶段、这件事要到哪个阶段', () => {
+    const refusal = stageRefusal('forming', 'settlement')
+    expect(refusal.title).toBe('项目现在在「组局」阶段，结算和分配要到「运营」阶段才能办。')
+    expect(refusal.text).not.toBe('')
+    for (const work of STAGE_WORKS) {
+      expect(stageRefusal('draft', work).title).toContain(`「${STAGE_LABELS[HOME[work]]}」`)
     }
   })
 })

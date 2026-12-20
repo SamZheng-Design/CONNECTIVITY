@@ -24,6 +24,7 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm, signIn } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -57,6 +58,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
 
 /** 给项目加一个资金角色并开放认购，这样它才会出现在 Marketplace 和上架审核页上。 */
 async function openFunding(projectId: string, cookie: string): Promise<void> {
+  // 开要约只在「募资」阶段办（DR-050）。这里测的是上架审核，所以直接把项目摆到那个阶段。
+  await placeAtStage(database, projectId, 'funding')
   await database.batch([
     insertRoleStatement(database, projectId, {
       name: '出资方',

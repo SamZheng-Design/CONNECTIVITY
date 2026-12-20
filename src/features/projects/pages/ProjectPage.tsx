@@ -247,6 +247,19 @@ export function ProjectPage(props: ProjectPageProps) {
                   推进
                 </Button>
               </form>
+              {/* 每个去向还差什么，摆在按钮下面：点了才知道进不去，不如先看见。 */}
+              {view.nextStages
+                .filter((next) => next.blockers.length > 0)
+                .map((next) => (
+                  <div class="mt-3 border-t border-line pt-3" data-stage-blockers={next.stage}>
+                    <p class="text-xs text-ink">进入「{next.label}」还差：</p>
+                    <ul class="mt-1.5 space-y-1 text-xs leading-relaxed text-ink-mute">
+                      {next.blockers.map((reason) => (
+                        <li>{reason}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
             </Card>
           )}
 

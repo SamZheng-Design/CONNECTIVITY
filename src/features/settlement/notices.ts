@@ -80,6 +80,12 @@ export const SETTLEMENT_FAILURES = {
     tone: 'warning',
     title: '还有人没确认。',
     text: '每一行都要当事方本人点头才能付。催一下还没表态的那几位。'
+  },
+  // 具体差多少由 routes 填进去；这一条是兜底的说法。
+  insufficient_funds: {
+    tone: 'warning',
+    title: '经营收款不够付这一期，没有执行分配。',
+    text: '分配只从经营收款里出，不动各方的投入款。钱不够时平台不替各方决定谁少拿：线下谈定之后，由发起方退回重算。另外核对一下录的成本——它应当包含付给成本段角色的钱，漏了的话可分配现金会算多。'
   }
 } as const satisfies Record<string, NoticeMessage>
 

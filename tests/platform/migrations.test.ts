@@ -172,6 +172,7 @@ describe('迁移建出来的表', () => {
       'demo_phones_no_delete',
       'demo_phones_phone_is_final',
       'invite_role_must_match_project',
+      'ledger_contribution_must_match_project',
       'ledger_entries_no_delete',
       'ledger_entries_no_update',
       'listing_project_frozen',

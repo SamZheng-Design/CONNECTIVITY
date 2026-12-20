@@ -27,7 +27,7 @@ import { requireAction } from '../../platform/gate'
 import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import type { Viewer } from '../../platform/viewer'
-import { isProjectStage } from '../../domain/lifecycle'
+import { isProjectStage, STAGE_LABELS } from '../../domain/lifecycle'
 import { JoinPage } from './pages/JoinPage'
 import { NewProjectPage } from './pages/NewProjectPage'
 import { ProjectPage } from './pages/ProjectPage'
@@ -296,6 +296,17 @@ projectRoutes.post(PROJECT_PATHS.advance(':projectId'), async (context) => {
     })
   }
   const result = await advanceProject(context.env.DB, viewer, projectId, stage, operationOf(context))
+  // 条件没满足：把还差什么原样说出来，而不是一句「你现在不能做这件事」。
+  if (result.status === 'blocked') {
+    return showProject(context, projectId, {
+      notice: {
+        tone: 'warning',
+        title: `还不能进入「${STAGE_LABELS[result.to]}」。`,
+        text: result.reasons.join('')
+      },
+      status: UNPROCESSABLE
+    })
+  }
   return afterWrite(context, projectId, result, 'advanced')
 })
 

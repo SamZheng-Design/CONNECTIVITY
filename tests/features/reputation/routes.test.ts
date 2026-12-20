@@ -26,6 +26,7 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -90,6 +91,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
     throw new Error('建项目之后没有跳到项目页')
   }
   expect((await postForm(env, `/p/${id}/publish`, { visibility: 'public' }, cookie)).status).toBe(303)
+  // 结算只在「运营」阶段办（DR-050）。声誉要用到分完的结算期，所以直接把项目摆到那个阶段。
+  await placeAtStage(database, id, 'operating')
   return id
 }
 

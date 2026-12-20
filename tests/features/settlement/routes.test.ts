@@ -23,6 +23,7 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -78,6 +79,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
     throw new Error('建项目之后没有跳到项目页')
   }
   expect((await postForm(env, `/p/${id}/publish`, { visibility: 'public' }, cookie)).status).toBe(303)
+  // 结算只在「运营」阶段办（DR-050）。这里测的是结算本身，所以直接把项目摆到那个阶段。
+  await placeAtStage(database, id, 'operating')
   return id
 }
 
@@ -636,12 +639,43 @@ describe('执行分配：有一个人有异议就全期付不了', () => {
     expect(payouts.reduce((sum, row) => sum + row.amount_cents, 0)).toBe(yuan(280_000))
   })
 
-  it('余额由台账加减算出来：进 30 万、出 28 万，剩 2 万', async () => {
+  it('余额由台账加减算出来：进 30 万，分给各方 28 万，付给项目外 2 万，剩 0', async () => {
     const { projectId, owner, periodId } = await allConfirmed('余额推算')
     expect((await settle(projectId, owner.cookie, periodId)).status).toBe(303)
 
+    // 录的成本 10 万里，8 万是房东的租金（在分账单上），剩下 2 万是付给项目外的。
+    // 这 2 万也是真的出去了，记一笔「经营支出」（DR-050）。以前不记，账上就凭空多出 2 万。
+    const expense = await database
+      .prepare(
+        `SELECT direction, amount_cents AS cents, period_id FROM ledger_entries
+          WHERE project_id = ? AND kind = 'expense'`
+      )
+      .bind(projectId)
+      .all<{ direction: string; cents: number; period_id: string }>()
+    expect(expense.results).toEqual([{ direction: 'out', cents: yuan(20_000), period_id: periodId }])
+
     const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
-    expect(page).toContain(`data-balance="${yuan(20_000)}"`)
+    expect(page).toContain('data-balance="0"')
+    expect(page).toContain('经营支出')
+  })
+
+  it('录的成本没超过成本段角色拿的钱时，不记经营支出', async () => {
+    const ready = await readyProject('没有项目外支出')
+    // 成本 8 万，正好是房东的租金：没有付给项目外的部分。
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '80000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    for (const person of [ready.landlord, ready.investor]) {
+      const payoutId = await payoutOf(ready.periodId, person.subjectId)
+      expect((await respond(ready.projectId, person.cookie, payoutId, true)).status).toBe(303)
+    }
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    const kinds = await database
+      .prepare(`SELECT kind FROM ledger_entries WHERE project_id = ? ORDER BY kind`)
+      .bind(ready.projectId)
+      .all<{ kind: string }>()
+    expect(kinds.results.map((row) => row.kind)).toEqual(['payout', 'payout', 'revenue'])
   })
 
   it('有一行提异议，整一期都分不了', async () => {
@@ -936,7 +970,7 @@ describe('填错了要说清是哪一项错了', () => {
     expect(await response.text()).toContain('说明太长')
   })
 
-  it('零收入零成本也能核算：各方都是 0，但每一行都在', async () => {
+  it('零收入零成本也能核算，每一行都在；但账上没有钱，付不出去', async () => {
     const ready = await readyProject('零收入')
     expect((await record(ready.projectId, ready.owner.cookie, ready.periodId, '0', '0')).status).toBe(303)
     expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
@@ -959,20 +993,33 @@ describe('填错了要说清是哪一项错了', () => {
       const payoutId = await payoutOf(ready.periodId, person.subjectId)
       expect((await respond(ready.projectId, person.cookie, payoutId, true)).status).toBe(303)
     }
-    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
 
-    // 台账上只有房东那一笔出账：收入是 0，不记一笔零元的进账；
-    // 投资人那一行金额是 0，也不记——零元的流水只会让账难读。
+    // 一分钱没收进来，账上付不出房东这 8 万：整期不付（DR-050）。
+    // 以前这里照付，账上变成负 8 万——一个托管在第三方的账户，付不出它没有的钱。
+    const response = await settle(ready.projectId, ready.owner.cookie, ready.periodId)
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    // 差多少要说出来：只说「不够」，发起方没法去跟各方谈。
+    expect(page).toContain('经营收款不够付这一期，还差 ¥80,000.00，没有执行分配。')
+    expect(page).toContain('平台不替各方决定谁少拿')
+
+    // 没付成就什么都没记：台账上一笔都没有，分账单上没有一行变成「已付」，这一期还等着处理。
     const entries = await database
-      .prepare(`SELECT direction, amount_cents AS cents FROM ledger_entries WHERE project_id = ?`)
+      .prepare(`SELECT COUNT(*) AS n FROM ledger_entries WHERE project_id = ?`)
       .bind(ready.projectId)
-      .all<{ direction: string; cents: number }>()
-    expect(entries.results).toEqual([{ direction: 'out', cents: yuan(80_000) }])
-
-    // 账上因此是负的。平台如实显示，不把它抹成 0——
-    // 「这一期入不敷出，欠着房东 8 万」正是发起方必须看见的事实。
-    const page = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.owner.cookie)).text()
-    expect(page).toContain('data-balance="-8000000"')
+      .first<{ n: number }>()
+    expect(entries?.n).toBe(0)
+    const paid = await database
+      .prepare(`SELECT COUNT(*) AS n FROM payout_lines WHERE period_id = ? AND status = 'paid'`)
+      .bind(ready.periodId)
+      .first<{ n: number }>()
+    expect(paid?.n).toBe(0)
+    const period = await database
+      .prepare(`SELECT status FROM settlement_periods WHERE id = ?`)
+      .bind(ready.periodId)
+      .first<{ status: string }>()
+    expect(period?.status).toBe('confirming')
+    expect(page).toContain('data-balance="0"')
   })
 })
 
@@ -1067,5 +1114,212 @@ describe('编号格式对、但那一期根本不存在', () => {
     const response = await record(mine.projectId, mine.owner.cookie, other.periodId, '300000', '100000')
     expect(response.status).toBe(422)
     expect(await response.text()).toContain('没找到这一期')
+  })
+})
+
+describe('账上的钱够不够付（DR-050）', () => {
+  /** 让这一期的每一方都认账。 */
+  async function confirmAll(projectId: string, periodId: string, people: Person[]): Promise<void> {
+    for (const person of people) {
+      const payoutId = await payoutOf(periodId, person.subjectId)
+      expect((await respond(projectId, person.cookie, payoutId, true)).status).toBe(303)
+    }
+  }
+
+  /** 往台账上记一笔出资到位，相当于「到位」那一步核验过了一笔现金。 */
+  async function fundWith(projectId: string, cents: number): Promise<void> {
+    await database
+      .prepare(
+        `INSERT INTO ledger_entries
+           (id, project_id, direction, kind, amount_cents, summary, occurred_at, created_by_account_id)
+         SELECT 'fund-' || p.id, p.id, 'in', 'contribution', ?, '出资到位', '2027-01-01T00:00:00.000Z',
+                p.created_by_account_id
+           FROM projects AS p WHERE p.id = ?`
+      )
+      .bind(cents, projectId)
+      .run()
+  }
+
+  it('收入不够付成本段的固定支出时，整期不付，并说出差多少', async () => {
+    const ready = await readyProject('入不敷出')
+    // 收入 5 万，光房东的租金就是 8 万。
+    expect((await record(ready.projectId, ready.owner.cookie, ready.periodId, '50000', '80000')).status).toBe(
+      303
+    )
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    await confirmAll(ready.projectId, ready.periodId, [ready.landlord, ready.investor])
+
+    const response = await settle(ready.projectId, ready.owner.cookie, ready.periodId)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('经营收款不够付这一期，还差 ¥30,000.00，没有执行分配。')
+    const entries = await database
+      .prepare(`SELECT COUNT(*) AS n FROM ledger_entries WHERE project_id = ?`)
+      .bind(ready.projectId)
+      .first<{ n: number }>()
+    expect(entries?.n).toBe(0)
+
+    // 出路是退回重算：线下谈定之后，发起方照谈定的结果重新录、重新算。
+    expect((await reopen(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+  })
+
+  it('投入款不拿来垫付分配：账上有 100 万出资，亏损的一期照样付不出去', async () => {
+    const ready = await readyProject('不动本钱')
+    await fundWith(ready.projectId, yuan(1_000_000))
+    expect((await record(ready.projectId, ready.owner.cookie, ready.periodId, '0', '80000')).status).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    await confirmAll(ready.projectId, ready.periodId, [ready.landlord, ready.investor])
+
+    const response = await settle(ready.projectId, ready.owner.cookie, ready.periodId)
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('还差 ¥80,000.00')
+    expect(page).toContain('不动各方的投入款')
+    // 两本台账分开显示：余额 100 万，全是投入款，经营收款结余是 0。
+    expect(page).toContain(`data-balance="${yuan(1_000_000)}"`)
+    expect(page).toContain(`data-invested="${yuan(1_000_000)}"`)
+    expect(page).toContain('data-operating="0"')
+  })
+
+  it('上一期有结余时，亏损的一期付得出去，付的是结余', async () => {
+    const owner = await onboardedPerson('有结余的发起人')
+    const projectId = await newProject(owner.cookie, '结余垫付')
+    const landlordRole = await addRole(projectId, {
+      name: '房东',
+      category: 'resource',
+      reward: 'fixed',
+      amountCents: yuan(80_000),
+      priority: 10
+    })
+    const investorRole = await addRole(projectId, {
+      name: '投资人',
+      category: 'capital',
+      reward: 'residual',
+      weight: 1,
+      priority: 20
+    })
+    // 第三个角色没有人承担：它那一份没人领，留在项目账户里。
+    await addRole(projectId, {
+      name: '预留',
+      category: 'capital',
+      reward: 'residual',
+      weight: 1,
+      priority: 20
+    })
+    const landlord = await onboardedPerson('有结余的房东')
+    await invite(projectId, owner.cookie, landlord.cookie)
+    await assign(projectId, owner.cookie, landlordRole, landlord.subjectId)
+    const investor = await onboardedPerson('有结余的投资人')
+    await invite(projectId, owner.cookie, investor.cookie)
+    await assign(projectId, owner.cookie, investorRole, investor.subjectId)
+
+    // 第一期：收入 30 万、成本 10 万。房东 8 万，投资人 10 万，没人领的 10 万留在账上，项目外支出 2 万。
+    expect((await openPeriod(projectId, owner.cookie, '第一期')).status).toBe(303)
+    const first = await currentPeriod(projectId)
+    expect((await record(projectId, owner.cookie, first, '300000', '100000')).status).toBe(303)
+    expect((await compute(projectId, owner.cookie, first)).status).toBe(303)
+    await confirmAll(projectId, first, [landlord, investor])
+    expect((await settle(projectId, owner.cookie, first)).status).toBe(303)
+    const afterFirst = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
+    expect(afterFirst).toContain(`data-operating="${yuan(100_000)}"`)
+
+    // 第二期：一分钱没收，房东的 8 万照付——从上一期的结余里出。
+    expect((await openPeriod(projectId, owner.cookie, '第二期')).status).toBe(303)
+    const second = await currentPeriod(projectId)
+    expect((await record(projectId, owner.cookie, second, '0', '80000')).status).toBe(303)
+    expect((await compute(projectId, owner.cookie, second)).status).toBe(303)
+    await confirmAll(projectId, second, [landlord, investor])
+    expect((await settle(projectId, owner.cookie, second)).status).toBe(303)
+    const afterSecond = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
+    expect(afterSecond).toContain(`data-operating="${yuan(20_000)}"`)
+    expect(afterSecond).toContain(`data-balance="${yuan(20_000)}"`)
+  })
+
+  it('一期只收一次款、只记一次经营支出：数据库层面拦着重复的', async () => {
+    const ready = await readyProject('不重复收款')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    await confirmAll(ready.projectId, ready.periodId, [ready.landlord, ready.investor])
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    for (const kind of ['revenue', 'expense']) {
+      await expect(
+        database
+          .prepare(
+            `INSERT INTO ledger_entries
+               (id, project_id, direction, kind, amount_cents, summary, period_id, occurred_at,
+                created_by_account_id)
+             SELECT 'again-' || ? || e.id, e.project_id, e.direction, e.kind, e.amount_cents, '重复的一笔',
+                    e.period_id, e.occurred_at, e.created_by_account_id
+               FROM ledger_entries AS e WHERE e.period_id = ? AND e.kind = ?`
+          )
+          .bind(kind, ready.periodId, kind)
+          .run(),
+        kind
+      ).rejects.toThrow()
+    }
+    // 经营收款和经营支出必须说得出是哪一期的。
+    await expect(
+      database
+        .prepare(
+          `INSERT INTO ledger_entries
+             (id, project_id, direction, kind, amount_cents, summary, occurred_at, created_by_account_id)
+           SELECT 'no-period-' || p.id, p.id, 'in', 'revenue', 100, '没有期次的收款',
+                  '2027-01-01T00:00:00.000Z', p.created_by_account_id
+             FROM projects AS p WHERE p.id = ?`
+        )
+        .bind(ready.projectId)
+        .run()
+    ).rejects.toThrow()
+  })
+})
+
+describe('结算只在「运营」阶段办（DR-050）', () => {
+  it('项目不在运营阶段时，开期、录数、核算、表态、退回、分配都办不了', async () => {
+    const ready = await readyProject('阶段不对')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    const payoutId = await payoutOf(ready.periodId, ready.landlord.subjectId)
+
+    await placeAtStage(database, ready.projectId, 'funded')
+    const attempts = [
+      await openPeriod(ready.projectId, ready.owner.cookie, '不该开的一期'),
+      await record(ready.projectId, ready.owner.cookie, ready.periodId, '1', '0'),
+      await compute(ready.projectId, ready.owner.cookie, ready.periodId),
+      await respond(ready.projectId, ready.landlord.cookie, payoutId, true),
+      await reopen(ready.projectId, ready.owner.cookie, ready.periodId),
+      await settle(ready.projectId, ready.owner.cookie, ready.periodId)
+    ]
+    for (const response of attempts) {
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('项目现在在「到位」阶段，结算和分配要到「运营」阶段才能办。')
+    }
+    const period = await database
+      .prepare(`SELECT status, revenue_cents FROM settlement_periods WHERE id = ?`)
+      .bind(ready.periodId)
+      .first<{ status: string; revenue_cents: number }>()
+    expect(period).toEqual({ status: 'confirming', revenue_cents: yuan(300_000) })
+    const line = await database
+      .prepare(`SELECT status FROM payout_lines WHERE id = ?`)
+      .bind(payoutId)
+      .first<{ status: string }>()
+    expect(line?.status).toBe('pending')
+  })
+
+  it('还在组局的项目开不了结算期', async () => {
+    const owner = await onboardedPerson('组局中的发起人')
+    const projectId = await newProject(owner.cookie, '组局时开期')
+    await placeAtStage(database, projectId, 'forming')
+    const response = await openPeriod(projectId, owner.cookie, '太早了')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('项目现在在「组局」阶段')
+    const periods = await database
+      .prepare(`SELECT COUNT(*) AS n FROM settlement_periods WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(periods?.n).toBe(0)
   })
 })

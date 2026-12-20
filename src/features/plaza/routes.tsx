@@ -103,9 +103,16 @@ plazaRoutes.post(PLAZA_PATHS.post, async (context) => {
   const body = parseField(postBodySchema, form('body'))
   const kind = form('kind')
 
-  // 标题或类型不对就退回去。正文超长同理。
-  if (!title.ok || !body.ok || !isPostKind(kind)) {
-    return context.redirect(appendNotice(PLAZA_PATHS.plaza, 'post_not_found'), SEE_OTHER)
+  // 标题、正文或类型不对就退回去，并说清楚是哪一项不对。
+  // 以前这里一律报「没找到这个帖子」——帖子还没发出去，谈不上找不找得到（DR-050）。
+  if (!title.ok) {
+    return context.redirect(appendNotice(PLAZA_PATHS.plaza, 'post_bad_title'), SEE_OTHER)
+  }
+  if (!body.ok) {
+    return context.redirect(appendNotice(PLAZA_PATHS.plaza, 'post_bad_body'), SEE_OTHER)
+  }
+  if (!isPostKind(kind)) {
+    return context.redirect(appendNotice(PLAZA_PATHS.plaza, 'post_bad_kind'), SEE_OTHER)
   }
 
   // 关联是选填的：两个都空就是一条不挂靠任何项目的帖子（那才是大多数）。

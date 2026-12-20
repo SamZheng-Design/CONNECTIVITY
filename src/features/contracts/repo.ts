@@ -30,6 +30,11 @@ export type ContractRow = {
   subject_name: string
   /** 依据的是第几版方案。 */
   version: number
+  /**
+   * 依据的那一版方案现在的状态。published 是当前这一版；superseded 是已经被新版取代。
+   * 取代了的待签合约签不了，取代了的已签合约不算进签署进度（DR-050）。
+   */
+  version_status: 'published' | 'superseded'
   /** 签了的话，这几项有值。 */
   signed_at: string | null
   signature_provider: string | null
@@ -40,7 +45,7 @@ const CONTRACT_COLUMNS = `c.id AS id, c.project_id AS project_id, c.version_id A
          c.participation_id AS participation_id, c.subject_id AS subject_id,
          c.role_name AS role_name, c.amount_cents AS amount_cents, c.content AS content,
          c.status AS status, c.created_at AS created_at,
-         s.name AS subject_name, v.version AS version,
+         s.name AS subject_name, v.version AS version, v.status AS version_status,
          g.signed_at AS signed_at, g.provider AS signature_provider,
          g.external_id AS signature_external_id
     FROM contracts AS c
@@ -151,7 +156,8 @@ export function markSignedStatement(
   return database
     .prepare(
       `UPDATE contracts SET status = 'signed'
-        WHERE id = ? AND project_id = ? AND status = 'pending'`
+        WHERE id = ? AND project_id = ? AND status = 'pending'
+          AND version_id IN (SELECT id FROM proposal_versions WHERE status = 'published')`
     )
     .bind(contractId, projectId)
 }
@@ -182,8 +188,10 @@ export function insertSignatureStatement(database: D1Database, input: NewSignatu
          (id, contract_id, project_id, subject_id, provider, external_id, signed_at, signed_by_account_id)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (
-          SELECT 1 FROM contracts
-           WHERE id = ? AND project_id = ? AND status = 'pending' AND subject_id = ?
+          SELECT 1 FROM contracts AS c
+            JOIN proposal_versions AS v ON v.id = c.version_id
+           WHERE c.id = ? AND c.project_id = ? AND c.status = 'pending' AND c.subject_id = ?
+             AND v.status = 'published'
         )`
     )
     .bind(

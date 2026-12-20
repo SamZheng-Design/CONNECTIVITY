@@ -213,14 +213,43 @@ describe('发帖、关帖', () => {
     const person = await registeredPerson()
     const response = await post(person.cookie, { title: '   ' })
     expect(response.status).toBe(303)
-    expect(response.headers.get('location')).toContain('post_not_found')
+    // 说的是「标题不对」，不是「没找到这个帖子」——帖子还没发出去（DR-050）。
+    expect(response.headers.get('location')).toContain('post_bad_title')
+    const page = await (await getPage(env, response.headers.get('location') ?? '', person.cookie)).text()
+    expect(page).toContain('帖子没发出去：标题不对。')
+    expect(page).not.toContain('没找到这个帖子')
+  })
+
+  it('标题超过 60 个字发不出去，说的是标题不对', async () => {
+    const person = await registeredPerson()
+    const before = await database
+      .prepare('SELECT COUNT(*) AS total FROM plaza_posts')
+      .first<{ total: number }>()
+    const response = await post(person.cookie, { title: '长'.repeat(61) })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toContain('post_bad_title')
+    const after = await database
+      .prepare('SELECT COUNT(*) AS total FROM plaza_posts')
+      .first<{ total: number }>()
+    expect(after?.total).toBe(before?.total)
+  })
+
+  it('正文超过 2000 字发不出去，说的是正文太长', async () => {
+    const person = await registeredPerson()
+    const response = await post(person.cookie, { title: '正文太长的帖子', body: '字'.repeat(2001) })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toContain('post_bad_body')
+    const page = await (await getPage(env, response.headers.get('location') ?? '', person.cookie)).text()
+    expect(page).toContain('帖子没发出去：正文太长了。')
   })
 
   it('类型不在那三种里，发不出去', async () => {
     const person = await registeredPerson()
     const response = await post(person.cookie, { kind: 'whatever', title: '乱填类型' })
     expect(response.status).toBe(303)
-    expect(response.headers.get('location')).toContain('post_not_found')
+    expect(response.headers.get('location')).toContain('post_bad_kind')
+    const page = await (await getPage(env, response.headers.get('location') ?? '', person.cookie)).text()
+    expect(page).toContain('帖子没发出去：没选是哪一类。')
   })
 
   it('自己能关掉自己的帖子，关掉之后内容还在', async () => {

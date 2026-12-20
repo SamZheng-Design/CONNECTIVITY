@@ -22,6 +22,7 @@ import { loginRedirect } from '../auth'
 import { getModelWithParticipations } from '../roles'
 import { getProject, PROJECT_PATHS } from '../projects'
 import type { ProjectView } from '../projects'
+import { stageAllows, stageRefusal } from '../../domain/lifecycle'
 import { canPerform } from '../../domain/permissions/actions'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
@@ -159,6 +160,15 @@ async function openForWrite(
 }
 
 /**
+ * 开要约、认购、撤回只在各自的阶段办（docs/PRE-SETTING.md 第 4.1 节，DR-050）。
+ * 不在这个阶段时返回要显示的那句话：现在在哪个阶段、这件事要到哪个阶段。
+ */
+function wrongStage(project: ProjectView): NoticeMessage | null {
+  const stage = project.project.stage
+  return stageAllows(stage, 'funding') ? null : { tone: 'warning', ...stageRefusal(stage, 'funding') }
+}
+
+/**
  * 一段文字读成整数。读不出来返回 null，由各处给自己的提示。
  *
  * 入参是 string 不是 string | undefined：readForm 没这一项时给的是空字符串，
@@ -198,6 +208,10 @@ fundingRoutes.post(PROJECT_PATHS.openOffer(':projectId'), async (context) => {
       notice: FUNDING_FAILURES.not_allowed,
       status: UNPROCESSABLE
     })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderFunding(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)
@@ -276,6 +290,8 @@ fundingRoutes.post(PROJECT_PATHS.openOffer(':projectId'), async (context) => {
   return context.redirect(appendNotice(PROJECT_PATHS.funding(projectId), 'opened'), SEE_OTHER)
 })
 
+// 停止认购不看阶段：还开着的要约随时可以停。项目退回别的阶段之后停不掉，
+// 「先停止认购才能进入签约」那一条就永远过不去了。
 fundingRoutes.post(PROJECT_PATHS.closeOffer(':projectId'), async (context) => {
   const { projectId } = context.req.param() as { projectId: string }
   const opened = await openForWrite(context, projectId)
@@ -325,6 +341,10 @@ fundingRoutes.post(PROJECT_PATHS.subscribe(':projectId'), async (context) => {
   if (blocked !== null) {
     return blocked
   }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderFunding(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
 
   const form = await readForm(context)
   const offerId = parseField(idSchema, form('offerId'))
@@ -371,6 +391,10 @@ fundingRoutes.post(PROJECT_PATHS.withdraw(':projectId'), async (context) => {
   const opened = await openForWrite(context, projectId)
   if (!opened.ok) {
     return opened.response
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderFunding(context, opened.project, { notice: refused, status: UNPROCESSABLE })
   }
 
   const form = await readForm(context)

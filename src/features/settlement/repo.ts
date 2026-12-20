@@ -13,7 +13,15 @@ export type PeriodStatusValue = 'collecting' | 'confirming' | 'settled'
 export type PayoutStatusValue = 'pending' | 'confirmed' | 'disputed' | 'paid'
 export type PayoutStageValue = 'cost' | 'distribution'
 export type EntryDirectionValue = 'in' | 'out'
-export type EntryKindValue = 'contribution' | 'revenue' | 'payout' | 'correction'
+/**
+ * 台账流水的种类（迁移 0016、0022）。
+ *   contribution 出资到位（由「到位」那一步在核验时记）
+ *   revenue      一期的经营收款
+ *   payout       分给项目里各方的钱（成本段和分配段都算）
+ *   expense      一期成本里付给项目外的那一部分
+ *   correction   冲正
+ */
+export type EntryKindValue = 'contribution' | 'revenue' | 'payout' | 'expense' | 'correction'
 
 /** 一期结算。 */
 export type PeriodRow = {
