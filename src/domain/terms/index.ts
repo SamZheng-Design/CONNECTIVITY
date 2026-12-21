@@ -26,3 +26,20 @@ export type {
 } from './participation'
 export { payInOrder } from './waterfall'
 export type { DueLine } from './waterfall'
+export {
+  debtSchedule,
+  isRepaymentMethod,
+  REPAYMENT_METHOD_LABELS,
+  REPAYMENT_METHODS,
+  settleCapitalPeriod
+} from './capital'
+export type {
+  CapitalPeriodInput,
+  CapitalPeriodResult,
+  ClassLine,
+  DebtTerms,
+  Holding,
+  Installment,
+  RepaymentMethod,
+  ShareClass
+} from './capital'

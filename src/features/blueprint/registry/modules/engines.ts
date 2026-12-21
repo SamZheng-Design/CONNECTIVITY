@@ -52,7 +52,8 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       '成本段先结（房东、教练、艺人），分配段再分（投资人、发起方）',
       '角色内按份数线性换算到每个参与，分摊之和严格等于总额（R2、R7）',
       '角色可以先于人存在：条款先定好，人后到',
-      '一个主体兼多个角色，分开计算、分账单上分行（R3）'
+      '一个主体兼多个角色，分开计算、分账单上分行（R3）',
+      '三类投资权益的算法（DR-052、DR-053）：成本 → 债权 → 收入分成 → 股东。收入分成当期结当期、不结转亏损；股东先补亏再分红；债权按每个人自己的本金算。**只有引擎，结算还没有用它**'
     ],
     rules: ['R1', 'R2', 'R3', 'R4', 'R7', 'R13'],
     dependsOn: ['domain-model'],
@@ -65,9 +66,13 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       {
         path: 'src/domain/terms/waterfall.ts',
         role: '钱不够时照付款顺位付到没有为止，同一顺位按应得的比例分；只作各方商量的参考'
+      },
+      {
+        path: 'src/domain/terms/capital.ts',
+        role: '三类投资权益：债权的还款计划；一期里收入分成和股东各拿多少、够不够付。尚未接进结算'
       }
     ],
-    tests: ['tests/domain/terms.test.ts'],
+    tests: ['tests/domain/terms.test.ts', 'tests/domain/capital.test.ts'],
     simulated: []
   }),
   defineModule({
