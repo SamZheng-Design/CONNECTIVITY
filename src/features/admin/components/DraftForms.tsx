@@ -8,6 +8,7 @@
  * 这一块代码两个都不认识（docs/PRE-SETTING.md 第 1.1.1 节）。
  */
 import { Button } from '../../../design/ui/Button'
+import { Checkbox } from '../../../design/ui/Choice'
 import { Select } from '../../../design/ui/Select'
 import type { SelectOption } from '../../../design/ui/Select'
 import { TextInput } from '../../../design/ui/TextInput'
@@ -334,6 +335,30 @@ export function DraftForms(props: DraftFormsProps) {
           hint="收益形式是股权时填：分剩下的那部分时占几份。可以不填，不填按 1 份。"
           value={roleValue('weight')}
           error={roleError('weight')}
+        />
+        <Checkbox
+          name="lends"
+          label="这个角色出的钱是借给项目的"
+          description="照这一版的债权条款还本付息。选了这一项，下面两栏就不能填：债权不和收入分成、股权合在同一份里。"
+          checked={roleValue('lends') === 'on'}
+        />
+        <TextInput
+          name="shareUnits"
+          id="role-share-units"
+          label="每一份带几份收入分成"
+          inputmode="numeric"
+          hint="可以不填，不填就是不带。照这一版的收入分成条款分。"
+          value={roleValue('shareUnits')}
+          error={roleError('shareUnits')}
+        />
+        <TextInput
+          name="equityUnits"
+          id="role-equity-units"
+          label="每一份带几股"
+          inputmode="numeric"
+          hint="可以不填，不填就是不带。持股比例 = 持有的股数 ÷ 全部股数；不出钱也可以持股。"
+          value={roleValue('equityUnits')}
+          error={roleError('equityUnits')}
         />
         <TextInput
           name="basis"

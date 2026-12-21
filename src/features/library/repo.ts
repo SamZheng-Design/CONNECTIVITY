@@ -1,6 +1,7 @@
 /**
- * 生意库的数据库访问。七张表的 SQL 都在这里：
- * sectors、business_units、sbus、template_versions、template_quantities、template_parameters、template_roles。
+ * 生意库的数据库访问。八张表的 SQL 都在这里：
+ * sectors、business_units、sbus、template_versions、template_quantities、template_parameters、template_roles、
+ * template_capital_terms。
  *
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 service.ts、admin.service.ts）。
@@ -118,6 +119,27 @@ export type TemplateRoleRow = {
   per_mille: number | null
   base: 'revenue' | 'profit' | 'distributable' | null
   weight: number | null
+  /**
+   * 这个角色的一份带着什么投资权益（迁移 0025）。和项目那一侧是同一个意思，套用时原样抄过去。
+   * lends 是 0 或 1；另外两项是每一份带几份收入分成、带几股，0 就是不带。
+   */
+  lends: number
+  share_units: number
+  equity_units: number
+}
+
+/**
+ * 模板一级的两组条款：债权、收入分成。一个版本一行。
+ * 债权的四项同有同无，收入分成的两项同有同无（建表的 CHECK 钉着）。
+ */
+export type TemplateCapitalTermsRow = {
+  template_version_id: string
+  debt_rate_bp: number | null
+  debt_periods_per_year: number | null
+  debt_periods: number | null
+  debt_method: 'bullet' | 'equal_principal' | null
+  share_per_mille: number | null
+  share_total_units: number | null
 }
 
 /** 一层目录下有多少个下级、多少个已发布的模板。列表页用它显示“3 个店型 · 5 个模板”。 */
@@ -362,12 +384,24 @@ export async function listRoles(database: D1Database, versionId: string): Promis
   const result = await database
     .prepare(
       `SELECT id, template_version_id, position, name, category, reward, stage, priority, basis,
-              contribution, benefit, amount_cents, per_mille, base, weight
+              contribution, benefit, amount_cents, per_mille, base, weight,
+              lends, share_units, equity_units
          FROM template_roles WHERE template_version_id = ? ORDER BY stage DESC, priority, position, name`
     )
     .bind(versionId)
     .all<TemplateRoleRow>()
   return result.results
+}
+
+/** 一个版本的债权条款和收入分成条款。两类都没定过时返回 null。 */
+export async function findCapitalTerms(
+  database: D1Database,
+  versionId: string
+): Promise<TemplateCapitalTermsRow | null> {
+  return await database
+    .prepare(`SELECT * FROM template_capital_terms WHERE template_version_id = ?`)
+    .bind(versionId)
+    .first<TemplateCapitalTermsRow>()
 }
 
 /** 一个版本的规模项，按登记的顺序。 */
@@ -623,14 +657,18 @@ export function insertRoleStatement(
     perMille: number | null
     base: string | null
     weight: number | null
+    lends: boolean
+    shareUnits: number
+    equityUnits: number
   }
 ): D1PreparedStatement {
   return database
     .prepare(
       `INSERT INTO template_roles
          (id, template_version_id, position, name, category, reward, stage, priority, basis,
-          contribution, benefit, amount_cents, per_mille, base, weight)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          contribution, benefit, amount_cents, per_mille, base, weight,
+          lends, share_units, equity_units)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
     )
     .bind(
@@ -649,8 +687,63 @@ export function insertRoleStatement(
       role.perMille,
       role.base,
       role.weight,
+      role.lends ? 1 : 0,
+      role.shareUnits,
+      role.equityUnits,
       role.versionId
     )
+}
+
+/** 草稿才写得进去的那个条件。 */
+const DRAFT_ONLY = `EXISTS (SELECT 1 FROM template_versions WHERE id = ? AND status = 'draft')`
+
+/**
+ * 定下（或者清空）草稿的债权条款。给 null 就是这一版不设债权这一类。
+ * 一个版本只有一行，所以定第二次是改这一组，不是再加一组。
+ */
+export function setDebtTermsStatement(
+  database: D1Database,
+  versionId: string,
+  terms: { annualRateBp: number; periodsPerYear: number; periods: number; method: string } | null
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO template_capital_terms
+         (template_version_id, debt_rate_bp, debt_periods_per_year, debt_periods, debt_method)
+       SELECT ?, ?, ?, ?, ?
+        WHERE ${DRAFT_ONLY}
+       ON CONFLICT (template_version_id) DO UPDATE
+          SET debt_rate_bp = excluded.debt_rate_bp,
+              debt_periods_per_year = excluded.debt_periods_per_year,
+              debt_periods = excluded.debt_periods,
+              debt_method = excluded.debt_method`
+    )
+    .bind(
+      versionId,
+      terms?.annualRateBp ?? null,
+      terms?.periodsPerYear ?? null,
+      terms?.periods ?? null,
+      terms?.method ?? null,
+      versionId
+    )
+}
+
+/** 定下（或者清空）草稿的收入分成条款。给 null 就是这一版不设收入分成这一类。 */
+export function setShareTermsStatement(
+  database: D1Database,
+  versionId: string,
+  terms: { perMille: number; totalUnits: number } | null
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO template_capital_terms (template_version_id, share_per_mille, share_total_units)
+       SELECT ?, ?, ?
+        WHERE ${DRAFT_ONLY}
+       ON CONFLICT (template_version_id) DO UPDATE
+          SET share_per_mille = excluded.share_per_mille,
+              share_total_units = excluded.share_total_units`
+    )
+    .bind(versionId, terms?.perMille ?? null, terms?.totalUnits ?? null, versionId)
 }
 
 /** 从草稿里删一条参数。 */
@@ -720,6 +813,10 @@ export function discardDraftStatements(database: D1Database, versionId: string):
     // 规模项排在参数后面删：参数指着它。
     database
       .prepare(`DELETE FROM template_quantities WHERE template_version_id = ? AND ${draftOnly}`)
+      .bind(versionId, versionId),
+    // 投资权益的条款指着这一版，要先删。
+    database
+      .prepare(`DELETE FROM template_capital_terms WHERE template_version_id = ? AND ${draftOnly}`)
       .bind(versionId, versionId),
     database.prepare(`DELETE FROM template_versions WHERE id = ? AND status = 'draft'`).bind(versionId)
   ]

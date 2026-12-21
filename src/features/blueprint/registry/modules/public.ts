@@ -57,7 +57,8 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       '按 Sector → BU → SBU 逐层浏览',
       '展示 SBU 的模型摘要、默认角色，以及用它发起的项目',
       '向发起向导提供已认证的模板版本',
-      '模板版本只增不改：改动产生新版本，旧项目仍引用旧版本'
+      '模板版本只增不改：改动产生新版本，旧项目仍引用旧版本',
+      '模板带三类投资权益：默认角色的一份带什么，债权和收入分成各一组条款；套用时原样抄进项目'
     ],
     pages: [
       { path: '/library', name: '生意库', access: '所有人' },
@@ -72,12 +73,15 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       { path: 'src/features/library/index.ts', role: '对外出口' },
       { path: 'src/features/library/paths.ts', role: '本功能的网址，集中在一处' },
       { path: 'src/features/library/labels.ts', role: '模板状态、参数来源、角色类别与收益形式的叫法和形状' },
-      { path: 'src/features/library/schema.ts', role: '入参结构：名称、网址片段、说明、条款、金额、顺序' },
-      { path: 'src/features/library/repo.ts', role: '六张表的读写语句' },
+      {
+        path: 'src/features/library/schema.ts',
+        role: '入参结构：名称、网址片段、说明、条款、金额、顺序；投资权益的份数、利率、期数（模板和项目共用）'
+      },
+      { path: 'src/features/library/repo.ts', role: '八张表的读写语句' },
       { path: 'src/features/library/service.ts', role: '前台四个页面的业务流程' },
       {
         path: 'src/features/library/admin.service.ts',
-        role: '维护生意库的业务流程：建目录、建草稿、发布、停用、丢弃'
+        role: '维护生意库的业务流程：建目录、建草稿、定两组投资权益条款、发布、停用、丢弃'
       },
       { path: 'src/features/library/routes.tsx', role: '网址：生意库首页、行业页、业务页、店型页' },
       { path: 'src/features/library/pages/LibraryHomePage.tsx', role: '生意库首页' },
@@ -94,6 +98,10 @@ export const PUBLIC_MODULES: ModuleDefinition[] = [
       {
         path: 'src/features/library/components/RoleDefault.tsx',
         role: '模板给一个角色的默认数；没给时写“由发起方定”'
+      },
+      {
+        path: 'src/features/library/components/CapitalSummary.tsx',
+        role: '一版模板的债权条款、收入分成条款，以及没定全的地方；前台和后台共用'
       },
       { path: 'src/features/library/components/VersionHistory.tsx', role: '版本记录' }
     ],

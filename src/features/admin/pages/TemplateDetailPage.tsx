@@ -1,7 +1,8 @@
 /**
  * 模板管理 · 一个版本。草稿能改内容；已发布和已停用的只能看。
  *
- * 草稿上每一个规模项、每一条参数和每一个角色后面都有一个“删除”按钮；发布之后这些按钮不再出现，
+ * 草稿上每一个规模项、每一条参数和每一个角色后面都有一个“删除”按钮，
+ * 「投资权益」一栏下面有定两组条款的表单；发布之后这些按钮和表单不再出现，
  * 数据库的触发器也拦着（见 migrations/0006_library.sql）。
  */
 import { formatDateTime } from '../../../design/format/datetime'
@@ -16,9 +17,11 @@ import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
 import { Tag } from '../../../design/ui/Tag'
 import { PARAMETER_FLOW_LABELS } from '../../../domain/model'
+import { rightsLabel } from '../../../domain/terms'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import {
+  CapitalSummary,
   LIBRARY_PATHS,
   PARAMETER_SOURCE_LABELS,
   ROLE_CATEGORY_LABELS,
@@ -30,6 +33,7 @@ import {
   TEMPLATE_STATUS_SHAPES
 } from '../../library'
 import type { ParameterView, QuantityView, RoleView, TemplateDetail } from '../../library'
+import { CapitalForms } from '../components/CapitalForms'
 import { DraftForms } from '../components/DraftForms'
 import type { FormDraft } from '../components/DirectoryForms'
 import { TemplateActions } from '../components/TemplateActions'
@@ -43,6 +47,8 @@ type TemplateDetailPageProps = {
   quantity?: FormDraft
   parameter?: FormDraft
   role?: FormDraft
+  /** 两组条款那两张表单填错时的内容和提示。 */
+  capital?: FormDraft
 }
 
 /** 一行后面的“删除”按钮。只有草稿上才显示。 */
@@ -171,6 +177,15 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
     },
     { key: 'default', header: '默认的数', align: 'right', cell: (row) => <RoleDefault role={row} /> },
     {
+      key: 'rights',
+      header: '一份带什么权益',
+      cell: (row) => (
+        <span class="text-xs leading-relaxed text-ink-soft" data-template-rights={row.id}>
+          {rightsLabel(row)}
+        </span>
+      )
+    },
+    {
       key: 'basis',
       header: '钱按什么算',
       cell: (row) => (
@@ -297,10 +312,24 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
           />
         </Section>
 
+        <Section
+          id="capital"
+          eyebrow="05"
+          title="投资权益"
+          description="债权和收入分成各最多一组条款；股权没有条款，每一股都一样。套用到项目时原样抄过去，发起方可以再改。"
+        >
+          <CapitalSummary capital={content.capital} />
+          {editable && (
+            <div class="mt-8">
+              <CapitalForms versionId={content.id} capital={content.capital} draft={props.capital} />
+            </div>
+          )}
+        </Section>
+
         {editable && (
           <Section
             id="edit"
-            eyebrow="05"
+            eyebrow="06"
             title="往草稿里加内容"
             description="只有草稿能改。发布之后这三张表单就不再出现。先加规模项，参数才有得跟。"
           >
@@ -316,7 +345,7 @@ export function TemplateDetailPage(props: TemplateDetailPageProps) {
 
         <Section
           id="actions"
-          eyebrow={editable ? '06' : '05'}
+          eyebrow={editable ? '07' : '06'}
           title="这一版可以做的事"
           description="模板版本只增不改：发布之后内容固定，已引用它的项目不受影响。"
         >

@@ -12,6 +12,7 @@
  * publishDraft、retireVersion、discardDraft      发布、停用、丢弃草稿
  * 各种入参结构与取值的名称                        模板状态、参数来源、角色类别、收益形式
  * RoleDefault                                    模板给一个角色的默认数怎么显示。前台和后台共用这一份
+ * CapitalSummary                                 一版模板的债权条款、收入分成条款，以及没定全的地方。前台和后台共用
  */
 export {
   addParameter,
@@ -30,6 +31,8 @@ export {
   removeQuantity,
   removeRole,
   retireVersion,
+  setTemplateDebtTerms,
+  setTemplateShareTerms,
   TEMPLATE_LIST_LIMIT,
   templateStatusOf
 } from './admin.service'
@@ -74,30 +77,35 @@ export type {
   SettlementMode,
   TemplateStatus
 } from './labels'
+export { CapitalSummary } from './components/CapitalSummary'
 export { RoleDefault } from './components/RoleDefault'
 export { LIBRARY_PATHS } from './paths'
 export { listTemplateVersionsByStatus } from './repo'
 export type { TemplateVersionWithPathRow } from './repo'
 export { libraryRoutes } from './routes'
 export {
+  annualRateSchema,
   basisSchema,
   moneyYuanSchema,
   nameSchema,
   noteSchema,
   percentSchema,
+  periodCountSchema,
   periodSchema,
   positionSchema,
   quantityKeySchema,
   quantityLabelSchema,
   quantityValueSchema,
+  rightsUnitsSchema,
   slugSchema,
   summarySchema,
   termSchema,
+  totalUnitsSchema,
   unitSchema,
   valueTextSchema,
   weightSchema
 } from './schema'
-export { getBusinessUnit, getLibraryHome, getSbu, getSector } from './service'
+export { capitalClassesOf, getBusinessUnit, getLibraryHome, getSbu, getSector } from './service'
 export type {
   BusinessUnitView,
   DirectoryEntry,
@@ -107,5 +115,6 @@ export type {
   RoleView,
   SbuView,
   SectorView,
+  TemplateCapitalView,
   TemplateVersionView
 } from './service'

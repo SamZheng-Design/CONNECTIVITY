@@ -17,7 +17,9 @@ import {
   createSbu,
   createSector,
   getTemplateDetail,
-  publishDraft
+  publishDraft,
+  setTemplateDebtTerms,
+  setTemplateShareTerms
 } from '../../../src/features/library'
 import {
   addParameter as addProjectParameter,
@@ -71,7 +73,15 @@ async function newPerson(): Promise<Viewer> {
 }
 
 /** 模板取不到时用的空内容。只为了让类型过得去：下面每一处都先断言过模板取得到。 */
-const EMPTY_CONTENT: TemplateContent = { quantities: [], parameters: [], roles: [] }
+const EMPTY_CONTENT: TemplateContent = {
+  quantities: [],
+  parameters: [],
+  roles: [],
+  capital: { debt: null, share: null }
+}
+
+/** 套用那一刻的时间。条款那一行要记下它。 */
+const APPLIED_AT = '2026-12-17T00:00:00.000Z'
 
 function yuan(value: number): number {
   return Math.round(value * 100)
@@ -151,7 +161,10 @@ beforeAll(async () => {
       perMille: null,
       base: null,
       weight: null,
-      position: 0
+      position: 0,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     },
     operation()
   )
@@ -186,7 +199,9 @@ describe('apply 是复制，不是引用', () => {
     const detail = await getTemplateDetail(database, templateVersionId)
     expect(detail).not.toBeNull()
 
-    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    await database.batch(
+      applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT, APPLIED_AT)
+    )
 
     const model = await getModel(database, projectId)
     expect(model.parameters.map((item) => item.label)).toContain('月租金')
@@ -197,7 +212,9 @@ describe('apply 是复制，不是引用', () => {
   it('抄过来的每一条都标着「沿用模板」，并记下原值', async () => {
     const projectId = await newProject('记出处')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    await database.batch(
+      applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT, APPLIED_AT)
+    )
 
     const model = await getModel(database, projectId)
     const rent = model.parameters.find((item) => item.label === '月租金')
@@ -208,7 +225,9 @@ describe('apply 是复制，不是引用', () => {
   it('改了项目的参数，标记变成「已修改」，原值还留着——这就是「标准假设 → 本案」', async () => {
     const projectId = await newProject('改一个数')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    await database.batch(
+      applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT, APPLIED_AT)
+    )
     const before = await getModel(database, projectId)
     const rentId = before.parameters.find((item) => item.label === '月租金')?.id ?? ''
 
@@ -227,7 +246,9 @@ describe('apply 是复制，不是引用', () => {
   it('改项目的参数不会回头改模板：两边各走各的', async () => {
     const projectId = await newProject('不回头改模板')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    await database.batch(
+      applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT, APPLIED_AT)
+    )
     const model = await getModel(database, projectId)
     const rentId = model.parameters.find((item) => item.label === '月租金')?.id ?? ''
     const actor = await newPerson()
@@ -559,7 +580,10 @@ describe('模板的四种收益形式，抄过来之后对应引擎的三种', (
         perMille: null,
         base: null,
         weight: null,
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       },
       operation()
     )
@@ -567,7 +591,9 @@ describe('模板的四种收益形式，抄过来之后对应引擎的三种', (
 
     const projectId = await newProject(`收益形式-${name}`)
     const detail = await getTemplateDetail(database, versionId)
-    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    await database.batch(
+      applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT, APPLIED_AT)
+    )
     const model = await getModel(database, projectId)
     return model.roles.find((item) => item.name === name)?.reward ?? ''
   }
@@ -1087,7 +1113,9 @@ describe('三类投资权益：角色的一份带什么，项目的两组条款�
   it('套用来的角色不按模板的收益形式猜权益；改过之后标成「已修改」', async () => {
     const projectId = await newProject('套用不猜权益')
     const detail = await getTemplateDetail(database, templateVersionId)
-    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    await database.batch(
+      applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT, APPLIED_AT)
+    )
     const before = await getModel(database, projectId)
     expect(before.roles.length).toBeGreaterThan(0)
     for (const role of before.roles) {
@@ -1189,5 +1217,211 @@ describe('三类投资权益：角色的一份带什么，项目的两组条款�
       .bind(projectId, GONE)
       .first<{ n: number }>()
     expect(terms?.n).toBe(0)
+  })
+})
+
+describe('套用时，模板带的投资权益原样抄进项目（迁移 0025）', () => {
+  const DEBT = { annualRateBp: 800, periodsPerYear: 12, periods: 24, method: 'equal_principal' as const }
+  const SHARE = { perMille: 262, totalUnits: 100 }
+
+  let capitalCase = 0
+  /**
+   * 在共用的业务下另建一个店型，建一版带三个角色的模板并发布：
+   * 房东（成本段，不带权益）、投资人（一份带 1 份收入分成、2 股）、出借人（借款）。
+   * 两组条款给不给，由调用的人定。
+   */
+  async function publishedTemplate(terms: { debt: boolean; share: boolean }): Promise<string> {
+    capitalCase += 1
+    const sbu = await createSbu(
+      database,
+      staff,
+      {
+        buId: sharedBuId,
+        slug: `capital-case-${capitalCase}`,
+        name: `权益店型${capitalCase}`,
+        summary: '一句话',
+        position: 0
+      },
+      operation()
+    )
+    const draft = await createDraft(
+      database,
+      staff,
+      { sbuId: sbu.status === 'done' ? sbu.id : '', summary: '一版', note: '', settlementMode: 'recurring' },
+      operation()
+    )
+    const versionId = draft.status === 'done' ? draft.id : ''
+    const common = {
+      basis: '',
+      contribution: '按约定',
+      benefit: '按约定',
+      amountCents: null,
+      perMille: null,
+      base: null,
+      weight: null
+    }
+    const roles = [
+      {
+        ...common,
+        name: '房东',
+        category: 'resource' as const,
+        reward: 'fixed' as const,
+        stage: 'cost' as const,
+        priority: 10,
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
+      },
+      {
+        ...common,
+        name: '投资人',
+        category: 'capital' as const,
+        reward: 'equity' as const,
+        stage: 'distribution' as const,
+        priority: 40,
+        position: 1,
+        lends: false,
+        shareUnits: 1,
+        equityUnits: 2
+      },
+      {
+        ...common,
+        name: '出借人',
+        category: 'capital' as const,
+        reward: 'debt' as const,
+        stage: 'distribution' as const,
+        priority: 20,
+        position: 2,
+        lends: true,
+        shareUnits: 0,
+        equityUnits: 0
+      }
+    ]
+    for (const role of roles) {
+      expect((await addRole(database, staff, versionId, role, operation())).status).toBe('done')
+    }
+    if (terms.debt) {
+      expect((await setTemplateDebtTerms(database, staff, versionId, DEBT, operation())).status).toBe('done')
+    }
+    if (terms.share) {
+      expect((await setTemplateShareTerms(database, staff, versionId, SHARE, operation())).status).toBe(
+        'done'
+      )
+    }
+    expect((await publishDraft(database, staff, versionId, operation())).status).toBe('done')
+    return versionId
+  }
+
+  /** 建一个项目并经由真正的套用入口套上那一版，返回项目编号和套用的时刻。 */
+  async function applied(versionId: string, name: string): Promise<{ projectId: string; at: string }> {
+    const projectId = await newProject(name)
+    const actor = await newPerson()
+    const detail = await getTemplateDetail(database, versionId)
+    expect(detail).not.toBeNull()
+    const when = operation()
+    const result = await applyTemplate(
+      database,
+      actor,
+      projectId,
+      { versionId, label: '权益模板 v1', content: detail?.content ?? EMPTY_CONTENT },
+      when
+    )
+    expect(result.status).toBe('done')
+    return { projectId, at: when.now.toISOString() }
+  }
+
+  it('角色的一份带什么、两组条款，抄过来和模板一模一样，权益结构一处不差', async () => {
+    const versionId = await publishedTemplate({ debt: true, share: true })
+    const { projectId, at } = await applied(versionId, '套用带权益的模板')
+
+    const model = await getModel(database, projectId)
+    const rights = Object.fromEntries(
+      model.roles.map((role) => [
+        role.name,
+        { lends: role.lends, shareUnits: role.shareUnits, equityUnits: role.equityUnits }
+      ])
+    )
+    expect(rights).toEqual({
+      房东: { lends: false, shareUnits: 0, equityUnits: 0 },
+      投资人: { lends: false, shareUnits: 1, equityUnits: 2 },
+      出借人: { lends: true, shareUnits: 0, equityUnits: 0 }
+    })
+    expect(model.capital).toEqual({ debt: DEBT, share: SHARE, blockers: [] })
+
+    // 条款那一行记下的是套用的时刻。
+    const row = await database
+      .prepare(`SELECT updated_at FROM project_capital_terms WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ updated_at: string }>()
+    expect(row?.updated_at).toBe(at)
+  })
+
+  it('模板只给了收入分成的条款：债权那一类不替它编，借款的角色差什么照实说', async () => {
+    const versionId = await publishedTemplate({ debt: false, share: true })
+    const { projectId } = await applied(versionId, '套用只给一半的模板')
+
+    const model = await getModel(database, projectId)
+    expect(model.capital.debt).toBeNull()
+    expect(model.capital.share).toEqual(SHARE)
+    expect(model.capital.blockers).toEqual([
+      '「出借人」是债权，但项目还没有定债权的条款（利率、期数、还法）。'
+    ])
+  })
+
+  it('模板两组条款都没给：项目里没有条款那一行，不是一行空的', async () => {
+    const versionId = await publishedTemplate({ debt: false, share: false })
+    const { projectId } = await applied(versionId, '套用没给条款的模板')
+
+    const count = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_capital_terms WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(count?.n).toBe(0)
+    const model = await getModel(database, projectId)
+    // 按角色在项目里的先后列：出借人的分配顺序（20）在投资人（40）前面。
+    expect(model.capital.blockers).toEqual([
+      '「出借人」是债权，但项目还没有定债权的条款（利率、期数、还法）。',
+      '「投资人」带收入分成，但项目还没有定收入分成的条款（合计比例、总份数）。'
+    ])
+  })
+
+  it('抄过来就是项目自己的：在项目里改了条款和权益，模板那一版纹丝不动', async () => {
+    const versionId = await publishedTemplate({ debt: true, share: true })
+    const { projectId } = await applied(versionId, '套用之后自己改')
+    const actor = await newPerson()
+    const investor = (await getModel(database, projectId)).roles.find((role) => role.name === '投资人')
+
+    expect(
+      (await setShareTerms(database, actor, projectId, { perMille: 288, totalUnits: 50 }, operation())).status
+    ).toBe('done')
+    expect((await setDebtTerms(database, actor, projectId, null, operation())).status).toBe('done')
+    expect(
+      (
+        await setRoleRights(
+          database,
+          actor,
+          projectId,
+          investor?.id ?? '',
+          { lends: false, shareUnits: 2, equityUnits: 5 },
+          operation()
+        )
+      ).status
+    ).toBe('done')
+
+    const model = await getModel(database, projectId)
+    expect(model.capital.share).toEqual({ perMille: 288, totalUnits: 50 })
+    expect(model.capital.debt).toBeNull()
+    expect(model.roles.find((role) => role.name === '投资人')).toMatchObject({
+      shareUnits: 2,
+      equityUnits: 5
+    })
+
+    const template = await getTemplateDetail(database, versionId)
+    expect(template?.content.capital).toEqual({ debt: DEBT, share: SHARE, blockers: [] })
+    expect(template?.content.roles.find((role) => role.name === '投资人')).toMatchObject({
+      shareUnits: 1,
+      equityUnits: 2
+    })
   })
 })

@@ -945,6 +945,344 @@ describe('发布、停用、丢弃', () => {
   })
 })
 
+describe('三类投资权益：角色的一份带什么，这一版的两组条款', () => {
+  const DEBT_FIELDS = {
+    debtRate: '8',
+    debtPeriodsPerYear: '12',
+    debtPeriods: '24',
+    debtMethod: 'equal_principal'
+  }
+  const SHARE_FIELDS = { sharePercent: '26.2', shareTotalUnits: '100' }
+
+  /** 一条分配段的投资人表单，权益那几栏由调用的人给。 */
+  function investorFields(overrides: Record<string, string> = {}): Record<string, string> {
+    return roleFields({
+      name: '投资人',
+      category: 'capital',
+      reward: 'equity',
+      stage: 'distribution',
+      priority: '',
+      basis: '照权益拿钱',
+      contribution: '出资',
+      benefit: '收入分成和分红',
+      ...overrides
+    })
+  }
+
+  async function versionPage(versionId: string): Promise<string> {
+    return await (await getPage(env, `${TEMPLATES}/${versionId}`, staffCookie)).text()
+  }
+
+  it('新草稿的版本页上有「投资权益」一栏：两组条款都没设，并说明还没有人持股', async () => {
+    const versionId = await draftReadyToPublish('权益空')
+    const page = await versionPage(versionId)
+    expect(page).toContain('data-template-debt="none"')
+    expect(page).toContain('data-template-share="none"')
+    expect(page).toContain('data-template-capital-open="1"')
+    expect(page).toContain('还没有哪个角色持股')
+    // 草稿上有两张表单，还没设所以没有「不设」的按钮。
+    expect(page).toContain('data-draft-form="debt"')
+    expect(page).toContain('data-draft-form="share"')
+    expect(page).not.toContain('data-draft-form="debt-clear"')
+    expect(page).not.toContain('data-draft-form="share-clear"')
+    // 没给权益的角色，那一栏写的是「不带」，不是空着。
+    expect(page).toContain('不带投资权益')
+  })
+
+  it('加角色时填上每一份带几份收入分成、几股，版本页上照着写出来', async () => {
+    const versionId = await emptyDraft('权益角色')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      investorFields({ shareUnits: '1', equityUnits: '2' }),
+      staffCookie
+    )
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('role_added')
+
+    const page = await versionPage(versionId)
+    expect(page).toContain('每一份带 1 份收入分成、2 股')
+    // 有人持股了；带了收入分成但条款还没定，页面说得出差的是哪一处。
+    expect(page).not.toContain('还没有哪个角色持股')
+    expect(page).toContain('带收入分成，但项目还没有定收入分成的条款')
+  })
+
+  it('份数填了小数或负数时原页重显，两栏各说各的，填过的内容还在', async () => {
+    const versionId = await emptyDraft('权益填错')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/roles`,
+      investorFields({ shareUnits: '1.5', equityUnits: '-1' }),
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page.split('份数请填 0 到 9999 的整数，0 就是不带。').length - 1).toBe(2)
+    expect(page).toContain('value="1.5"')
+    expect(page).toContain('value="-1"')
+    expect(await versionPage(versionId)).not.toContain('照权益拿钱')
+  })
+
+  it('勾了借款又填了股数时拦住，写明债权不和另外两类合在同一份里', async () => {
+    const versionId = await emptyDraft('权益冲突')
+    const extras: Record<string, string>[] = [{ equityUnits: '1' }, { shareUnits: '1' }]
+    for (const extra of extras) {
+      const response = await postForm(
+        env,
+        `${TEMPLATES}/${versionId}/roles`,
+        investorFields({ name: '出借人', lends: 'on', ...extra }),
+        staffCookie
+      )
+      expect(response.status).toBe(422)
+      const page = await response.text()
+      expect(page).toContain(TEMPLATE_FAILURES.rights_conflict.title)
+      expect(page).toContain('分成两个角色')
+    }
+    expect(await versionPage(versionId)).not.toContain('出借人')
+  })
+
+  it('借款的角色加得进去；债权条款没定时页面说明差这一处，定下之后就不再提', async () => {
+    const versionId = await emptyDraft('权益借款')
+    expect(
+      (
+        await postForm(
+          env,
+          `${TEMPLATES}/${versionId}/roles`,
+          investorFields({ name: '出借人', reward: 'debt', lends: 'on' }),
+          staffCookie
+        )
+      ).status
+    ).toBe(303)
+    expect(
+      (
+        await postForm(
+          env,
+          `${TEMPLATES}/${versionId}/roles`,
+          investorFields({ equityUnits: '1' }),
+          staffCookie
+        )
+      ).status
+    ).toBe(303)
+
+    const before = await versionPage(versionId)
+    expect(before).toContain('借款：照债权的条款还本付息')
+    expect(before).toContain('是债权，但项目还没有定债权的条款')
+
+    const response = await postForm(env, `${TEMPLATES}/${versionId}/capital/debt`, DEBT_FIELDS, staffCookie)
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location') ?? '').toContain('debt_terms_set')
+
+    const after = await versionPage(versionId)
+    expect(after).toContain('data-template-debt="set"')
+    expect(after).toContain('8.00%')
+    expect(after).toContain('24 期')
+    expect(after).toContain('等额本金')
+    expect(after).not.toContain('是债权，但项目还没有定债权的条款')
+    expect(after).not.toContain('data-template-capital-open')
+    // 定过之后表单里是现在的值，并且多出「不设」的按钮。
+    expect(after).toContain('data-draft-form="debt-clear"')
+    expect(after).toContain('改债权的条款')
+  })
+
+  it('债权的四栏都填错时，四栏各自写明哪里不对，填过的内容还在，条款没有存进去', async () => {
+    const versionId = await draftReadyToPublish('债权填错')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/capital/debt`,
+      { debtRate: 'abc', debtPeriodsPerYear: '0', debtPeriods: '1201', debtMethod: '' },
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('年利率请填数字，最多两位小数，单位是 %。')
+    expect(page).toContain('期数至少是 1。')
+    expect(page).toContain('期数不能超过 1200。')
+    expect(page).toContain('请选择怎么还本。')
+    expect(page).toContain('value="abc"')
+    expect(page).toContain('value="1201"')
+    expect(await versionPage(versionId)).toContain('data-template-debt="none"')
+  })
+
+  it('还法乱填一个不认识的值时也拦住，不会存进去', async () => {
+    const versionId = await draftReadyToPublish('还法乱填')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/capital/debt`,
+      { ...DEBT_FIELDS, debtMethod: 'whenever' },
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('请选择怎么还本。')
+    expect(await versionPage(versionId)).toContain('data-template-debt="none"')
+  })
+
+  it('债权的条款可以改，也可以清空：清空之后这一版就不设债权', async () => {
+    const versionId = await draftReadyToPublish('债权改清')
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/capital/debt`, DEBT_FIELDS, staffCookie)).status
+    ).toBe(303)
+    expect(
+      (
+        await postForm(
+          env,
+          `${TEMPLATES}/${versionId}/capital/debt`,
+          { debtRate: '7.25', debtPeriodsPerYear: '4', debtPeriods: '8', debtMethod: 'bullet' },
+          staffCookie
+        )
+      ).status
+    ).toBe(303)
+    const changed = await versionPage(versionId)
+    expect(changed).toContain('7.25%')
+    expect(changed).toContain('按期付息，到期还本')
+    expect(changed).not.toContain('8.00%')
+
+    const cleared = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/capital/debt`,
+      { clear: 'on' },
+      staffCookie
+    )
+    expect(cleared.status).toBe(303)
+    expect(cleared.headers.get('location') ?? '').toContain('debt_terms_cleared')
+    const page = await versionPage(versionId)
+    expect(page).toContain('data-template-debt="none"')
+    expect(page).not.toContain('data-draft-form="debt-clear"')
+  })
+
+  it('收入分成的条款能定、能清空，和债权互不影响', async () => {
+    const versionId = await draftReadyToPublish('分成条款')
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/capital/debt`, DEBT_FIELDS, staffCookie)).status
+    ).toBe(303)
+
+    const set = await postForm(env, `${TEMPLATES}/${versionId}/capital/share`, SHARE_FIELDS, staffCookie)
+    expect(set.status).toBe(303)
+    expect(set.headers.get('location') ?? '').toContain('share_terms_set')
+    const page = await versionPage(versionId)
+    expect(page).toContain('data-template-share="set"')
+    expect(page).toContain('可分配收入的 26.2%')
+    expect(page).toContain('100 份')
+    expect(page).toContain('data-draft-form="share-clear"')
+    expect(page).toContain('data-template-debt="set"')
+
+    const cleared = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/capital/share`,
+      { clear: 'on' },
+      staffCookie
+    )
+    expect(cleared.status).toBe(303)
+    expect(cleared.headers.get('location') ?? '').toContain('share_terms_cleared')
+    const after = await versionPage(versionId)
+    expect(after).toContain('data-template-share="none"')
+    // 债权那一组还在。
+    expect(after).toContain('data-template-debt="set"')
+  })
+
+  it('收入分成的两栏填错时原页重显：比例超过 100%、总份数是 0 各说各的', async () => {
+    const versionId = await draftReadyToPublish('分成填错')
+    const response = await postForm(
+      env,
+      `${TEMPLATES}/${versionId}/capital/share`,
+      { sharePercent: '120', shareTotalUnits: '0' },
+      staffCookie
+    )
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('比例不能超过 100%。')
+    expect(page).toContain('总份数至少是 1。')
+    expect(page).toContain('value="120"')
+    expect(await versionPage(versionId)).toContain('data-template-share="none"')
+  })
+
+  it('发布之后条款固定：表单不见了，再提交说明这一版不是草稿，内容没有变', async () => {
+    const versionId = await draftReadyToPublish('权益发布后')
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/capital/share`, SHARE_FIELDS, staffCookie)).status
+    ).toBe(303)
+    expect((await postForm(env, `${TEMPLATES}/${versionId}/publish`, {}, staffCookie)).status).toBe(303)
+
+    const page = await versionPage(versionId)
+    expect(page).toContain('data-template-share="set"')
+    expect(page).not.toContain('data-draft-form="share"')
+    expect(page).not.toContain('data-draft-form="debt"')
+    expect(page).not.toContain('data-draft-form="share-clear"')
+
+    for (const [path, fields] of [
+      ['capital/debt', DEBT_FIELDS],
+      ['capital/share', { clear: 'on' }],
+      ['capital/share', { sharePercent: '50', shareTotalUnits: '10' }]
+    ] as const) {
+      const response = await postForm(env, `${TEMPLATES}/${versionId}/${path}`, fields, staffCookie)
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain(TEMPLATE_FAILURES.not_draft.title)
+    }
+    const after = await versionPage(versionId)
+    expect(after).toContain('可分配收入的 26.2%')
+    expect(after).toContain('data-template-debt="none"')
+  })
+
+  it('发布之后，前台的店型页上看得到这一版的投资权益和角色带什么', async () => {
+    const sectorId = await createSector('权益前台行业')
+    const buId = await createBusinessUnit(sectorId, '权益前台业务')
+    const sbuId = await createSbu(buId, '权益前台店型')
+    const versionId = await createDraft(sbuId)
+    expect(
+      (
+        await postForm(
+          env,
+          `${TEMPLATES}/${versionId}/roles`,
+          investorFields({ shareUnits: '1', equityUnits: '1' }),
+          staffCookie
+        )
+      ).status
+    ).toBe(303)
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/capital/share`, SHARE_FIELDS, staffCookie)).status
+    ).toBe(303)
+
+    // 草稿不上前台。
+    const draftPage = await (await getPage(env, `/library/sbu/${sbuId}`)).text()
+    expect(draftPage).not.toContain('可分配收入的 26.2%')
+
+    expect((await postForm(env, `${TEMPLATES}/${versionId}/publish`, {}, staffCookie)).status).toBe(303)
+    const response = await getPage(env, `/library/sbu/${sbuId}`)
+    expect(response.status).toBe(200)
+    const page = await response.text()
+    expect(page).toContain('data-block="library/CapitalSummary"')
+    expect(page).toContain('可分配收入的 26.2%')
+    expect(page).toContain('每一份带 1 份收入分成、1 股')
+    expect(page).toContain('data-template-debt="none"')
+    // 前台只读，没有后台那两张表单。
+    expect(page).not.toContain('data-draft-form')
+    expect(page).not.toContain('data-template-capital-open')
+  })
+
+  it('不是运营人员时，两组条款都定不了', async () => {
+    const versionId = await draftReadyToPublish('外人定条款')
+    const cookie = await signIn(env, nextPhone())
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/capital/debt`, DEBT_FIELDS, cookie)).status
+    ).not.toBe(303)
+    expect(
+      (await postForm(env, `${TEMPLATES}/${versionId}/capital/share`, SHARE_FIELDS, cookie)).status
+    ).not.toBe(303)
+    const page = await versionPage(versionId)
+    expect(page).toContain('data-template-debt="none"')
+    expect(page).toContain('data-template-share="none"')
+  })
+
+  it('根本没有这一版时“页面不存在”', async () => {
+    const missing = '00000000-0000-4000-8000-000000000000'
+    expect(
+      (await postForm(env, `${TEMPLATES}/${missing}/capital/debt`, DEBT_FIELDS, staffCookie)).status
+    ).toBe(404)
+    expect(
+      (await postForm(env, `${TEMPLATES}/${missing}/capital/share`, SHARE_FIELDS, staffCookie)).status
+    ).toBe(404)
+  })
+})
+
 describe('按状态筛选版本列表', () => {
   it('列表可以按状态筛，筛出来的页面照常打开', async () => {
     const versionId = await draftReadyToPublish('筛选')

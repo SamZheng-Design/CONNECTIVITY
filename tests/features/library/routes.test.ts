@@ -88,7 +88,10 @@ beforeAll(async () => {
       perMille: null,
       base: null,
       weight: null,
-      position: 0
+      position: 0,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     },
     operation()
   )
@@ -109,7 +112,10 @@ beforeAll(async () => {
       perMille: null,
       base: null,
       weight: null,
-      position: 1
+      position: 1,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     },
     operation()
   )

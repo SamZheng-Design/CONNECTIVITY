@@ -9,6 +9,7 @@
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
 import { Tag } from '../../../design/ui/Tag'
+import { rightsLabel } from '../../../domain/terms'
 import {
   ROLE_CATEGORY_LABELS,
   ROLE_REWARD_LABELS,
@@ -33,6 +34,15 @@ const COLUMNS: TableColumn<RoleView>[] = [
     cell: (row) => <Tag variant="soft">{ROLE_REWARD_LABELS[row.reward]}</Tag>
   },
   { key: 'default', header: '默认的数', align: 'right', cell: (row) => <RoleDefault role={row} /> },
+  {
+    key: 'rights',
+    header: '一份带什么权益',
+    cell: (row) => (
+      <span class="text-xs leading-relaxed text-ink-soft" data-template-rights={row.id}>
+        {rightsLabel(row)}
+      </span>
+    )
+  },
   {
     key: 'basis',
     header: '钱按什么算',

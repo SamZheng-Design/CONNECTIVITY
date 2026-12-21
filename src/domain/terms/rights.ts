@@ -1,8 +1,8 @@
 /**
  * 一个角色的一份带着哪几种投资权益，以及由此算出每一类里谁持有多少（DR-055）。
  *
- * 纯计算。不碰数据库、不碰界面。**现在还没有接进数据和结算**——
- * 角色表里还没有这几项，这一份先把规则定下来、测对。
+ * 纯计算。不碰数据库、不碰界面。**现在还没有接进结算**——
+ * 项目和模板上已经可以录这几项（迁移 0024、0025），但分钱用的还是旧算法。
  *
  * 三类权益是可选的，而且可以合在一份投资里（docs/PRE-SETTING.md 第 4.5 节）：
  *
@@ -59,6 +59,23 @@ export type CapitalHoldings = {
   lenders: Lender[]
   share: ShareClass | null
   equity: Holding[]
+}
+
+/**
+ * 一个角色的一份带着什么，写成一句给人看的话。模板、项目、方案里说的是同一句。
+ */
+export function rightsLabel(rights: Pick<RoleRights, 'lends' | 'shareUnits' | 'equityUnits'>): string {
+  if (rights.lends) {
+    return '借款：照债权的条款还本付息'
+  }
+  const parts: string[] = []
+  if (rights.shareUnits > 0) {
+    parts.push(`${rights.shareUnits} 份收入分成`)
+  }
+  if (rights.equityUnits > 0) {
+    parts.push(`${rights.equityUnits} 股`)
+  }
+  return parts.length === 0 ? '不带投资权益' : `每一份带 ${parts.join('、')}`
 }
 
 function requireWhole(name: string, value: number): void {

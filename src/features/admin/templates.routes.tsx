@@ -13,6 +13,8 @@
  * POST /admin/templates/:id/parameters/remove    删一条参数
  * POST /admin/templates/:id/roles                加一个角色
  * POST /admin/templates/:id/roles/remove         删一个角色
+ * POST /admin/templates/:id/capital/debt         定下、改、清空债权的条款
+ * POST /admin/templates/:id/capital/share        定下、改、清空收入分成的条款
  * POST /admin/templates/:id/publish              发布
  * POST /admin/templates/:id/retire               停用
  * POST /admin/templates/:id/discard              丢弃草稿
@@ -27,6 +29,7 @@ import {
   addParameter,
   addQuantity,
   addRole,
+  annualRateSchema,
   basisSchema,
   DEFAULT_PRIORITY,
   createBusinessUnit,
@@ -47,6 +50,7 @@ import {
   nameSchema,
   noteSchema,
   percentSchema,
+  periodCountSchema,
   periodSchema,
   positionSchema,
   publishDraft,
@@ -57,10 +61,14 @@ import {
   removeQuantity,
   removeRole,
   retireVersion,
+  rightsUnitsSchema,
+  setTemplateDebtTerms,
+  setTemplateShareTerms,
   slugSchema,
   summarySchema,
   templateStatusOf,
   termSchema,
+  totalUnitsSchema,
   unitSchema,
   valueTextSchema,
   weightSchema
@@ -77,6 +85,7 @@ import type {
 import type { NoticeMessage } from '../../design/ui/Notice'
 import { isParameterFlow } from '../../domain/model'
 import type { ParameterFlow } from '../../domain/model'
+import { isRepaymentMethod } from '../../domain/terms'
 import type { AppEnv } from '../../platform/env'
 import { notFoundError } from '../../platform/errors'
 import { idSchema, parseField, parseNumberField, readForm } from '../../platform/forms'
@@ -338,7 +347,13 @@ templateRoutes.get(TEMPLATE_PATHS.version(':id'), async (context) => {
 /** 一个版本页，可以带上提示和填过一半的表单。 */
 async function showDetail(
   context: Context<AppEnv>,
-  options: { notice?: NoticeMessage | null; quantity?: FormDraft; parameter?: FormDraft; role?: FormDraft }
+  options: {
+    notice?: NoticeMessage | null
+    quantity?: FormDraft
+    parameter?: FormDraft
+    role?: FormDraft
+    capital?: FormDraft
+  }
 ): Promise<Response> {
   const detail = await loadDetail(context)
   return context.html(
@@ -349,6 +364,7 @@ async function showDetail(
       quantity={options.quantity}
       parameter={options.parameter}
       role={options.role}
+      capital={options.capital}
     />,
     UNPROCESSABLE
   )
@@ -661,6 +677,29 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
       errors['weight'] = parsed.message
     }
   }
+
+  // 这个角色的一份带着什么投资权益。两栏不填就是不带：模板不给，由发起方在项目里定。
+  const shareUnitsInput = form('shareUnits').trim()
+  const equityUnitsInput = form('equityUnits').trim()
+  const lends = form('lends') === 'on'
+  let shareUnits = 0
+  let equityUnits = 0
+  if (shareUnitsInput !== '') {
+    const parsed = parseNumberField(rightsUnitsSchema, shareUnitsInput)
+    if (parsed.ok) {
+      shareUnits = parsed.value
+    } else {
+      errors['shareUnits'] = parsed.message
+    }
+  }
+  if (equityUnitsInput !== '') {
+    const parsed = parseNumberField(rightsUnitsSchema, equityUnitsInput)
+    if (parsed.ok) {
+      equityUnits = parsed.value
+    } else {
+      errors['equityUnits'] = parsed.message
+    }
+  }
   if (Object.keys(errors).length > 0) {
     return await showDetail(context, {
       role: {
@@ -674,6 +713,9 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
           percent: percentInput,
           base: baseInput,
           weight: weightInput,
+          lends: form('lends'),
+          shareUnits: shareUnitsInput,
+          equityUnits: equityUnitsInput,
           basis: form('basis'),
           contribution: form('contribution'),
           benefit: form('benefit'),
@@ -701,11 +743,119 @@ templateRoutes.post(TEMPLATE_PATHS.addRole(':id'), async (context) => {
       perMille,
       base,
       weight,
-      position: position.success ? position.data : 0
+      position: position.success ? position.data : 0,
+      lends,
+      shareUnits,
+      equityUnits
     },
     operationOf(context)
   )
   return await afterVersionWrite(context, detail.content.id, result, 'role_added')
+})
+
+// 两组条款：定和取消共用一个地址。一版只有一组，取消就是把这一组清空。
+
+templateRoutes.post(TEMPLATE_PATHS.setDebtTerms(':id'), async (context) => {
+  const staff = staffOrResponse(context, TEMPLATE_PATHS.home)
+  if (staff instanceof Response) {
+    return staff
+  }
+  const detail = await loadDetail(context)
+  const form = await readForm(context)
+  if (form('clear') === 'on') {
+    const cleared = await setTemplateDebtTerms(
+      context.env.DB,
+      staff,
+      detail.content.id,
+      null,
+      operationOf(context)
+    )
+    return await afterVersionWrite(context, detail.content.id, cleared, 'debt_terms_cleared')
+  }
+
+  const rate = parseNumberField(annualRateSchema, form('debtRate'))
+  const periodsPerYear = parseNumberField(periodCountSchema, form('debtPeriodsPerYear'))
+  const periods = parseNumberField(periodCountSchema, form('debtPeriods'))
+  const method = form('debtMethod')
+  const errors: Record<string, string> = {}
+  if (!rate.ok) {
+    errors['debtRate'] = rate.message
+  }
+  if (!periodsPerYear.ok) {
+    errors['debtPeriodsPerYear'] = periodsPerYear.message
+  }
+  if (!periods.ok) {
+    errors['debtPeriods'] = periods.message
+  }
+  if (!isRepaymentMethod(method)) {
+    errors['debtMethod'] = '请选择怎么还本。'
+  }
+  if (!rate.ok || !periodsPerYear.ok || !periods.ok || !isRepaymentMethod(method)) {
+    return await showDetail(context, {
+      capital: {
+        values: {
+          debtRate: form('debtRate'),
+          debtPeriodsPerYear: form('debtPeriodsPerYear'),
+          debtPeriods: form('debtPeriods'),
+          debtMethod: method
+        },
+        errors
+      }
+    })
+  }
+  const result = await setTemplateDebtTerms(
+    context.env.DB,
+    staff,
+    detail.content.id,
+    { annualRateBp: rate.value, periodsPerYear: periodsPerYear.value, periods: periods.value, method },
+    operationOf(context)
+  )
+  return await afterVersionWrite(context, detail.content.id, result, 'debt_terms_set')
+})
+
+templateRoutes.post(TEMPLATE_PATHS.setShareTerms(':id'), async (context) => {
+  const staff = staffOrResponse(context, TEMPLATE_PATHS.home)
+  if (staff instanceof Response) {
+    return staff
+  }
+  const detail = await loadDetail(context)
+  const form = await readForm(context)
+  if (form('clear') === 'on') {
+    const cleared = await setTemplateShareTerms(
+      context.env.DB,
+      staff,
+      detail.content.id,
+      null,
+      operationOf(context)
+    )
+    return await afterVersionWrite(context, detail.content.id, cleared, 'share_terms_cleared')
+  }
+
+  const percent = parseNumberField(percentSchema, form('sharePercent'))
+  const totalUnits = parseNumberField(totalUnitsSchema, form('shareTotalUnits'))
+  const errors: Record<string, string> = {}
+  if (!percent.ok) {
+    errors['sharePercent'] = percent.message
+  }
+  if (!totalUnits.ok) {
+    errors['shareTotalUnits'] = totalUnits.message
+  }
+  if (!percent.ok || !totalUnits.ok) {
+    return await showDetail(context, {
+      capital: {
+        values: { sharePercent: form('sharePercent'), shareTotalUnits: form('shareTotalUnits') },
+        errors
+      }
+    })
+  }
+  const result = await setTemplateShareTerms(
+    context.env.DB,
+    staff,
+    detail.content.id,
+    { perMille: percent.value, totalUnits: totalUnits.value },
+    operationOf(context)
+  )
+  return await afterVersionWrite(context, detail.content.id, result, 'share_terms_set')
 })
 
 templateRoutes.post(TEMPLATE_PATHS.removeRole(':id'), async (context) => {

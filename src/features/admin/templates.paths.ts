@@ -31,6 +31,10 @@ export const TEMPLATE_PATHS = {
   addRole: (versionId: string): string => `${TEMPLATES}/${versionId}/roles`,
   /** 从草稿里删一个角色（提交表单）。 */
   removeRole: (versionId: string): string => `${TEMPLATES}/${versionId}/roles/remove`,
+  /** 定下（或者取消）草稿的债权条款（提交表单）。 */
+  setDebtTerms: (versionId: string): string => `${TEMPLATES}/${versionId}/capital/debt`,
+  /** 定下（或者取消）草稿的收入分成条款（提交表单）。 */
+  setShareTerms: (versionId: string): string => `${TEMPLATES}/${versionId}/capital/share`,
   /** 发布草稿（提交表单）。 */
   publish: (versionId: string): string => `${TEMPLATES}/${versionId}/publish`,
   /** 停用已发布的版本（提交表单）。 */

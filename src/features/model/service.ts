@@ -12,11 +12,9 @@ import { calculateAccount } from '../../domain/model'
 import type { Account, AccountParameter, ParameterFlow, Quantities } from '../../domain/model'
 import { calculateParticipation, rightsBlockers } from '../../domain/terms'
 import type {
-  CapitalClasses,
   DebtTerms,
   Participation,
   Participation_Account,
-  RepaymentMethod,
   RewardKind,
   RoleTerms,
   SettlementStage
@@ -25,7 +23,13 @@ import { newId } from '../../platform/crypto'
 import { auditStatement } from '../../platform/repo'
 import type { Operation } from '../../platform/operation'
 import type { Viewer } from '../../platform/viewer'
-import type { ParameterView, QuantityView as TemplateQuantityView, RoleView } from '../library'
+import { capitalClassesOf } from '../library'
+import type {
+  ParameterView,
+  QuantityView as TemplateQuantityView,
+  RoleView,
+  TemplateCapitalView
+} from '../library'
 import { projectEventStatement, projectTemplateStatement } from '../projects'
 import {
   deleteParameterStatement,
@@ -45,14 +49,7 @@ import {
   updateRoleNumberStatement,
   updateRoleRightsStatement
 } from './repo'
-import type {
-  CapitalTermsRow,
-  ParameterRow,
-  QuantityRow,
-  RoleBaseValue,
-  RoleCategoryValue,
-  RoleRow
-} from './repo'
+import type { ParameterRow, QuantityRow, RoleBaseValue, RoleCategoryValue, RoleRow } from './repo'
 
 /** 一次写入的结果。 */
 export type ModelWriteResult =
@@ -201,30 +198,6 @@ function toRoleTerms(row: RoleRow): RoleTerms {
 }
 
 /**
- * 把库里那一行整理成项目一级的两组条款。
- *
- * 债权的四项同有同无、收入分成的两项同有同无（建表的 CHECK 钉着，迁移 0024），
- * 所以各看一项是不是空就够了，另外几项必定跟它一致，不逐项再判（DR-017）。
- */
-function classesOf(row: CapitalTermsRow | null): CapitalClasses {
-  return {
-    debt:
-      row === null || row.debt_rate_bp === null
-        ? null
-        : {
-            annualRateBp: row.debt_rate_bp,
-            periodsPerYear: row.debt_periods_per_year as number,
-            periods: row.debt_periods as number,
-            method: row.debt_method as RepaymentMethod
-          },
-    share:
-      row === null || row.share_per_mille === null
-        ? null
-        : { perMille: row.share_per_mille, totalUnits: row.share_total_units as number }
-  }
-}
-
-/**
  * 取项目页·生意要显示的全部内容：两本账一起算好。
  *
  * 顺序是规定死的（核心规则 R4）：先算经营账，再拿它算参与账。
@@ -254,7 +227,7 @@ export async function getModel(
     listRoles(database, projectId),
     findCapitalTerms(database, projectId)
   ])
-  const classes = classesOf(termsRow)
+  const classes = capitalClassesOf(termsRow)
 
   const account = calculateAccount({
     parameters: parameterRows.map(toAccountParameter),
@@ -343,11 +316,13 @@ export async function getModel(
   }
 }
 
-/** apply 一个模板版本时，那一版里要抄进项目的东西：规模项、参数、角色。 */
+/** apply 一个模板版本时，那一版里要抄进项目的东西：规模项、参数、角色，以及两组投资权益条款。 */
 export type TemplateContent = {
   quantities: readonly TemplateQuantityView[]
   parameters: readonly ParameterView[]
   roles: readonly RoleView[]
+  /** 那一版的债权条款和收入分成条款。两类都没设时，两项都是 null。 */
+  capital: Pick<TemplateCapitalView, 'debt' | 'share'>
 }
 
 /**
@@ -357,17 +332,22 @@ export type TemplateContent = {
  * 每一条都标上 origin='inherited'，之后改过的会变成 'modified'，
  * 这样页面上能显示「标准假设 → 本案」改了哪几项（R10）。
  *
- * 抄的是三样，原样抄，不替模板做任何猜测：
+ * 抄的是四样，原样抄，不替模板做任何猜测：
  *   规模项   模板用什么描述规模，项目就用什么。参数靠标识找到自己跟着谁变，所以标识原样带过来。
  *   参数     连同它在账上算什么（收入、成本、一次性投入、备注）和发生在第几期。
  *   角色     连同模板给的默认数。模板没给的，固定金额和比例先记 0、权重先记 1，由发起方在页面上改。
+ *            一份带什么投资权益也原样抄；模板没给的就是不带，不按收益形式猜。
+ *   条款     债权一组、收入分成一组。模板没设哪一类，项目里也就没有那一类。
+ *
+ * @param at 抄的时刻。条款那一行要记下最后改动的时间
  *
  * @returns 要放进同一批提交的语句。一条都没有时返回空数组
  */
 export function applyTemplateStatements(
   database: D1Database,
   projectId: string,
-  content: TemplateContent
+  content: TemplateContent,
+  at: string
 ): D1PreparedStatement[] {
   const statements: D1PreparedStatement[] = []
   const keys = new Set(content.quantities.map((quantity) => quantity.key))
@@ -433,14 +413,22 @@ export function applyTemplateStatements(
         basis: role.basis,
         origin: 'inherited',
         position: index,
-        // 模板现在还不带「一份带什么权益」这几项，所以抄过来都是不带，由发起方在页面上定。
+        // 模板给了什么就抄什么。模板没给的就是不带，由发起方在页面上定——
         // 不按模板的收益形式猜：模板里的「收入分成」也可能是艺人按票房提成，那是成本，不是投资权益。
-        lends: false,
-        shareUnits: 0,
-        equityUnits: 0
+        lends: role.lends,
+        shareUnits: role.shareUnits,
+        equityUnits: role.equityUnits
       })
     )
   })
+
+  // 两组条款各抄各的。模板没设的那一类不写：项目里没有那一行，就是没有那一类。
+  if (content.capital.debt !== null) {
+    statements.push(setDebtTermsStatement(database, projectId, content.capital.debt, at))
+  }
+  if (content.capital.share !== null) {
+    statements.push(setShareTermsStatement(database, projectId, content.capital.share, at))
+  }
 
   return statements
 }
@@ -972,7 +960,7 @@ export async function applyTemplate(
   const at = operation.now.toISOString()
   const results = await database.batch([
     projectTemplateStatement(database, projectId, input.versionId, at),
-    ...applyTemplateStatements(database, projectId, input.content),
+    ...applyTemplateStatements(database, projectId, input.content, at),
     projectEventStatement(database, {
       id: newId(),
       projectId,

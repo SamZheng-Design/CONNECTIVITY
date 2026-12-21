@@ -34,7 +34,15 @@ import type { Context } from 'hono'
 import { isParameterFlow, isParameterSource } from '../../domain/model'
 import { isRepaymentMethod, isRewardKind, isSettlementStage } from '../../domain/terms'
 import { loginRedirect } from '../auth'
-import { getTemplateDetail, isRoleCategory, listTemplateVersionsByStatus } from '../library'
+import {
+  annualRateSchema,
+  getTemplateDetail,
+  isRoleCategory,
+  listTemplateVersionsByStatus,
+  periodCountSchema,
+  rightsUnitsSchema,
+  totalUnitsSchema
+} from '../library'
 import { getProject, PROJECT_PATHS } from '../projects'
 import type { ProjectView } from '../projects'
 import type { NoticeMessage } from '../../design/ui/Notice'
@@ -48,22 +56,18 @@ import { MODEL_FAILURES, resolveModelNotice } from './notices'
 import { ProjectModelPage } from './pages/ProjectModelPage'
 import type { ModelChoice } from './pages/ProjectModelPage'
 import {
-  annualRateSchema,
   basisSchema,
   firstMessage,
   moneyYuanSchema,
   parameterLabelSchema,
-  periodCountSchema,
   perMilleSchema,
   periodSchema,
   prioritySchema,
   quantityKeySchema,
   quantityLabelSchema,
   quantityValueSchema,
-  rightsUnitsSchema,
   roleNameSchema,
   termSchema,
-  totalUnitsSchema,
   unitSchema,
   weightSchema
 } from './schema'

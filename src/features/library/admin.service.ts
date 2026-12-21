@@ -1,7 +1,8 @@
 /**
  * 生意库的维护（运营后台那一侧）。
  *
- * 负责：建三层目录、建草稿、往草稿里加减规模项、参数和角色、发布、停用、丢弃草稿；每个写入动作都留下操作记录。
+ * 负责：建三层目录、建草稿、往草稿里加减规模项、参数和角色、定草稿的债权条款和收入分成条款、
+ *       发布、停用、丢弃草稿；每个写入动作都留下操作记录。
  * 不负责：页面和网址（在运营后台功能里，见 src/features/admin），以及数据库语句本身（见 repo.ts）。
  *
  * 这里的每个函数都遵循同一条路子：
@@ -14,6 +15,7 @@ import { auditStatement } from '../../platform/repo'
 import { toIso } from '../../platform/time'
 import type { Viewer } from '../../platform/viewer'
 import type { ParameterFlow } from '../../domain/model'
+import type { DebtTerms } from '../../domain/terms'
 import {
   countTemplateVersions,
   deleteParameterStatement,
@@ -39,7 +41,9 @@ import {
   listTemplateVersionsByStatus,
   maxVersionOf,
   publishStatement,
-  retireStatement
+  retireStatement,
+  setDebtTermsStatement,
+  setShareTermsStatement
 } from './repo'
 import type { TemplateVersionWithPathRow } from './repo'
 import { getTemplateVersionContent } from './service'
@@ -74,6 +78,8 @@ export type LibraryWriteResult =
   | { status: 'unknown_quantity' }
   /** 还有参数跟着这个规模项变，删不掉。 */
   | { status: 'quantity_in_use' }
+  /** 债权不和收入分成、股权合在同一份投资里（DR-056）。 */
+  | { status: 'rights_conflict' }
 
 /** 后台“模板管理”首页需要的内容。 */
 export type TemplateAdminView = {
@@ -511,9 +517,17 @@ export async function addRole(
     base: RoleBase | null
     weight: number | null
     position: number
+    /** 这个角色的一份带着什么投资权益。三项都不带就是模板不给，由发起方定。 */
+    lends: boolean
+    shareUnits: number
+    equityUnits: number
   },
   operation: Operation
 ): Promise<LibraryWriteResult> {
+  // 债权不和另外两类合在同一份里。数据库的 CHECK 也拦，在这里拦住才说得清为什么不行。
+  if (input.lends && (input.shareUnits > 0 || input.equityUnits > 0)) {
+    return { status: 'rights_conflict' }
+  }
   const draft = await draftOrReason(database, versionId)
   if (!draft.ok) {
     return draft.result
@@ -533,6 +547,75 @@ export async function addRole(
     })
   ])
   return changed(results) ? { status: 'done', id } : { status: 'not_draft' }
+}
+
+/**
+ * 定下草稿的债权条款；给 null 就是这一版不设债权这一类。
+ * 一版只有一组：照这一版发起的项目里，所有债权人用的是同一份条款。
+ */
+export async function setTemplateDebtTerms(
+  database: D1Database,
+  actor: Viewer,
+  versionId: string,
+  terms: DebtTerms | null,
+  operation: Operation
+): Promise<LibraryWriteResult> {
+  const draft = await draftOrReason(database, versionId)
+  if (!draft.ok) {
+    return draft.result
+  }
+  const results = await database.batch([
+    setDebtTermsStatement(database, versionId, terms),
+    auditStatement(database, {
+      accountId: actor.accountId,
+      subjectId: null,
+      action: 'library.capital.debt',
+      targetType: 'template_version',
+      targetId: versionId,
+      detail: {
+        set: terms !== null,
+        annualRateBp: terms?.annualRateBp ?? null,
+        periodsPerYear: terms?.periodsPerYear ?? null,
+        periods: terms?.periods ?? null,
+        method: terms?.method ?? null
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return changed(results) ? { status: 'done', id: versionId } : { status: 'not_draft' }
+}
+
+/** 定下草稿的收入分成条款；给 null 就是这一版不设收入分成这一类。 */
+export async function setTemplateShareTerms(
+  database: D1Database,
+  actor: Viewer,
+  versionId: string,
+  terms: { perMille: number; totalUnits: number } | null,
+  operation: Operation
+): Promise<LibraryWriteResult> {
+  const draft = await draftOrReason(database, versionId)
+  if (!draft.ok) {
+    return draft.result
+  }
+  const results = await database.batch([
+    setShareTermsStatement(database, versionId, terms),
+    auditStatement(database, {
+      accountId: actor.accountId,
+      subjectId: null,
+      action: 'library.capital.share',
+      targetType: 'template_version',
+      targetId: versionId,
+      detail: {
+        set: terms !== null,
+        perMille: terms?.perMille ?? null,
+        totalUnits: terms?.totalUnits ?? null
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return changed(results) ? { status: 'done', id: versionId } : { status: 'not_draft' }
 }
 
 /** 从草稿里删一个角色。 */

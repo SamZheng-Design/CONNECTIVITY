@@ -94,6 +94,10 @@ export const OPERATIONS_MODULES: ModuleDefinition[] = [
         path: 'src/features/admin/components/DraftForms.tsx',
         role: '往草稿里加规模项、加参数、加角色三张表单'
       },
+      {
+        path: 'src/features/admin/components/CapitalForms.tsx',
+        role: '往草稿里定债权条款、收入分成条款的两张表单'
+      },
       { path: 'src/features/admin/components/TemplateActions.tsx', role: '发布、停用、丢弃草稿' },
       { path: 'src/features/admin/service.ts', role: '业务流程：后台首页和认证审核列表需要的内容' },
       { path: 'src/features/admin/notices.ts', role: '办完一件事之后页面顶部显示的那句结果' },

@@ -127,37 +127,3 @@ export const weightSchema = z
   .transform((input) => input.trim())
   .pipe(z.string().regex(/^\d{1,4}$/, '权重请填 0 到 9999 的整数。'))
   .transform((input) => Number(input))
-
-/** 每一份带几份收入分成、带几股：0 到 9999 的整数。0 就是不带。 */
-export const rightsUnitsSchema = z
-  .string()
-  .transform((input) => input.trim())
-  .pipe(z.string().regex(/^\d{1,4}$/, '份数请填 0 到 9999 的整数，0 就是不带。'))
-  .transform((input) => Number(input))
-
-/**
- * 年利率：用户按百分比填，存的是万分数（8% 存 800）。最多两位小数，不超过 10000%。
- * 上限和引擎接受的范围相同（src/domain/terms/capital.ts）。
- */
-export const annualRateSchema = z
-  .string()
-  .transform((input) => input.replace(/[\s,]/g, ''))
-  .pipe(z.string().regex(/^\d+(?:\.\d{1,2})?$/, '年利率请填数字，最多两位小数，单位是 %。'))
-  .transform((input) => Math.round(Number(input) * 100))
-  .pipe(z.number().int().max(1_000_000, '年利率不能超过 10000%。'))
-
-/** 期数：分几期还完、一年折合几期。1 到 1200 的整数。 */
-export const periodCountSchema = z
-  .string()
-  .transform((input) => input.trim())
-  .pipe(z.string().regex(/^\d{1,4}$/, '期数请填 1 到 1200 的整数。'))
-  .transform((input) => Number(input))
-  .pipe(z.number().int().min(1, '期数至少是 1。').max(1200, '期数不能超过 1200。'))
-
-/** 收入分成一共多少份：1 到 100 万的整数。 */
-export const totalUnitsSchema = z
-  .string()
-  .transform((input) => input.replace(/[\s,]/g, ''))
-  .pipe(z.string().regex(/^\d{1,7}$/, '总份数请填 1 到 100 万的整数。'))
-  .transform((input) => Number(input))
-  .pipe(z.number().int().min(1, '总份数至少是 1。').max(1_000_000, '总份数不能超过 100 万。'))

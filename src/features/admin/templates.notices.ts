@@ -24,6 +24,10 @@ const NOTICES = {
   parameter_removed: { tone: 'success', title: '参数已删除。' },
   role_added: { tone: 'success', title: '角色已加入。' },
   role_removed: { tone: 'success', title: '角色已删除。' },
+  debt_terms_set: { tone: 'success', title: '债权的条款定好了。' },
+  debt_terms_cleared: { tone: 'success', title: '这一版不设债权了。' },
+  share_terms_set: { tone: 'success', title: '收入分成的条款定好了。' },
+  share_terms_cleared: { tone: 'success', title: '这一版不设收入分成了。' },
   published: {
     tone: 'success',
     title: '已发布。',
@@ -91,5 +95,10 @@ export const TEMPLATE_FAILURES = {
     tone: 'warning',
     title: '还有参数跟着这个规模项变，删不掉。',
     text: '先把那几条参数删掉，再删这个规模项。'
+  },
+  rights_conflict: {
+    tone: 'warning',
+    title: '债权不能和收入分成、股权合在同一份投资里。',
+    text: '借的钱要还，买股权和分成的钱不退，各有各的协议。要两样都有，分成两个角色。'
   }
 } as const satisfies Record<string, NoticeMessage>

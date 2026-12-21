@@ -11,6 +11,7 @@ import {
   countBySbu,
   countBySector,
   findBusinessUnitBySlug,
+  findCapitalTerms,
   findSbuWithParents,
   findSectorBySlug,
   listBusinessUnits,
@@ -22,6 +23,8 @@ import {
   listTemplateVersions
 } from './repo'
 import type { ParameterFlow } from '../../domain/model'
+import { rightsBlockers } from '../../domain/terms'
+import type { CapitalClasses, DebtTerms } from '../../domain/terms'
 import type { CountsRow, TemplateParameterRow, TemplateQuantityRow, TemplateRoleRow } from './repo'
 import { LIBRARY_PATHS } from './paths'
 import {
@@ -128,6 +131,23 @@ export type RoleView = {
   perMille: number | null
   base: RoleBase | null
   weight: number | null
+  /**
+   * 这个角色的一份带着什么投资权益（docs/PRE-SETTING.md 第 4.5 节）。
+   * 三项都不带就是模板没给：套用之后由发起方在项目里定。
+   */
+  lends: boolean
+  shareUnits: number
+  equityUnits: number
+}
+
+/**
+ * 一版模板的三类投资权益：债权和收入分成各一组条款，以及照这一版套用出来的项目，权益结构还差什么。
+ * 差的那几处不拦发布：模板可以只给一部分，剩下的留给发起方定。
+ */
+export type TemplateCapitalView = {
+  debt: DebtTerms | null
+  share: { perMille: number; totalUnits: number } | null
+  blockers: string[]
 }
 
 /** 一个模板版本连同它的内容。 */
@@ -144,6 +164,7 @@ export type TemplateVersionView = {
   quantities: QuantityView[]
   parameters: ParameterView[]
   roles: RoleView[]
+  capital: TemplateCapitalView
 }
 
 /** SBU 页。 */
@@ -281,7 +302,44 @@ function toRoleView(row: TemplateRoleRow): RoleView {
     amountCents: row.amount_cents,
     perMille: row.per_mille,
     base: row.base,
-    weight: row.weight
+    weight: row.weight,
+    lends: row.lends === 1,
+    shareUnits: row.share_units,
+    equityUnits: row.equity_units
+  }
+}
+
+/** 库里存两组条款的那几列。模板和项目两张表的列名相同（迁移 0024、0025）。 */
+export type CapitalTermsColumns = {
+  debt_rate_bp: number | null
+  debt_periods_per_year: number | null
+  debt_periods: number | null
+  debt_method: 'bullet' | 'equal_principal' | null
+  share_per_mille: number | null
+  share_total_units: number | null
+}
+
+/**
+ * 把库里那一行整理成两组条款。没有这一行就是两类都没设。
+ *
+ * 债权的四项同有同无、收入分成的两项同有同无（建表的 CHECK 钉着），
+ * 所以各看一项是不是空就够了，另外几项必定跟它一致，不逐项再判（DR-017）。
+ */
+export function capitalClassesOf(row: CapitalTermsColumns | null): CapitalClasses {
+  return {
+    debt:
+      row === null || row.debt_rate_bp === null
+        ? null
+        : {
+            annualRateBp: row.debt_rate_bp,
+            periodsPerYear: row.debt_periods_per_year as number,
+            periods: row.debt_periods as number,
+            method: row.debt_method as DebtTerms['method']
+          },
+    share:
+      row === null || row.share_per_mille === null
+        ? null
+        : { perMille: row.share_per_mille, totalUnits: row.share_total_units as number }
   }
 }
 
@@ -299,11 +357,13 @@ export async function getTemplateVersionContent(
     published_at: string | null
   }
 ): Promise<TemplateVersionView> {
-  const [quantities, parameters, roles] = await Promise.all([
+  const [quantities, parameters, roles, terms] = await Promise.all([
     listQuantities(database, version.id),
     listParameters(database, version.id),
-    listRoles(database, version.id)
+    listRoles(database, version.id),
+    findCapitalTerms(database, version.id)
   ])
+  const classes = capitalClassesOf(terms)
   return {
     id: version.id,
     version: version.version,
@@ -315,7 +375,20 @@ export async function getTemplateVersionContent(
     publishedAt: version.published_at,
     quantities: quantities.map(toQuantityView),
     parameters: parameters.map(toParameterView),
-    roles: roles.map(toRoleView)
+    roles: roles.map(toRoleView),
+    capital: {
+      ...classes,
+      blockers: rightsBlockers(
+        classes,
+        roles.map((row) => ({
+          roleId: row.id,
+          roleName: row.name,
+          lends: row.lends === 1,
+          shareUnits: row.share_units,
+          equityUnits: row.equity_units
+        }))
+      )
+    }
   }
 }
 

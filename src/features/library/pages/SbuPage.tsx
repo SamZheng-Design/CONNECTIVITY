@@ -11,6 +11,7 @@ import { PageHeading, Section } from '../../../design/ui/Page'
 import { StatusTag } from '../../../design/ui/StatusTag'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
+import { CapitalSummary } from '../components/CapitalSummary'
 import { ParameterTable } from '../components/ParameterTable'
 import { QuantityList } from '../components/QuantityList'
 import { RoleTable } from '../components/RoleTable'
@@ -107,6 +108,15 @@ export function SbuPage(props: SbuPageProps) {
             description="模板给的是一套默认条款和默认的数。套用到项目之后可以增减角色、另定数。条款只存在于角色上。"
           >
             <RoleTable roles={current.roles} />
+          </Section>
+
+          <Section
+            id="capital"
+            eyebrow="05"
+            title="投资权益"
+            description="出钱的人换到的是哪一类权益：债权、收入分成，还是股权。三类可选，可以合并持有；同一类的条款对每个人都一样。"
+          >
+            <CapitalSummary capital={current.capital} />
           </Section>
         </>
       )}

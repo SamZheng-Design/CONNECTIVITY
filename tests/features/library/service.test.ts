@@ -21,7 +21,9 @@ import {
   publishDraft,
   removeParameter,
   removeRole,
-  retireVersion
+  retireVersion,
+  setTemplateDebtTerms,
+  setTemplateShareTerms
 } from '../../../src/features/library'
 import type { Operation } from '../../../src/platform/operation'
 import type { Viewer } from '../../../src/platform/viewer'
@@ -110,7 +112,10 @@ async function makeDraftWithRole(sbuId: string): Promise<string> {
       perMille: null,
       base: null,
       weight: null,
-      position: 0
+      position: 0,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     },
     operation()
   )
@@ -396,5 +401,320 @@ describe('操作记录', () => {
     expect(actions).toContain('library.template.draft')
     expect(actions).toContain('library.role.add')
     expect(actions).toContain('library.template.publish')
+  })
+})
+
+describe('模板带上三类投资权益（DR-055 到 DR-057）', () => {
+  const NO_EQUITY = '还没有哪个角色持股：项目的资产和剩余利益没有归属。'
+  const DEBT = { annualRateBp: 800, periodsPerYear: 12, periods: 24, method: 'equal_principal' } as const
+
+  /** 给草稿加一个分配段的角色，一份带什么由调用的人定。 */
+  async function addCapitalRole(
+    versionId: string,
+    name: string,
+    rights: { lends: boolean; shareUnits: number; equityUnits: number }
+  ): Promise<Awaited<ReturnType<typeof addRole>>> {
+    return await addRole(
+      database,
+      staff,
+      versionId,
+      {
+        name,
+        category: 'capital',
+        reward: 'equity',
+        stage: 'distribution',
+        priority: 40,
+        basis: '按出资',
+        contribution: '出资',
+        benefit: '照权益拿钱',
+        amountCents: null,
+        perMille: null,
+        base: null,
+        weight: null,
+        position: 1,
+        ...rights
+      },
+      operation()
+    )
+  }
+
+  /** 库里这一版的条款那一行；没有就是 null。 */
+  async function termsRow(versionId: string): Promise<Record<string, unknown> | null> {
+    return await database
+      .prepare(`SELECT * FROM template_capital_terms WHERE template_version_id = ?`)
+      .bind(versionId)
+      .first<Record<string, unknown>>()
+  }
+
+  it('一个角色都没给权益时，两组条款是空的，并且提醒还没有人持股', async () => {
+    const { sbuId } = await makeTree('cap-empty')
+    const versionId = await makeDraftWithRole(sbuId)
+
+    const detail = await getTemplateDetail(database, versionId)
+    expect(detail?.content.roles[0]).toMatchObject({ lends: false, shareUnits: 0, equityUnits: 0 })
+    expect(detail?.content.capital).toEqual({ debt: null, share: null, blockers: [NO_EQUITY] })
+    // 没定过条款，库里就没有这一行。
+    expect(await termsRow(versionId)).toBeNull()
+  })
+
+  it('角色的一份带收入分成和股权，存进去再取出来是原样；条款没定时说得出差什么', async () => {
+    const { sbuId } = await makeTree('cap-rights')
+    const versionId = await makeDraftWithRole(sbuId)
+    expect(
+      (await addCapitalRole(versionId, '投资人', { lends: false, shareUnits: 1, equityUnits: 2 })).status
+    ).toBe('done')
+
+    const before = await getTemplateDetail(database, versionId)
+    const investor = before?.content.roles.find((role) => role.name === '投资人')
+    expect(investor).toMatchObject({ lends: false, shareUnits: 1, equityUnits: 2 })
+    // 有人持股了，只差收入分成的条款。
+    expect(before?.content.capital.blockers).toEqual([
+      '「投资人」带收入分成，但项目还没有定收入分成的条款（合计比例、总份数）。'
+    ])
+
+    expect(
+      (
+        await setTemplateShareTerms(
+          database,
+          staff,
+          versionId,
+          { perMille: 262, totalUnits: 100 },
+          operation()
+        )
+      ).status
+    ).toBe('done')
+    const after = await getTemplateDetail(database, versionId)
+    expect(after?.content.capital).toEqual({
+      debt: null,
+      share: { perMille: 262, totalUnits: 100 },
+      blockers: []
+    })
+  })
+
+  it('借款的角色要等债权条款定下来才说得通', async () => {
+    const { sbuId } = await makeTree('cap-lender')
+    const versionId = await makeDraftWithRole(sbuId)
+    expect(
+      (await addCapitalRole(versionId, '出借人', { lends: true, shareUnits: 0, equityUnits: 0 })).status
+    ).toBe('done')
+    expect(
+      (await addCapitalRole(versionId, '股东', { lends: false, shareUnits: 0, equityUnits: 1 })).status
+    ).toBe('done')
+
+    const before = await getTemplateDetail(database, versionId)
+    expect(before?.content.roles.find((role) => role.name === '出借人')?.lends).toBe(true)
+    expect(before?.content.capital.blockers).toEqual([
+      '「出借人」是债权，但项目还没有定债权的条款（利率、期数、还法）。'
+    ])
+
+    expect((await setTemplateDebtTerms(database, staff, versionId, DEBT, operation())).status).toBe('done')
+    const after = await getTemplateDetail(database, versionId)
+    expect(after?.content.capital).toEqual({ debt: DEBT, share: null, blockers: [] })
+  })
+
+  it('债权不能和收入分成、股权合在同一份里：说明原因，角色没有加进去', async () => {
+    const { sbuId } = await makeTree('cap-conflict')
+    const versionId = await makeDraftWithRole(sbuId)
+
+    expect(
+      (await addCapitalRole(versionId, '又借又分', { lends: true, shareUnits: 1, equityUnits: 0 })).status
+    ).toBe('rights_conflict')
+    expect(
+      (await addCapitalRole(versionId, '又借又持股', { lends: true, shareUnits: 0, equityUnits: 1 })).status
+    ).toBe('rights_conflict')
+    const detail = await getTemplateDetail(database, versionId)
+    expect(detail?.content.roles.map((role) => role.name)).toEqual(['店长'])
+  })
+
+  it('绕过业务层直接往库里写一份又借又持股的角色，数据库也不收', async () => {
+    const { sbuId } = await makeTree('cap-conflict-db')
+    const versionId = await makeDraftWithRole(sbuId)
+    await expect(
+      database
+        .prepare(`UPDATE template_roles SET lends = 1, equity_units = 1 WHERE template_version_id = ?`)
+        .bind(versionId)
+        .run()
+    ).rejects.toThrow()
+  })
+
+  it('两组条款各自能定、能改、能清空，互不影响', async () => {
+    const { sbuId } = await makeTree('cap-terms')
+    const versionId = await makeDraftWithRole(sbuId)
+
+    expect((await setTemplateDebtTerms(database, staff, versionId, DEBT, operation())).status).toBe('done')
+    expect(
+      (
+        await setTemplateShareTerms(
+          database,
+          staff,
+          versionId,
+          { perMille: 288, totalUnits: 50 },
+          operation()
+        )
+      ).status
+    ).toBe('done')
+    expect((await getTemplateDetail(database, versionId))?.content.capital).toMatchObject({
+      debt: DEBT,
+      share: { perMille: 288, totalUnits: 50 }
+    })
+
+    // 改债权，收入分成不动。
+    const changed = { annualRateBp: 650, periodsPerYear: 4, periods: 8, method: 'bullet' } as const
+    expect((await setTemplateDebtTerms(database, staff, versionId, changed, operation())).status).toBe('done')
+    expect((await getTemplateDetail(database, versionId))?.content.capital).toMatchObject({
+      debt: changed,
+      share: { perMille: 288, totalUnits: 50 }
+    })
+
+    // 清空债权，收入分成还在。
+    expect((await setTemplateDebtTerms(database, staff, versionId, null, operation())).status).toBe('done')
+    expect((await getTemplateDetail(database, versionId))?.content.capital).toMatchObject({
+      debt: null,
+      share: { perMille: 288, totalUnits: 50 }
+    })
+
+    // 再清空收入分成，两类都没有了。
+    expect((await setTemplateShareTerms(database, staff, versionId, null, operation())).status).toBe('done')
+    expect((await getTemplateDetail(database, versionId))?.content.capital).toMatchObject({
+      debt: null,
+      share: null
+    })
+  })
+
+  it('债权的四项只填一半、收入分成只填一项，数据库不收', async () => {
+    const { sbuId } = await makeTree('cap-half')
+    const versionId = await makeDraftWithRole(sbuId)
+    await expect(
+      database
+        .prepare(`INSERT INTO template_capital_terms (template_version_id, debt_rate_bp) VALUES (?, 800)`)
+        .bind(versionId)
+        .run()
+    ).rejects.toThrow()
+    await expect(
+      database
+        .prepare(`INSERT INTO template_capital_terms (template_version_id, share_per_mille) VALUES (?, 100)`)
+        .bind(versionId)
+        .run()
+    ).rejects.toThrow()
+    expect(await termsRow(versionId)).toBeNull()
+  })
+
+  it('版本不存在时说找不到', async () => {
+    const missing = '00000000-0000-4000-8000-000000000000'
+    expect((await setTemplateDebtTerms(database, staff, missing, DEBT, operation())).status).toBe('not_found')
+    expect(
+      (await setTemplateShareTerms(database, staff, missing, { perMille: 100, totalUnits: 10 }, operation()))
+        .status
+    ).toBe('not_found')
+  })
+
+  it('发布之后条款改不动、清不掉，前台的店型页看得到它', async () => {
+    const { sbuId } = await makeTree('cap-frozen')
+    const versionId = await makeDraftWithRole(sbuId)
+    await addCapitalRole(versionId, '投资人', { lends: false, shareUnits: 1, equityUnits: 1 })
+    await setTemplateShareTerms(database, staff, versionId, { perMille: 262, totalUnits: 100 }, operation())
+    expect((await publishDraft(database, staff, versionId, operation())).status).toBe('done')
+
+    expect((await setTemplateDebtTerms(database, staff, versionId, DEBT, operation())).status).toBe(
+      'not_draft'
+    )
+    expect((await setTemplateShareTerms(database, staff, versionId, null, operation())).status).toBe(
+      'not_draft'
+    )
+    expect(
+      (await addCapitalRole(versionId, '事后加的', { lends: false, shareUnits: 0, equityUnits: 1 })).status
+    ).toBe('not_draft')
+
+    const view = await getSbu(database, sbuId)
+    expect(view?.current?.capital).toEqual({
+      debt: null,
+      share: { perMille: 262, totalUnits: 100 },
+      blockers: []
+    })
+    expect(view?.current?.roles.find((role) => role.name === '投资人')).toMatchObject({
+      shareUnits: 1,
+      equityUnits: 1
+    })
+  })
+
+  it('绕过业务层直接改、删、补已发布版本的条款，数据库也不让', async () => {
+    const { sbuId } = await makeTree('cap-frozen-db')
+    const withTerms = await makeDraftWithRole(sbuId)
+    await setTemplateShareTerms(database, staff, withTerms, { perMille: 262, totalUnits: 100 }, operation())
+    await publishDraft(database, staff, withTerms, operation())
+
+    await expect(
+      database
+        .prepare(`UPDATE template_capital_terms SET share_per_mille = 900 WHERE template_version_id = ?`)
+        .bind(withTerms)
+        .run()
+    ).rejects.toThrow(/template content changes only while draft/)
+    await expect(
+      database
+        .prepare(`DELETE FROM template_capital_terms WHERE template_version_id = ?`)
+        .bind(withTerms)
+        .run()
+    ).rejects.toThrow(/template content changes only while draft/)
+    expect(await termsRow(withTerms)).toMatchObject({ share_per_mille: 262, share_total_units: 100 })
+
+    // 发布时没有条款的版本，事后也补不进去。
+    const other = await makeTree('cap-frozen-db2')
+    const withoutTerms = await makeDraftWithRole(other.sbuId)
+    await publishDraft(database, staff, withoutTerms, operation())
+    await expect(
+      database
+        .prepare(
+          `INSERT INTO template_capital_terms (template_version_id, share_per_mille, share_total_units)
+           VALUES (?, 100, 10)`
+        )
+        .bind(withoutTerms)
+        .run()
+    ).rejects.toThrow(/template content changes only while draft/)
+    expect(await termsRow(withoutTerms)).toBeNull()
+  })
+
+  it('丢弃草稿时，条款跟着一起没了', async () => {
+    const { sbuId } = await makeTree('cap-discard')
+    const versionId = await makeDraftWithRole(sbuId)
+    await setTemplateDebtTerms(database, staff, versionId, DEBT, operation())
+    expect(await termsRow(versionId)).not.toBeNull()
+
+    expect((await discardDraft(database, staff, versionId, operation())).status).toBe('done')
+    expect(await getTemplateDetail(database, versionId)).toBeNull()
+    expect(await termsRow(versionId)).toBeNull()
+  })
+
+  it('定条款、清条款各留一条操作记录，写得清定成了什么', async () => {
+    const { sbuId } = await makeTree('cap-audit')
+    const versionId = await makeDraftWithRole(sbuId)
+    await setTemplateDebtTerms(database, staff, versionId, DEBT, operation())
+    await setTemplateShareTerms(database, staff, versionId, { perMille: 262, totalUnits: 100 }, operation())
+    await setTemplateShareTerms(database, staff, versionId, null, operation())
+
+    const rows = await database
+      .prepare(
+        `SELECT action, detail FROM audit_logs
+          WHERE target_id = ? AND action LIKE 'library.capital.%' ORDER BY occurred_at`
+      )
+      .bind(versionId)
+      .all<{ action: string; detail: string }>()
+    expect(rows.results.map((row) => row.action)).toEqual([
+      'library.capital.debt',
+      'library.capital.share',
+      'library.capital.share'
+    ])
+    expect(JSON.parse(rows.results[0]?.detail ?? '{}')).toEqual({
+      set: true,
+      annualRateBp: 800,
+      periodsPerYear: 12,
+      periods: 24,
+      method: 'equal_principal'
+    })
+    expect(JSON.parse(rows.results[1]?.detail ?? '{}')).toEqual({ set: true, perMille: 262, totalUnits: 100 })
+    expect(JSON.parse(rows.results[2]?.detail ?? '{}')).toEqual({
+      set: false,
+      perMille: null,
+      totalUnits: null
+    })
   })
 })

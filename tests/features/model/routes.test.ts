@@ -143,7 +143,10 @@ beforeAll(async () => {
       perMille: null,
       base: null,
       weight: null,
-      position: 0
+      position: 0,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     },
     operation()
   )
@@ -1120,7 +1123,10 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
         perMille: null,
         base: null,
         weight: null,
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       },
       operation()
     )
@@ -1139,7 +1145,10 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
         perMille: 200,
         base: 'distributable',
         weight: null,
-        position: 1
+        position: 1,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       },
       operation()
     )
@@ -1158,7 +1167,10 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
         perMille: null,
         base: null,
         weight: 3,
-        position: 2
+        position: 2,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       },
       operation()
     )
