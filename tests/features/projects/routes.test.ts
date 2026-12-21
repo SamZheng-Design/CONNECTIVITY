@@ -424,7 +424,10 @@ describe('POST /p/:projectId/advance 推进阶段', () => {
         benefit: '按约定拿',
         basis: '线下谈定的条款',
         origin: 'added',
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     ])
     const role = await database
@@ -621,7 +624,10 @@ describe('邀请带角色意向', () => {
         benefit: '按约定拿',
         basis: '线下谈定的条款',
         origin: 'added',
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     ])
     const row = await database

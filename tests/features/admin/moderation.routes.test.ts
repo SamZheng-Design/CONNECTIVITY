@@ -76,7 +76,10 @@ async function openFunding(projectId: string, cookie: string): Promise<void> {
       benefit: '分剩余',
       basis: '线下谈定',
       origin: 'added',
-      position: 0
+      position: 0,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     })
   ])
   const role = await database

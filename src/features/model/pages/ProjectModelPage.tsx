@@ -11,6 +11,9 @@
  * 两本账在页面上也必须分开摆，不能混成一张表——
  * 混在一起的那一刻，「这门生意行不行」和「我能拿多少」就分不清了。
  *
+ * 再往下是「投资权益」：债权和收入分成的条款、每个角色的一份带着什么。
+ * 这一栏现在只记录，结算还没有照它算——页面上写明了这一点。
+ *
  * 改得了的人（发起方）在三张表上都看得到「改」和「删除」：
  * 套用来的模型不是定死的，抄过来之后就是这个项目自己的（DR-049）。
  */
@@ -31,6 +34,7 @@ import { Tag } from '../../../design/ui/Tag'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { BuildForms } from '../components/BuildForms'
+import { CapitalPanel } from '../components/CapitalPanel'
 import { ParameterList } from '../components/ParameterList'
 import { QuantityPanel } from '../components/QuantityPanel'
 import { RoleList } from '../components/RoleList'
@@ -61,6 +65,9 @@ type ProjectModelPageProps = {
     removeParameter: string
     setRole: string
     removeRole: string
+    setRoleRights: string
+    setDebtTerms: string
+    setShareTerms: string
   }
   view: ProjectModelView
   /** 可以套用的模型。只在空项目、而且访问者改得了时才用得上。 */
@@ -119,6 +126,15 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
     : undefined
   const roleEdit = view.editable
     ? { setPath: props.paths.setRole, removePath: props.paths.removeRole, errors }
+    : undefined
+  const capitalEdit = view.editable
+    ? {
+        setRoleRightsPath: props.paths.setRoleRights,
+        setDebtTermsPath: props.paths.setDebtTerms,
+        setShareTermsPath: props.paths.setShareTerms,
+        errors,
+        values: props.values ?? {}
+      }
     : undefined
 
   return (
@@ -264,6 +280,16 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
                   <RoleList roles={view.roles} edit={roleEdit} />
                 </div>
               </div>
+            </Section>
+          </div>
+
+          <div>
+            <Section
+              id="capital"
+              title="投资权益"
+              description="出钱的人换到的是哪一类权益：债权、收入分成，还是股权。三类可选，可以合并持有；同一类的条款对每个人都一样。"
+            >
+              <CapitalPanel capital={view.capital} roles={view.roles} edit={capitalEdit} />
             </Section>
           </div>
         </>

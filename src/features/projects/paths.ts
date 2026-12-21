@@ -35,6 +35,12 @@ export const PROJECT_PATHS = {
   setRole: (projectId: string): string => `/p/${projectId}/model/roles/set`,
   /** 删一个角色（提交表单）。已经有人承担的删不掉。 */
   removeRole: (projectId: string): string => `/p/${projectId}/model/roles/remove`,
+  /** 改一个角色的一份带着什么投资权益：是不是借款、带几份收入分成、带几股。 */
+  setRoleRights: (projectId: string): string => `/p/${projectId}/model/roles/rights`,
+  /** 定下（或者取消）项目的债权条款。 */
+  setDebtTerms: (projectId: string): string => `/p/${projectId}/model/capital/debt`,
+  /** 定下（或者取消）项目的收入分成条款。 */
+  setShareTerms: (projectId: string): string => `/p/${projectId}/model/capital/share`,
   /**
    * 项目页 · 各方：每个角色这一项总共多少钱，由谁分担、各自分到多少。
    *

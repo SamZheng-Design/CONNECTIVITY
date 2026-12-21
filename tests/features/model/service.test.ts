@@ -28,8 +28,11 @@ import {
   getModel,
   removeParameter,
   removeRole,
+  setDebtTerms,
   setParameterAmount,
-  setQuantity
+  setQuantity,
+  setRoleRights,
+  setShareTerms
 } from '../../../src/features/model'
 import {
   insertParameterStatement,
@@ -424,7 +427,10 @@ describe('两本账分开（核心规则 R4）', () => {
         benefit: '每月收租',
         basis: '每月固定',
         origin: 'added',
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       }),
       insertRoleStatement(database, projectId, {
         name: '经营方',
@@ -440,7 +446,10 @@ describe('两本账分开（核心规则 R4）', () => {
         benefit: '分剩下的',
         basis: '剩余',
         origin: 'added',
-        position: 1
+        position: 1,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     ])
 
@@ -470,7 +479,10 @@ describe('两本账分开（核心规则 R4）', () => {
         benefit: '每月收租',
         basis: '每月固定 129,600 元',
         origin: 'added',
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     ])
     const model = await getModel(database, projectId)
@@ -625,7 +637,10 @@ describe('删一个角色', () => {
         benefit: '拿钱',
         basis: '固定',
         origin: 'added',
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     ])
     const before = await getModel(database, projectId)
@@ -875,5 +890,304 @@ describe('项目不在、或者已经终止时，一律写不进去', () => {
       .bind(GONE)
       .first<{ n: number }>()
     expect(audit?.n).toBe(1)
+  })
+})
+
+describe('三类投资权益：角色的一份带什么，项目的两组条款（DR-052 到 DR-056）', () => {
+  const NO_EQUITY = '还没有哪个角色持股：项目的资产和剩余利益没有归属。'
+  const DEBT = { annualRateBp: 800, periodsPerYear: 12, periods: 24, method: 'equal_principal' as const }
+  /** 一个不存在的项目编号。 */
+  const GONE = '00000000-0000-4000-8000-000000000001'
+
+  /** 建一个项目，加一个分配段的角色，返回项目和角色的编号。 */
+  async function projectWithRole(
+    name: string,
+    roleName = '投资人'
+  ): Promise<{ projectId: string; roleId: string }> {
+    const projectId = await newProject(name)
+    const actor = await newPerson()
+    const added = await addRoleToProject(
+      database,
+      actor,
+      projectId,
+      {
+        name: roleName,
+        category: 'capital',
+        stage: 'distribution',
+        reward: 'residual',
+        amountCents: null,
+        perMille: null,
+        base: null,
+        weight: 1,
+        priority: 40,
+        contribution: '出资',
+        benefit: '分红',
+        basis: ''
+      },
+      operation()
+    )
+    expect(added.status).toBe('done')
+    const model = await getModel(database, projectId)
+    return { projectId, roleId: model.roles[0]?.id ?? '' }
+  }
+
+  it('新加的角色三项都不带；一个持股的角色都没有时，说清差什么', async () => {
+    const { projectId } = await projectWithRole('新角色不带权益')
+    const model = await getModel(database, projectId)
+    expect(model.roles[0]).toMatchObject({ lends: false, shareUnits: 0, equityUnits: 0 })
+    expect(model.capital).toEqual({ debt: null, share: null, blockers: [NO_EQUITY] })
+  })
+
+  it('一份投资同时带收入分成和股权：既是股东，又有一份收入分成（DR-055）', async () => {
+    const { projectId, roleId } = await projectWithRole('股东兼收入分成')
+    const actor = await newPerson()
+    expect(
+      (await setShareTerms(database, actor, projectId, { perMille: 100, totalUnits: 50 }, operation())).status
+    ).toBe('done')
+    expect(
+      (
+        await setRoleRights(
+          database,
+          actor,
+          projectId,
+          roleId,
+          { lends: false, shareUnits: 1, equityUnits: 2 },
+          operation()
+        )
+      ).status
+    ).toBe('done')
+
+    const model = await getModel(database, projectId)
+    expect(model.roles[0]).toMatchObject({ lends: false, shareUnits: 1, equityUnits: 2 })
+    expect(model.capital).toEqual({ debt: null, share: { perMille: 100, totalUnits: 50 }, blockers: [] })
+  })
+
+  it('带了收入分成、项目却没定收入分成的条款：指出是哪个角色、差哪一组', async () => {
+    const { projectId, roleId } = await projectWithRole('带分成没条款')
+    const actor = await newPerson()
+    await setRoleRights(
+      database,
+      actor,
+      projectId,
+      roleId,
+      { lends: false, shareUnits: 1, equityUnits: 1 },
+      operation()
+    )
+    expect((await getModel(database, projectId)).capital.blockers).toEqual([
+      '「投资人」带收入分成，但项目还没有定收入分成的条款（合计比例、总份数）。'
+    ])
+  })
+
+  it('债权：定了条款才算得了；取消条款之后，借款的角色被指出来', async () => {
+    const { projectId, roleId } = await projectWithRole('债权的条款', '债权人')
+    const actor = await newPerson()
+    expect((await setDebtTerms(database, actor, projectId, DEBT, operation())).status).toBe('done')
+    expect(
+      (
+        await setRoleRights(
+          database,
+          actor,
+          projectId,
+          roleId,
+          { lends: true, shareUnits: 0, equityUnits: 0 },
+          operation()
+        )
+      ).status
+    ).toBe('done')
+    const set = await getModel(database, projectId)
+    expect(set.roles[0]?.lends).toBe(true)
+    expect(set.capital.debt).toEqual(DEBT)
+    // 只有债权人、没有股东：项目的资产没有归属。
+    expect(set.capital.blockers).toEqual([NO_EQUITY])
+
+    expect((await setDebtTerms(database, actor, projectId, null, operation())).status).toBe('done')
+    const cleared = await getModel(database, projectId)
+    expect(cleared.capital.debt).toBeNull()
+    expect(cleared.capital.blockers).toEqual([
+      '「债权人」是债权，但项目还没有定债权的条款（利率、期数、还法）。',
+      NO_EQUITY
+    ])
+  })
+
+  it('两组条款各管各的：改一组不动另一组；取消的是一组，不是整行', async () => {
+    const { projectId } = await projectWithRole('两组条款各管各的')
+    const actor = await newPerson()
+    await setDebtTerms(database, actor, projectId, DEBT, operation())
+    await setShareTerms(database, actor, projectId, { perMille: 250, totalUnits: 100 }, operation())
+    // 再定一次是改这一组，不是另开一组。
+    await setDebtTerms(
+      database,
+      actor,
+      projectId,
+      { ...DEBT, annualRateBp: 650, method: 'bullet' },
+      operation()
+    )
+
+    const both = (await getModel(database, projectId)).capital
+    expect(both.debt).toEqual({ ...DEBT, annualRateBp: 650, method: 'bullet' })
+    expect(both.share).toEqual({ perMille: 250, totalUnits: 100 })
+
+    await setShareTerms(database, actor, projectId, null, operation())
+    const left = (await getModel(database, projectId)).capital
+    expect(left.debt).toEqual({ ...DEBT, annualRateBp: 650, method: 'bullet' })
+    expect(left.share).toBeNull()
+
+    const rows = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_capital_terms WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(rows?.n).toBe(1)
+  })
+
+  it('债权不和收入分成、股权合在同一份里：服务先拦，数据库兜底（DR-056）', async () => {
+    const { projectId, roleId } = await projectWithRole('债权不合并')
+    const actor = await newPerson()
+    for (const rights of [
+      { lends: true, shareUnits: 1, equityUnits: 0 },
+      { lends: true, shareUnits: 0, equityUnits: 1 }
+    ]) {
+      expect((await setRoleRights(database, actor, projectId, roleId, rights, operation())).status).toBe(
+        'rights_conflict'
+      )
+    }
+    expect((await getModel(database, projectId)).roles[0]).toMatchObject({
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
+    })
+    // 绕过服务直接写库，建表的 CHECK 也不让。
+    await expect(
+      database.prepare(`UPDATE project_roles SET lends = 1, equity_units = 1 WHERE id = ?`).bind(roleId).run()
+    ).rejects.toThrow(/CHECK/)
+  })
+
+  it('条款的表：只填一半的写不进去；这一行删不掉', async () => {
+    const { projectId } = await projectWithRole('条款的约束')
+    const actor = await newPerson()
+    await setShareTerms(database, actor, projectId, { perMille: 100, totalUnits: 10 }, operation())
+    // 债权的四项同有同无：只有利率、没有期数的条款算不出还款计划。
+    await expect(
+      database
+        .prepare(`UPDATE project_capital_terms SET debt_rate_bp = 800 WHERE project_id = ?`)
+        .bind(projectId)
+        .run()
+    ).rejects.toThrow(/CHECK/)
+    // 收入分成的两项同有同无。
+    await expect(
+      database
+        .prepare(`UPDATE project_capital_terms SET share_total_units = NULL WHERE project_id = ?`)
+        .bind(projectId)
+        .run()
+    ).rejects.toThrow(/CHECK/)
+    await expect(
+      database.prepare(`DELETE FROM project_capital_terms WHERE project_id = ?`).bind(projectId).run()
+    ).rejects.toThrow(/cleared, never deleted/)
+  })
+
+  it('套用来的角色不按模板的收益形式猜权益；改过之后标成「已修改」', async () => {
+    const projectId = await newProject('套用不猜权益')
+    const detail = await getTemplateDetail(database, templateVersionId)
+    await database.batch(applyTemplateStatements(database, projectId, detail?.content ?? EMPTY_CONTENT))
+    const before = await getModel(database, projectId)
+    expect(before.roles.length).toBeGreaterThan(0)
+    for (const role of before.roles) {
+      expect(role).toMatchObject({ lends: false, shareUnits: 0, equityUnits: 0 })
+    }
+
+    const roleId = before.roles[0]?.id ?? ''
+    const actor = await newPerson()
+    await setRoleRights(
+      database,
+      actor,
+      projectId,
+      roleId,
+      { lends: false, shareUnits: 0, equityUnits: 3 },
+      operation()
+    )
+    const row = await database
+      .prepare(`SELECT origin, equity_units FROM project_roles WHERE id = ?`)
+      .bind(roleId)
+      .first<{ origin: string; equity_units: number }>()
+    expect(row).toEqual({ origin: 'modified', equity_units: 3 })
+  })
+
+  it('每次写入都留下一条操作记录', async () => {
+    const { projectId, roleId } = await projectWithRole('权益留记录')
+    const actor = await newPerson()
+    await setDebtTerms(database, actor, projectId, DEBT, operation())
+    await setShareTerms(database, actor, projectId, { perMille: 100, totalUnits: 10 }, operation())
+    await setRoleRights(
+      database,
+      actor,
+      projectId,
+      roleId,
+      { lends: false, shareUnits: 1, equityUnits: 1 },
+      operation()
+    )
+    const rows = await database
+      .prepare(
+        `SELECT action FROM audit_logs
+          WHERE target_id = ? AND action IN ('project.capital.debt', 'project.capital.share', 'project.role.rights')
+          ORDER BY action`
+      )
+      .bind(projectId)
+      .all<{ action: string }>()
+    expect(rows.results.map((row) => row.action)).toEqual([
+      'project.capital.debt',
+      'project.capital.share',
+      'project.role.rights'
+    ])
+  })
+
+  it('项目不在、角色不在、项目已经终止：三样都写不进去', async () => {
+    const actor = await newPerson()
+    expect((await setDebtTerms(database, actor, GONE, DEBT, operation())).status).toBe('not_found')
+    expect(
+      (await setShareTerms(database, actor, GONE, { perMille: 100, totalUnits: 10 }, operation())).status
+    ).toBe('not_found')
+
+    const { projectId, roleId } = await projectWithRole('终止之后权益改不动')
+    expect(
+      (
+        await setRoleRights(
+          database,
+          actor,
+          projectId,
+          newId(),
+          { lends: false, shareUnits: 0, equityUnits: 1 },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+
+    await database
+      .prepare(
+        `UPDATE projects
+            SET stage = 'terminated', terminated_reason = '测试用', published_at = '2026-12-18T00:00:00.000Z'
+          WHERE id = ?`
+      )
+      .bind(projectId)
+      .run()
+    expect((await setDebtTerms(database, actor, projectId, DEBT, operation())).status).toBe('not_found')
+    expect(
+      (await setShareTerms(database, actor, projectId, { perMille: 100, totalUnits: 10 }, operation())).status
+    ).toBe('not_found')
+    expect(
+      (
+        await setRoleRights(
+          database,
+          actor,
+          projectId,
+          roleId,
+          { lends: false, shareUnits: 0, equityUnits: 1 },
+          operation()
+        )
+      ).status
+    ).toBe('not_found')
+    const terms = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_capital_terms WHERE project_id IN (?, ?)`)
+      .bind(projectId, GONE)
+      .first<{ n: number }>()
+    expect(terms?.n).toBe(0)
   })
 })

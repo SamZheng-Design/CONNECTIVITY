@@ -1,6 +1,6 @@
 /**
- * 项目模型的数据库访问。三张表的 SQL 在这里：
- * project_quantities、project_parameters、project_roles。
+ * 项目模型的数据库访问。四张表的 SQL 在这里：
+ * project_quantities、project_parameters、project_roles、project_capital_terms。
  *
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 service.ts）；算账本身（见 src/domain/model、src/domain/terms）。
@@ -68,6 +68,31 @@ export type RoleRow = {
   benefit: string
   basis: string
   origin: string
+  /**
+   * 这个角色的一份带着什么投资权益（迁移 0024，规则见 src/domain/terms/rights.ts）。
+   * lends 是 0 或 1；另外两项是每一份带几份收入分成、带几股，0 就是不带。
+   */
+  lends: number
+  share_units: number
+  equity_units: number
+}
+
+/** 还本的方式。和建表时的 CHECK 是同一套词（迁移 0024）。 */
+export type RepaymentMethodValue = 'bullet' | 'equal_principal'
+
+/**
+ * 项目一级的两组条款：债权、收入分成。一个项目一行。
+ * 债权的四项同有同无，收入分成的两项同有同无（建表的 CHECK 钉着）。
+ */
+export type CapitalTermsRow = {
+  project_id: string
+  debt_rate_bp: number | null
+  debt_periods_per_year: number | null
+  debt_periods: number | null
+  debt_method: RepaymentMethodValue | null
+  share_per_mille: number | null
+  share_total_units: number | null
+  updated_at: string
 }
 
 // ---------------------------------------------------------------- 读
@@ -100,6 +125,17 @@ export async function listRoles(database: D1Database, projectId: string): Promis
     .bind(projectId)
     .all<RoleRow>()
   return result.results
+}
+
+/** 一个项目的债权条款和收入分成条款。两类都还没定过时返回 null。 */
+export async function findCapitalTerms(
+  database: D1Database,
+  projectId: string
+): Promise<CapitalTermsRow | null> {
+  return await database
+    .prepare(`SELECT * FROM project_capital_terms WHERE project_id = ?`)
+    .bind(projectId)
+    .first<CapitalTermsRow>()
 }
 
 // ---------------------------------------------------------------- 写
@@ -284,6 +320,10 @@ export type RoleInput = {
   basis: string
   origin: string
   position: number
+  /** 这个角色的一份带着什么投资权益。 */
+  lends: boolean
+  shareUnits: number
+  equityUnits: number
 }
 
 /** 加一个角色。这里不写谁承担它：角色可以先于人存在。 */
@@ -296,8 +336,9 @@ export function insertRoleStatement(
     .prepare(
       `INSERT INTO project_roles
          (id, project_id, position, name, category, stage, reward, amount_cents,
-          per_mille, base, weight, priority, contribution, benefit, basis, origin)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          per_mille, base, weight, priority, contribution, benefit, basis, origin,
+          lends, share_units, equity_units)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
     )
     .bind(
@@ -317,6 +358,9 @@ export function insertRoleStatement(
       input.benefit,
       input.basis,
       input.origin,
+      input.lends ? 1 : 0,
+      input.shareUnits,
+      input.equityUnits,
       projectId
     )
 }
@@ -366,4 +410,102 @@ export function deleteRoleStatement(
           AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
     )
     .bind(roleId, projectId, projectId)
+}
+
+/** 一个角色的一份带着什么投资权益。 */
+export type RoleRightsInput = {
+  lends: boolean
+  shareUnits: number
+  equityUnits: number
+}
+
+/**
+ * 改一个角色的一份带着什么投资权益。
+ * 顺带把 origin 从「沿用模板」改成「已修改」，本来就是新增的保持新增。
+ */
+export function updateRoleRightsStatement(
+  database: D1Database,
+  projectId: string,
+  roleId: string,
+  rights: RoleRightsInput
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE project_roles
+          SET lends = ?, share_units = ?, equity_units = ?,
+              origin = CASE WHEN origin = 'added' THEN 'added' ELSE 'modified' END
+        WHERE id = ? AND project_id = ?
+          AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')`
+    )
+    .bind(rights.lends ? 1 : 0, rights.shareUnits, rights.equityUnits, roleId, projectId, projectId)
+}
+
+/** 债权的条款。 */
+export type DebtTermsInput = {
+  annualRateBp: number
+  periodsPerYear: number
+  periods: number
+  method: RepaymentMethodValue
+}
+
+/**
+ * 定下（或者清空）项目的债权条款。给 null 就是这个项目没有债权这一类。
+ *
+ * 一个项目只有一行，所以定第二次是改，不是再加一组：同类同权靠这张表的结构保证。
+ * 条件写在语句里：项目还在、没有终止。
+ */
+export function setDebtTermsStatement(
+  database: D1Database,
+  projectId: string,
+  terms: DebtTermsInput | null,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_capital_terms
+         (project_id, debt_rate_bp, debt_periods_per_year, debt_periods, debt_method, updated_at)
+       SELECT ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')
+       ON CONFLICT (project_id) DO UPDATE
+          SET debt_rate_bp = excluded.debt_rate_bp,
+              debt_periods_per_year = excluded.debt_periods_per_year,
+              debt_periods = excluded.debt_periods,
+              debt_method = excluded.debt_method,
+              updated_at = excluded.updated_at`
+    )
+    .bind(
+      projectId,
+      terms?.annualRateBp ?? null,
+      terms?.periodsPerYear ?? null,
+      terms?.periods ?? null,
+      terms?.method ?? null,
+      at,
+      projectId
+    )
+}
+
+/** 收入分成的条款。 */
+export type ShareTermsInput = {
+  perMille: number
+  totalUnits: number
+}
+
+/** 定下（或者清空）项目的收入分成条款。给 null 就是这个项目没有收入分成这一类。 */
+export function setShareTermsStatement(
+  database: D1Database,
+  projectId: string,
+  terms: ShareTermsInput | null,
+  at: string
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO project_capital_terms (project_id, share_per_mille, share_total_units, updated_at)
+       SELECT ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND stage <> 'terminated')
+       ON CONFLICT (project_id) DO UPDATE
+          SET share_per_mille = excluded.share_per_mille,
+              share_total_units = excluded.share_total_units,
+              updated_at = excluded.updated_at`
+    )
+    .bind(projectId, terms?.perMille ?? null, terms?.totalUnits ?? null, at, projectId)
 }

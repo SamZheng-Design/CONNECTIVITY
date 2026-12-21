@@ -73,6 +73,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       '每条参数标明来源，以及与抄来那一版的差异（沿用／已修改／新增）',
       '先算经营账、再算参与账，参与账引用一个确定的经营账版本（R4）',
       '试算：改一个量，跟着它变的收入和成本一起动',
+      '记下三类投资权益：角色的一份带什么（借款、几份收入分成、几股），项目的债权条款和收入分成条款各一组；结算还没有照它算',
       '由上传的资料生成参数草稿，经发起方确认后生效（还没做）'
     ],
     pages: [{ path: '/p/:projectId/model', name: '项目页 · 生意', access: '成员' }],
@@ -81,7 +82,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     dependsOn: ['projects', 'library', 'domain-model', 'domain-terms'],
     files: [
       { path: 'src/features/model/index.ts', role: '对外出口' },
-      { path: 'src/features/model/repo.ts', role: '量、参数、角色三张表的读写语句' },
+      { path: 'src/features/model/repo.ts', role: '量、参数、角色、投资权益条款四张表的读写语句' },
       {
         path: 'src/features/model/service.ts',
         role: 'apply 即复制；维护量与参数；把两本账算好交给页面'
@@ -99,7 +100,11 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       },
       { path: 'src/features/model/components/QuantityPanel.tsx', role: '规模：这个项目用什么描述自己' },
       { path: 'src/features/model/components/ParameterList.tsx', role: '经营账的参数，带出处和待补' },
-      { path: 'src/features/model/components/RoleList.tsx', role: '角色与条款，按结算的两段分开' }
+      { path: 'src/features/model/components/RoleList.tsx', role: '角色与条款，按结算的两段分开' },
+      {
+        path: 'src/features/model/components/CapitalPanel.tsx',
+        role: '三类投资权益：两组条款、每个角色的一份带什么、结构还差什么'
+      }
     ],
     tests: ['tests/features/model/service.test.ts', 'tests/features/model/routes.test.ts'],
     simulated: ['“资料转参数”先用预置结果，模型密钥恢复后改为真实调用']

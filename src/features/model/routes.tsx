@@ -12,6 +12,12 @@
  * POST /p/:projectId/model/parameters/remove   删一条参数
  * POST /p/:projectId/model/roles/set           改一个角色拿多少
  * POST /p/:projectId/model/roles/remove        删一个角色
+ * POST /p/:projectId/model/roles/rights        改一个角色的一份带着什么投资权益
+ * POST /p/:projectId/model/capital/debt        定下（或者取消）项目的债权条款
+ * POST /p/:projectId/model/capital/share       定下（或者取消）项目的收入分成条款
+ *
+ * 最后三条是三类投资权益的数据入口（docs/PRE-SETTING.md 第 4.5 节）。
+ * 现在只是把条款记下来，结算还没有照它算。
  *
  * 三条「加」是「自己从零搭」那条路：不依据任何模型，自己定规模、收支和各方条款。
  * 六条「改」和「删」两条路共用：套用来的模型不是定死的，抄过来之后就是这个项目自己的，
@@ -26,7 +32,7 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { isParameterFlow, isParameterSource } from '../../domain/model'
-import { isRewardKind, isSettlementStage } from '../../domain/terms'
+import { isRepaymentMethod, isRewardKind, isSettlementStage } from '../../domain/terms'
 import { loginRedirect } from '../auth'
 import { getTemplateDetail, isRoleCategory, listTemplateVersionsByStatus } from '../library'
 import { getProject, PROJECT_PATHS } from '../projects'
@@ -42,18 +48,22 @@ import { MODEL_FAILURES, resolveModelNotice } from './notices'
 import { ProjectModelPage } from './pages/ProjectModelPage'
 import type { ModelChoice } from './pages/ProjectModelPage'
 import {
+  annualRateSchema,
   basisSchema,
   firstMessage,
   moneyYuanSchema,
   parameterLabelSchema,
+  periodCountSchema,
   perMilleSchema,
   periodSchema,
   prioritySchema,
   quantityKeySchema,
   quantityLabelSchema,
   quantityValueSchema,
+  rightsUnitsSchema,
   roleNameSchema,
   termSchema,
+  totalUnitsSchema,
   unitSchema,
   weightSchema
 } from './schema'
@@ -66,9 +76,12 @@ import {
   removeParameter,
   removeQuantity,
   removeRole,
+  setDebtTerms,
   setParameterAmount,
   setQuantity,
-  setRoleNumber
+  setRoleNumber,
+  setRoleRights,
+  setShareTerms
 } from './service'
 import type { ModelWriteResult } from './service'
 
@@ -114,7 +127,10 @@ function pathsOf(projectId: string) {
     setParameter: PROJECT_PATHS.setParameter(projectId),
     removeParameter: PROJECT_PATHS.removeParameter(projectId),
     setRole: PROJECT_PATHS.setRole(projectId),
-    removeRole: PROJECT_PATHS.removeRole(projectId)
+    removeRole: PROJECT_PATHS.removeRole(projectId),
+    setRoleRights: PROJECT_PATHS.setRoleRights(projectId),
+    setDebtTerms: PROJECT_PATHS.setDebtTerms(projectId),
+    setShareTerms: PROJECT_PATHS.setShareTerms(projectId)
   }
 }
 
@@ -595,7 +611,17 @@ async function afterEdit(
   project: ProjectView,
   result: ModelWriteResult,
   success:
-    'quantity_set' | 'quantity_removed' | 'parameter_set' | 'parameter_removed' | 'role_set' | 'role_removed'
+    | 'quantity_set'
+    | 'quantity_removed'
+    | 'parameter_set'
+    | 'parameter_removed'
+    | 'role_set'
+    | 'role_removed'
+    | 'rights_set'
+    | 'debt_terms_set'
+    | 'debt_terms_cleared'
+    | 'share_terms_set'
+    | 'share_terms_cleared'
 ): Promise<Response> {
   if (result.status !== 'done') {
     return await renderModel(context, project, {
@@ -764,4 +790,147 @@ modelRoutes.post(PROJECT_PATHS.removeRole(':projectId'), async (context) => {
     operationOf(context)
   )
   return await afterEdit(context, opened.project, result, 'role_removed')
+})
+
+// ---------------------------------------------------------------- 三类投资权益
+
+/**
+ * 表单里那一栏是不是选了「取消这一类」。
+ * 定条款和取消条款共用一个地址：取消就是把这一组清空（一个项目只有一组，没有第二组可删）。
+ */
+function isClearing(form: (name: string) => string): boolean {
+  return form('clear') === 'on'
+}
+
+modelRoutes.post(PROJECT_PATHS.setRoleRights(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  const roleId = parseField(idSchema, form('roleId'))
+  if (!roleId.ok) {
+    throw notFoundError()
+  }
+  // 两栏都填错时只说第一栏：一次改一处。
+  const invalid = async (message: string): Promise<Response> =>
+    await renderModel(context, opened.project, {
+      notice: MODEL_FAILURES.invalid,
+      errors: { [`rights-${roleId.value}`]: message },
+      status: UNPROCESSABLE
+    })
+  const shareUnits = parseNumberField(rightsUnitsSchema, form('shareUnits'))
+  if (!shareUnits.ok) {
+    return await invalid(shareUnits.message)
+  }
+  const equityUnits = parseNumberField(rightsUnitsSchema, form('equityUnits'))
+  if (!equityUnits.ok) {
+    return await invalid(equityUnits.message)
+  }
+  const result = await setRoleRights(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    roleId.value,
+    { lends: form('lends') === 'on', shareUnits: shareUnits.value, equityUnits: equityUnits.value },
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'rights_set')
+})
+
+modelRoutes.post(PROJECT_PATHS.setDebtTerms(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  if (isClearing(form)) {
+    const cleared = await setDebtTerms(context.env.DB, opened.viewer, projectId, null, operationOf(context))
+    return await afterEdit(context, opened.project, cleared, 'debt_terms_cleared')
+  }
+
+  const rate = parseNumberField(annualRateSchema, form('debtRate'))
+  const periodsPerYear = parseNumberField(periodCountSchema, form('debtPeriodsPerYear'))
+  const periods = parseNumberField(periodCountSchema, form('debtPeriods'))
+  const method = form('debtMethod')
+  const errors: Record<string, string> = {}
+  if (!rate.ok) {
+    errors['debtRate'] = rate.message
+  }
+  if (!periodsPerYear.ok) {
+    errors['debtPeriodsPerYear'] = periodsPerYear.message
+  }
+  if (!periods.ok) {
+    errors['debtPeriods'] = periods.message
+  }
+  if (!isRepaymentMethod(method)) {
+    errors['debtMethod'] = '请选择怎么还本。'
+  }
+  if (!rate.ok || !periodsPerYear.ok || !periods.ok || !isRepaymentMethod(method)) {
+    return await renderModel(context, opened.project, {
+      notice: MODEL_FAILURES.invalid,
+      errors,
+      status: UNPROCESSABLE,
+      values: {
+        debtRate: form('debtRate'),
+        debtPeriodsPerYear: form('debtPeriodsPerYear'),
+        debtPeriods: form('debtPeriods'),
+        debtMethod: method
+      }
+    })
+  }
+  const result = await setDebtTerms(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    {
+      annualRateBp: rate.value,
+      periodsPerYear: periodsPerYear.value,
+      periods: periods.value,
+      method
+    },
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'debt_terms_set')
+})
+
+modelRoutes.post(PROJECT_PATHS.setShareTerms(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForEdit(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const form = await readForm(context)
+  if (isClearing(form)) {
+    const cleared = await setShareTerms(context.env.DB, opened.viewer, projectId, null, operationOf(context))
+    return await afterEdit(context, opened.project, cleared, 'share_terms_cleared')
+  }
+
+  const percent = parseNumberField(perMilleSchema, form('sharePercent'))
+  const totalUnits = parseNumberField(totalUnitsSchema, form('shareTotalUnits'))
+  const errors: Record<string, string> = {}
+  if (!percent.ok) {
+    errors['sharePercent'] = percent.message
+  }
+  if (!totalUnits.ok) {
+    errors['shareTotalUnits'] = totalUnits.message
+  }
+  if (!percent.ok || !totalUnits.ok) {
+    return await renderModel(context, opened.project, {
+      notice: MODEL_FAILURES.invalid,
+      errors,
+      status: UNPROCESSABLE,
+      values: { sharePercent: form('sharePercent'), shareTotalUnits: form('shareTotalUnits') }
+    })
+  }
+  const result = await setShareTerms(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    { perMille: percent.value, totalUnits: totalUnits.value },
+    operationOf(context)
+  )
+  return await afterEdit(context, opened.project, result, 'share_terms_set')
 })

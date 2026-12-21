@@ -18,11 +18,15 @@ export {
   removeParameter,
   removeQuantity,
   removeRole,
+  setDebtTerms,
   setParameterAmount,
   setQuantity,
-  setRoleNumber
+  setRoleNumber,
+  setRoleRights,
+  setShareTerms
 } from './service'
 export type {
+  CapitalView,
   ModelView,
   ModelWriteResult,
   NewParameter,
@@ -32,5 +36,6 @@ export type {
   ProjectModelView,
   QuantityView,
   RoleItemView,
+  RoleRightsChange,
   TemplateContent
 } from './service'

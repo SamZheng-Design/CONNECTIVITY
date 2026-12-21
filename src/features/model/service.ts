@@ -1,7 +1,8 @@
 /**
  * 项目模型的业务流程：量、参数、角色，以及 apply 一个模板。
  *
- * 负责：把模板抄一份进项目并记下出处；增、改、删项目自己的量、参数、角色；把算好的两本账整理成页面要的内容。
+ * 负责：把模板抄一份进项目并记下出处；增、改、删项目自己的量、参数、角色；
+ *       记下三类投资权益（角色的一份带什么、项目的债权条款和收入分成条款）；把算好的两本账整理成页面要的内容。
  * 不负责：算账本身（见 src/domain/model、src/domain/terms）；数据库语句（见 repo.ts）。
  *
  * 这一块的核心是一句话：**apply 是复制，不是引用**（docs/PRE-SETTING.md 第 1.2 节）。
@@ -9,10 +10,13 @@
  */
 import { calculateAccount } from '../../domain/model'
 import type { Account, AccountParameter, ParameterFlow, Quantities } from '../../domain/model'
-import { calculateParticipation } from '../../domain/terms'
+import { calculateParticipation, rightsBlockers } from '../../domain/terms'
 import type {
+  CapitalClasses,
+  DebtTerms,
   Participation,
   Participation_Account,
+  RepaymentMethod,
   RewardKind,
   RoleTerms,
   SettlementStage
@@ -27,17 +31,28 @@ import {
   deleteParameterStatement,
   deleteQuantityStatement,
   deleteRoleStatement,
+  findCapitalTerms,
   insertParameterStatement,
   insertQuantityStatement,
   insertRoleStatement,
   listParameters,
   listQuantities,
   listRoles,
+  setDebtTermsStatement,
+  setShareTermsStatement,
   updateParameterAmountStatement,
   updateQuantityValueStatement,
-  updateRoleNumberStatement
+  updateRoleNumberStatement,
+  updateRoleRightsStatement
 } from './repo'
-import type { ParameterRow, QuantityRow, RoleBaseValue, RoleCategoryValue, RoleRow } from './repo'
+import type {
+  CapitalTermsRow,
+  ParameterRow,
+  QuantityRow,
+  RoleBaseValue,
+  RoleCategoryValue,
+  RoleRow
+} from './repo'
 
 /** 一次写入的结果。 */
 export type ModelWriteResult =
@@ -48,6 +63,8 @@ export type ModelWriteResult =
   | { status: 'quantity_in_use' }
   /** 这个角色已经有人承担、发过邀请、开过募资或者挂在广场帖子上，删不掉。 */
   | { status: 'role_in_use' }
+  /** 债权不和收入分成、股权合在同一份投资里（DR-056）。 */
+  | { status: 'rights_conflict' }
 
 /** 页面上的一个量。 */
 export type QuantityView = {
@@ -95,6 +112,28 @@ export type RoleItemView = {
   contribution: string
   benefit: string
   basis: string
+  /**
+   * 这个角色的一份带着什么投资权益（docs/PRE-SETTING.md 第 4.5 节）。
+   * 三项都不带的是不参与分配的角色：场地、人工这些拿成本的。
+   */
+  lends: boolean
+  shareUnits: number
+  equityUnits: number
+}
+
+/**
+ * 这个项目的三类投资权益：债权和收入分成各一组条款，以及权益结构还差什么。
+ *
+ * **现在只是记下来，结算还没有照它算**——结算用的仍是角色上的收益形式。
+ * 切换在后面一步做（docs/WORKFLOW.md 积木记录里写着做到了哪一步）。
+ */
+export type CapitalView = {
+  /** 债权的条款。这个项目没有债权这一类时为 null。 */
+  debt: DebtTerms | null
+  /** 收入分成的条款。这个项目没有这一类时为 null。 */
+  share: { perMille: number; totalUnits: number } | null
+  /** 权益结构还差什么，逐条说清。为空就是说得通。 */
+  blockers: string[]
 }
 
 /** 项目页·生意要显示的全部内容。 */
@@ -106,6 +145,8 @@ export type ModelView = {
   account: Account
   /** 参与账：各方分多少。引用上面那份经营账（R4）。 */
   participation: Participation_Account
+  /** 三类投资权益：条款，以及结构还差什么。 */
+  capital: CapitalView
   /** 有没有标着「待补」的参数。有的话页面上要提醒。 */
   hasPending: boolean
 }
@@ -160,6 +201,30 @@ function toRoleTerms(row: RoleRow): RoleTerms {
 }
 
 /**
+ * 把库里那一行整理成项目一级的两组条款。
+ *
+ * 债权的四项同有同无、收入分成的两项同有同无（建表的 CHECK 钉着，迁移 0024），
+ * 所以各看一项是不是空就够了，另外几项必定跟它一致，不逐项再判（DR-017）。
+ */
+function classesOf(row: CapitalTermsRow | null): CapitalClasses {
+  return {
+    debt:
+      row === null || row.debt_rate_bp === null
+        ? null
+        : {
+            annualRateBp: row.debt_rate_bp,
+            periodsPerYear: row.debt_periods_per_year as number,
+            periods: row.debt_periods as number,
+            method: row.debt_method as RepaymentMethod
+          },
+    share:
+      row === null || row.share_per_mille === null
+        ? null
+        : { perMille: row.share_per_mille, totalUnits: row.share_total_units as number }
+  }
+}
+
+/**
  * 取项目页·生意要显示的全部内容：两本账一起算好。
  *
  * 顺序是规定死的（核心规则 R4）：先算经营账，再拿它算参与账。
@@ -183,11 +248,13 @@ export async function getModel(
     participations?: readonly Participation[]
   } = {}
 ): Promise<ModelView> {
-  const [quantityRows, parameterRows, roleRows] = await Promise.all([
+  const [quantityRows, parameterRows, roleRows, termsRow] = await Promise.all([
     listQuantities(database, projectId),
     listParameters(database, projectId),
-    listRoles(database, projectId)
+    listRoles(database, projectId),
+    findCapitalTerms(database, projectId)
   ])
+  const classes = classesOf(termsRow)
 
   const account = calculateAccount({
     parameters: parameterRows.map(toAccountParameter),
@@ -251,11 +318,27 @@ export async function getModel(
         priority: row.priority,
         contribution: row.contribution,
         benefit: row.benefit,
-        basis: row.basis
+        basis: row.basis,
+        lends: row.lends === 1,
+        shareUnits: row.share_units,
+        equityUnits: row.equity_units
       }
     }),
     account,
     participation,
+    capital: {
+      ...classes,
+      blockers: rightsBlockers(
+        classes,
+        roleRows.map((row) => ({
+          roleId: row.id,
+          roleName: row.name,
+          lends: row.lends === 1,
+          shareUnits: row.share_units,
+          equityUnits: row.equity_units
+        }))
+      )
+    },
     hasPending: parameterRows.some((row) => row.source === 'todo')
   }
 }
@@ -349,7 +432,12 @@ export function applyTemplateStatements(
         benefit: role.benefit,
         basis: role.basis,
         origin: 'inherited',
-        position: index
+        position: index,
+        // 模板现在还不带「一份带什么权益」这几项，所以抄过来都是不带，由发起方在页面上定。
+        // 不按模板的收益形式猜：模板里的「收入分成」也可能是艺人按票房提成，那是成本，不是投资权益。
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     )
   })
@@ -538,6 +626,122 @@ export async function setRoleNumber(
   return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
 }
 
+// ---------------------------------------------------------------- 三类投资权益
+
+/** 一个角色的一份带着什么投资权益。 */
+export type RoleRightsChange = {
+  lends: boolean
+  shareUnits: number
+  equityUnits: number
+}
+
+/**
+ * 改一个角色的一份带着什么投资权益：是不是借款、带几份收入分成、带几股。
+ *
+ * 债权不和另外两类合在同一份里（DR-056）：借的钱要还，买股权和分成的钱不退，
+ * 各种投资方式各有各的协议。数据库的 CHECK 也拦这一条，
+ * 但那样用户看到的是一句数据库错误；在这里拦住，才说得清为什么不行。
+ */
+export async function setRoleRights(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  roleId: string,
+  rights: RoleRightsChange,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  if (rights.lends && (rights.shareUnits > 0 || rights.equityUnits > 0)) {
+    return { status: 'rights_conflict' }
+  }
+  const results = await database.batch([
+    updateRoleRightsStatement(database, projectId, roleId, rights),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.role.rights',
+      targetType: 'project',
+      targetId: projectId,
+      detail: {
+        roleId,
+        lends: rights.lends,
+        shareUnits: rights.shareUnits,
+        equityUnits: rights.equityUnits
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/**
+ * 定下项目的债权条款；给 null 就是这个项目不设债权这一类。
+ *
+ * 一个项目只有一组债权条款：所有债权人照同一份条款、按各自的本金算（R1、R2）。
+ * 再定一次是改这一组，不是另开一组。
+ */
+export async function setDebtTerms(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  terms: DebtTerms | null,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    setDebtTermsStatement(database, projectId, terms, operation.now.toISOString()),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.capital.debt',
+      targetType: 'project',
+      targetId: projectId,
+      detail: {
+        set: terms !== null,
+        annualRateBp: terms?.annualRateBp ?? null,
+        periodsPerYear: terms?.periodsPerYear ?? null,
+        periods: terms?.periods ?? null,
+        method: terms?.method ?? null
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
+/**
+ * 定下项目的收入分成条款；给 null 就是这个项目不设收入分成这一类。
+ *
+ * @param terms.perMille 全部认满时，合计分可分配收入的千分之几
+ * @param terms.totalUnits 一共多少份。没认满时，只分认掉的那几份对应的比例
+ */
+export async function setShareTerms(
+  database: D1Database,
+  viewer: Viewer,
+  projectId: string,
+  terms: { perMille: number; totalUnits: number } | null,
+  operation: Operation
+): Promise<ModelWriteResult> {
+  const results = await database.batch([
+    setShareTermsStatement(database, projectId, terms, operation.now.toISOString()),
+    auditStatement(database, {
+      accountId: viewer.accountId,
+      subjectId: viewer.acting.id,
+      action: 'project.capital.share',
+      targetType: 'project',
+      targetId: projectId,
+      detail: {
+        set: terms !== null,
+        perMille: terms?.perMille ?? null,
+        totalUnits: terms?.totalUnits ?? null
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return (results[0]?.meta.changes ?? 0) > 0 ? { status: 'done' } : { status: 'not_found' }
+}
+
 // ---------------------------------------------------------------- 项目页 · 生意
 
 /**
@@ -718,7 +922,11 @@ export async function addRole(
       benefit: input.benefit,
       basis: input.basis,
       origin: 'added',
-      position: existing.length
+      position: existing.length,
+      // 新加的角色先不带投资权益。带不带、带几份，在「投资权益」那一栏里定。
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     }),
     auditStatement(database, {
       accountId: viewer.accountId,

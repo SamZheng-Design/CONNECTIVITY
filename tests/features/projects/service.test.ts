@@ -407,7 +407,10 @@ describe('推进阶段', () => {
         benefit: '按约定拿',
         basis: '线下谈定的条款',
         origin: 'added',
-        position: 0
+        position: 0,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 0
       })
     ])
     const role = await database

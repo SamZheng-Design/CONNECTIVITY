@@ -89,7 +89,10 @@ async function addRole(
       benefit: '',
       basis: '',
       origin: 'added',
-      position: 0
+      position: 0,
+      lends: false,
+      shareUnits: 0,
+      equityUnits: 0
     })
   ])
   const row = await database

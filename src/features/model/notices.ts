@@ -31,7 +31,24 @@ const NOTICES = {
   parameter_set: { tone: 'success', title: '金额改好了。' },
   parameter_removed: { tone: 'success', title: '这一项删掉了。' },
   role_set: { tone: 'success', title: '这个角色拿多少改好了。' },
-  role_removed: { tone: 'success', title: '角色删掉了。' }
+  role_removed: { tone: 'success', title: '角色删掉了。' },
+  rights_set: {
+    tone: 'success',
+    title: '这个角色带的投资权益改好了。',
+    text: '现在只是记下来，结算还没有照它算。'
+  },
+  debt_terms_set: {
+    tone: 'success',
+    title: '债权的条款定好了。',
+    text: '所有债权人照这一组条款、按各自的本金算。'
+  },
+  debt_terms_cleared: { tone: 'success', title: '这个项目不设债权了。' },
+  share_terms_set: {
+    tone: 'success',
+    title: '收入分成的条款定好了。',
+    text: '所有带收入分成的角色照这一组条款、按各自的份数算。'
+  },
+  share_terms_cleared: { tone: 'success', title: '这个项目不设收入分成了。' }
 } as const satisfies Record<string, NoticeMessage>
 
 /** 可以用的提示的名字。 */
@@ -68,6 +85,11 @@ export const MODEL_FAILURES = {
     tone: 'warning',
     title: '这个角色已经在用了，删不掉。',
     text: '已经有人承担它，或者为它发过邀请、开过募资、挂过广场帖子。先把那些处理掉。'
+  },
+  rights_conflict: {
+    tone: 'warning',
+    title: '债权不能和收入分成、股权合在同一份投资里。',
+    text: '借的钱要还，买股权和分成的钱不退，各有各的协议。要两样都有，分成两个角色。'
   },
   template_unusable: {
     tone: 'error',

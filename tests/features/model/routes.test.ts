@@ -1473,4 +1473,259 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
     expect((await roleOf(projectId, '艺人'))?.amount_cents).toBe(50_000_000)
     expect((await parameterOf(projectId, '票房收入'))?.amount_cents).toBe(300_000_000)
   })
+
+  // ---------------------------------------------------------------- 三类投资权益
+
+  async function rightsOf(projectId: string, name: string) {
+    return await database
+      .prepare(
+        `SELECT id, lends, share_units, equity_units FROM project_roles WHERE project_id = ? AND name = ?`
+      )
+      .bind(projectId, name)
+      .first<{ id: string; lends: number; share_units: number; equity_units: number }>()
+  }
+
+  it('投资权益那一栏：写明结算还没照它算；没有人持股时说清差什么', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '看投资权益')
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('data-block="model/CapitalPanel"')
+    expect(page).toContain('这里的条款现在只是记下来，结算还没有照它算。')
+    expect(page).toContain('data-capital-debt="none"')
+    expect(page).toContain('data-capital-share="none"')
+    expect(page).toContain('data-capital-blockers="1"')
+    expect(page).toContain('还没有哪个角色持股：项目的资产和剩余利益没有归属。')
+    // 套用来的角色不按模板的收益形式猜权益。
+    expect(await rightsOf(projectId, '投资人')).toMatchObject({ lends: 0, share_units: 0, equity_units: 0 })
+  })
+
+  it('股东兼收入分成：定收入分成的条款，再让投资人的一份带 1 份分成、2 股', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '股东兼分成')
+    const investor = await rightsOf(projectId, '投资人')
+
+    const terms = await postForm(
+      env,
+      `/p/${projectId}/model/capital/share`,
+      { sharePercent: '10', shareTotalUnits: '50' },
+      cookie
+    )
+    expect(terms.status).toBe(303)
+    expect(terms.headers.get('location') ?? '').toContain('share_terms_set')
+
+    const rights = await postForm(
+      env,
+      `/p/${projectId}/model/roles/rights`,
+      { roleId: investor?.id ?? '', shareUnits: '1', equityUnits: '2' },
+      cookie
+    )
+    expect(rights.status).toBe(303)
+    expect(rights.headers.get('location') ?? '').toContain('rights_set')
+    expect(await rightsOf(projectId, '投资人')).toMatchObject({ lends: 0, share_units: 1, equity_units: 2 })
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('data-capital-share="set"')
+    expect(page).toContain('可分配收入的 10.0%')
+    expect(page).toContain('50 份')
+    expect(page).toContain('每一份带 1 份收入分成、2 股')
+    // 有人持股了，条款也齐了：不再列「还差什么」。
+    expect(page).not.toContain('data-capital-blockers')
+
+    // 取消这一类之后，带着收入分成的角色被指出来。
+    const cleared = await postForm(env, `/p/${projectId}/model/capital/share`, { clear: 'on' }, cookie)
+    expect(cleared.status).toBe(303)
+    expect(cleared.headers.get('location') ?? '').toContain('share_terms_cleared')
+    const after = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(after).toContain('data-capital-share="none"')
+    expect(after).toContain('「投资人」带收入分成，但项目还没有定收入分成的条款')
+  })
+
+  it('债权的条款：填得不对时逐栏说清，填的内容还在；定下、改、取消', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '债权条款')
+    const path = `/p/${projectId}/model/capital/debt`
+
+    const wrong = await postForm(
+      env,
+      path,
+      { debtRate: 'abc', debtPeriodsPerYear: '0', debtPeriods: '', debtMethod: 'weird' },
+      cookie
+    )
+    expect(wrong.status).toBe(422)
+    const wrongPage = await wrong.text()
+    expect(wrongPage).toContain('年利率请填数字，最多两位小数，单位是 %。')
+    expect(wrongPage).toContain('期数至少是 1。')
+    expect(wrongPage).toContain('期数请填 1 到 1200 的整数。')
+    expect(wrongPage).toContain('请选择怎么还本。')
+    expect(wrongPage).toContain('value="abc"')
+
+    const tooBig = await postForm(
+      env,
+      path,
+      { debtRate: '10001', debtPeriodsPerYear: '12', debtPeriods: '1201', debtMethod: 'bullet' },
+      cookie
+    )
+    expect(tooBig.status).toBe(422)
+    const tooBigPage = await tooBig.text()
+    expect(tooBigPage).toContain('年利率不能超过 10000%。')
+    expect(tooBigPage).toContain('期数不能超过 1200。')
+
+    const set = await postForm(
+      env,
+      path,
+      { debtRate: '8', debtPeriodsPerYear: '12', debtPeriods: '24', debtMethod: 'equal_principal' },
+      cookie
+    )
+    expect(set.status).toBe(303)
+    expect(set.headers.get('location') ?? '').toContain('debt_terms_set')
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('data-capital-debt="set"')
+    expect(page).toContain('8.00%')
+    expect(page).toContain('24 期')
+    expect(page).toContain('等额本金')
+
+    // 再定一次是改这一组，不是另开一组。
+    await postForm(
+      env,
+      path,
+      { debtRate: '6.5', debtPeriodsPerYear: '12', debtPeriods: '12', debtMethod: 'bullet' },
+      cookie
+    )
+    const row = await database
+      .prepare(
+        `SELECT debt_rate_bp, debt_periods, debt_method,
+                (SELECT COUNT(*) FROM project_capital_terms WHERE project_id = ?) AS n
+           FROM project_capital_terms WHERE project_id = ?`
+      )
+      .bind(projectId, projectId)
+      .first<{ debt_rate_bp: number; debt_periods: number; debt_method: string; n: number }>()
+    expect(row).toEqual({ debt_rate_bp: 650, debt_periods: 12, debt_method: 'bullet', n: 1 })
+
+    const cleared = await postForm(env, path, { clear: 'on' }, cookie)
+    expect(cleared.status).toBe(303)
+    expect(cleared.headers.get('location') ?? '').toContain('debt_terms_cleared')
+    expect(await (await getPage(env, `/p/${projectId}/model`, cookie)).text()).toContain(
+      'data-capital-debt="none"'
+    )
+  })
+
+  it('收入分成的条款填得不对：比例超过 100%、总份数是 0，都说清哪里不对', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '分成条款填错')
+    const wrong = await postForm(
+      env,
+      `/p/${projectId}/model/capital/share`,
+      { sharePercent: '120', shareTotalUnits: '0' },
+      cookie
+    )
+    expect(wrong.status).toBe(422)
+    const page = await wrong.text()
+    expect(page).toContain('比例不能超过 100%。')
+    expect(page).toContain('总份数至少是 1。')
+    expect(page).toContain('value="120"')
+    const rows = await database
+      .prepare(`SELECT COUNT(*) AS n FROM project_capital_terms WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(rows?.n).toBe(0)
+  })
+
+  it('债权不和收入分成、股权合在同一份里；只是借款的可以（DR-056）', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '债权单独成一类')
+    const path = `/p/${projectId}/model/roles/rights`
+    const investor = await rightsOf(projectId, '投资人')
+    const roleId = investor?.id ?? ''
+
+    const mixed = await postForm(
+      env,
+      path,
+      { roleId, lends: 'on', shareUnits: '0', equityUnits: '1' },
+      cookie
+    )
+    expect(mixed.status).toBe(422)
+    expect(await mixed.text()).toContain('债权不能和收入分成、股权合在同一份投资里。')
+    expect(await rightsOf(projectId, '投资人')).toMatchObject({ lends: 0, share_units: 0, equity_units: 0 })
+
+    const lends = await postForm(
+      env,
+      path,
+      { roleId, lends: 'on', shareUnits: '0', equityUnits: '0' },
+      cookie
+    )
+    expect(lends.status).toBe(303)
+    expect(await rightsOf(projectId, '投资人')).toMatchObject({ lends: 1, share_units: 0, equity_units: 0 })
+    const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(page).toContain('借款：照债权的条款还本付息')
+    expect(page).toContain('「投资人」是债权，但项目还没有定债权的条款（利率、期数、还法）。')
+  })
+
+  it('改角色带的权益：份数填得不对时那一行写明；角色不在时说没找到', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await concertProject(cookie, '权益填错')
+    const path = `/p/${projectId}/model/roles/rights`
+    const roleId = (await rightsOf(projectId, '投资人'))?.id ?? ''
+
+    for (const fields of [
+      { roleId, shareUnits: 'abc', equityUnits: '1' },
+      { roleId, shareUnits: '1', equityUnits: '-1' }
+    ]) {
+      const wrong = await postForm(env, path, fields, cookie)
+      expect(wrong.status).toBe(422)
+      expect(await wrong.text()).toContain('份数请填 0 到 9999 的整数，0 就是不带。')
+    }
+    expect(await rightsOf(projectId, '投资人')).toMatchObject({ share_units: 0, equity_units: 0 })
+
+    expect(
+      (await postForm(env, path, { roleId: 'x', shareUnits: '0', equityUnits: '1' }, cookie)).status
+    ).toBe(404)
+    const gone = await postForm(
+      env,
+      path,
+      { roleId: '00000000-0000-4000-8000-000000000009', shareUnits: '0', equityUnits: '1' },
+      cookie
+    )
+    expect(gone.status).toBe(422)
+  })
+
+  it('不是发起方的人看得到三类权益，看不到表单，提交了也不生效（R13）', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await concertProject(ownerCookie, '成员改不了权益', true)
+    const roleId = (await rightsOf(projectId, '发起方'))?.id ?? ''
+    for (const [suffix, fields] of [
+      ['capital/debt', { debtRate: '8', debtPeriodsPerYear: '12', debtPeriods: '24', debtMethod: 'bullet' }],
+      ['capital/share', { sharePercent: '20', shareTotalUnits: '100' }],
+      ['roles/rights', { roleId, shareUnits: '0', equityUnits: '5' }]
+    ] as [string, Record<string, string>][]) {
+      expect((await postForm(env, `/p/${projectId}/model/${suffix}`, fields, ownerCookie)).status).toBe(303)
+    }
+    const memberCookie = await joinedMember(projectId, ownerCookie)
+
+    const page = await (await getPage(env, `/p/${projectId}/model`, memberCookie)).text()
+    expect(page).toContain('data-capital-debt="set"')
+    expect(page).toContain('按期付息，到期还本')
+    expect(page).toContain('可分配收入的 20.0%')
+    expect(page).toContain('每一份带 5 股')
+    expect(page).toContain('不带投资权益')
+    expect(page).not.toContain('data-capital-form')
+
+    const attempts: [string, Record<string, string>][] = [
+      ['capital/debt', { clear: 'on' }],
+      ['capital/share', { clear: 'on' }],
+      ['roles/rights', { roleId, shareUnits: '0', equityUnits: '0' }]
+    ]
+    for (const [suffix, fields] of attempts) {
+      const response = await postForm(env, `/p/${projectId}/model/${suffix}`, fields, memberCookie)
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('你改不了这个项目的模型')
+      const anonymous = await postForm(env, `/p/${projectId}/model/${suffix}`, fields)
+      expect(anonymous.headers.get('location') ?? '').toContain('/login')
+    }
+    expect(await rightsOf(projectId, '发起方')).toMatchObject({ equity_units: 5 })
+    const terms = await database
+      .prepare(`SELECT debt_rate_bp, share_per_mille FROM project_capital_terms WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ debt_rate_bp: number | null; share_per_mille: number | null }>()
+    expect(terms).toEqual({ debt_rate_bp: 800, share_per_mille: 200 })
+  })
 })
