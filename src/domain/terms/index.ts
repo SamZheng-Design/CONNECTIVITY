@@ -28,6 +28,7 @@ export { payInOrder } from './waterfall'
 export type { DueLine } from './waterfall'
 export {
   debtSchedule,
+  declareDividend,
   isRepaymentMethod,
   REPAYMENT_METHOD_LABELS,
   REPAYMENT_METHODS,
@@ -38,6 +39,8 @@ export type {
   CapitalPeriodResult,
   ClassLine,
   DebtTerms,
+  DividendInput,
+  DividendResult,
   Holding,
   Installment,
   RepaymentMethod,

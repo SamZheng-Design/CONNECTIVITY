@@ -316,8 +316,9 @@ export function CapitalPanel(props: CapitalPanelProps) {
       <div>
         <h3 class="text-xs tracking-label text-ink-mute">每个角色的一份带着什么</h3>
         <p class="mt-1 text-xs leading-relaxed text-ink-faint">
-          持股比例 = 持有的股数 ÷ 全部股数。不出钱也可以持股。债权不和收入分成、股权合在同一份里：
-          要两样都有，分成两个角色。
+          持股比例 = 持有的股数 ÷
+          全部股数。不出钱也可以持股。归股东的钱留在项目里，分红由发起方提出、股东确认。
+          债权不和收入分成、股权合在同一份里：要两样都有，分成两个角色。
         </p>
         <div class="mt-3">
           <Table

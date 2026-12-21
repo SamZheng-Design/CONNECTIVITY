@@ -1,12 +1,12 @@
 /**
  * 三类投资权益引擎的实测。纯计算，不需要数据库。
  *
- * 规则在 docs/PRE-SETTING.md 第 4.5 节（DR-052、DR-053）。这一份逐条核对：
+ * 规则在 docs/PRE-SETTING.md 第 4.5 节（DR-052、DR-053、DR-057）。这一份逐条核对：
  *
  *   一期的顺序：经营成本和旧欠 → 债权 → 收入分成 → 股东。
  *   可分配收入 = 营业收入 − 经营成本 − 排在前面的旧欠和债务，小于零按零算。
  *   收入分成：当期结当期。没有就不分，不结转上一期的亏损，比例按份算。
- *   股东：先把以前亏掉的补上，剩下的才分红。分的是干净的留存，动不到本金。
+ *   股东：归股东的钱记进留存、留在项目里，每期不自动分。分红另外提，分的只能是留存，动不到本金。
  *   债权：每个人照同一份条款按自己的本金算，还回来的本金严格等于出的本金。
  *
  * 每一组期望的数都是先手算出来的，不是照着引擎的输出抄的。
@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   debtSchedule,
+  declareDividend,
   isRepaymentMethod,
   REPAYMENT_METHOD_LABELS,
   REPAYMENT_METHODS,
@@ -136,13 +137,12 @@ function period(overrides: Partial<CapitalPeriodInput> = {}): CapitalPeriodInput
     accountCents: wan(200),
     retainedCents: 0,
     share: SHARE,
-    equity: EQUITY,
     ...overrides
   }
 }
 
 describe('一期的账：成本 → 债权 → 收入分成 → 股东', () => {
-  it('正常的一期：可分配收入 30 万，收入分成 6 万，股东分 24 万', () => {
+  it('正常的一期：可分配收入 30 万，收入分成 6 万，归股东 24 万——记进留存，这一期不分红', () => {
     expect(settleCapitalPeriod(period())).toEqual({
       surplusCents: wan(40),
       seniorCents: wan(10),
@@ -154,19 +154,15 @@ describe('一期的账：成本 → 债权 → 收入分成 → 股东', () => {
       ],
       toEquityCents: wan(24),
       makeUpCents: 0,
-      dividendCents: wan(24),
-      dividendLines: [
-        { id: 'e1', amountCents: wan(14.4) },
-        { id: 'e2', amountCents: wan(9.6) }
-      ],
-      retainedAfterCents: 0,
+      retainedAfterCents: wan(24),
+      dividendableCents: wan(24),
       neededCents: wan(70),
       availableCents: wan(300),
       shortfallCents: 0
     })
   })
 
-  it('亏损的一期：成本和债务照付，用账上的钱；收入分成和分红都是零，亏的 20 万记在股东头上', () => {
+  it('亏损的一期：成本和债务照付，用账上的钱；收入分成是零，亏的 20 万记在股东头上，没有东西可分红', () => {
     const result = settleCapitalPeriod(period({ revenueCents: wan(50) }))
     expect(result.surplusCents).toBe(-wan(10))
     // 算出来是 −20 万，按零算。
@@ -178,8 +174,8 @@ describe('一期的账：成本 → 债权 → 收入分成 → 股东', () => {
       { id: 's2', amountCents: 0 }
     ])
     expect(result.toEquityCents).toBe(-wan(20))
-    expect(result.dividendCents).toBe(0)
     expect(result.retainedAfterCents).toBe(-wan(20))
+    expect(result.dividendableCents).toBe(0)
     // 必须付的 70 万，账上 200 万加这一期收的 50 万，够付。
     expect(result.neededCents).toBe(wan(70))
     expect(result.availableCents).toBe(wan(250))
@@ -201,7 +197,7 @@ describe('一期的账：成本 → 债权 → 收入分成 → 股东', () => {
     expect(result.availableCents).toBe(wan(55))
     expect(result.shortfallCents).toBe(wan(15))
     expect(result.shareCents).toBe(0)
-    expect(result.dividendCents).toBe(0)
+    expect(result.dividendableCents).toBe(0)
   })
 })
 
@@ -238,14 +234,14 @@ describe('收入分成：当期结当期', () => {
     const result = settleCapitalPeriod(period({ share: { ...SHARE, holders: [] } }))
     expect(result.shareCents).toBe(0)
     expect(result.shareLines).toEqual([])
-    expect(result.dividendCents).toBe(wan(30))
+    expect(result.toEquityCents).toBe(wan(30))
   })
 
   it('项目里没有收入分成这一类：可分配收入全部归股东', () => {
     const result = settleCapitalPeriod(period({ share: null }))
     expect(result.shareCents).toBe(0)
     expect(result.shareLines).toEqual([])
-    expect(result.dividendCents).toBe(wan(30))
+    expect(result.toEquityCents).toBe(wan(30))
   })
 
   it('除不尽时向下取整，各方之和严格等于分出去的总额（R7）', () => {
@@ -256,37 +252,60 @@ describe('收入分成：当期结当期', () => {
         costCents: 0,
         debtDueCents: 0,
         accountCents: 0,
-        share: { perMille: 333, totalUnits: 3, holders: thirds },
-        equity: thirds
+        share: { perMille: 333, totalUnits: 3, holders: thirds }
       })
     )
     // 1000.01 元的 33.3% 是 333.0033 元，向下取整到 333.00 元。
     expect(result.shareCents).toBe(33_300)
     expect(result.shareLines.map((line) => line.amountCents)).toEqual([11_100, 11_100, 11_100])
-    // 剩下 667.01 元三个股东分，多出来的两分给排在前面的两位。
-    expect(result.dividendCents).toBe(66_701)
-    expect(result.dividendLines.map((line) => line.amountCents)).toEqual([22_234, 22_234, 22_233])
+    // 剩下 667.01 元归股东。全部拿出来三个股东分，多出来的两分给排在前面的两位。
+    expect(result.dividendableCents).toBe(66_701)
+    const dividend = declareDividend({
+      retainedCents: result.retainedAfterCents,
+      amountCents: 66_701,
+      equity: thirds
+    })
+    expect(dividend.lines.map((line) => line.amountCents)).toEqual([22_234, 22_234, 22_233])
+    expect(dividend.retainedAfterCents).toBe(0)
   })
 })
 
-describe('股东：先补亏，再分红', () => {
-  it('上一期亏了 20 万，这一期归股东 24 万：先补 20 万，分红 4 万', () => {
+describe('股东：归股东的钱留在项目里，先补亏，分红另外提（DR-053、DR-057）', () => {
+  it('每期不自动分红：连着两期各归股东 24 万，留存累到 48 万', () => {
+    const first = settleCapitalPeriod(period())
+    expect(first.retainedAfterCents).toBe(wan(24))
+    // 第一期收 100 万，付掉成本和债务 70 万、收入分成 6 万，账上从 200 万变成 224 万。
+    const second = settleCapitalPeriod(
+      period({ accountCents: wan(224), retainedCents: first.retainedAfterCents })
+    )
+    expect(second.makeUpCents).toBe(0)
+    expect(second.retainedAfterCents).toBe(wan(48))
+    expect(second.dividendableCents).toBe(wan(48))
+  })
+
+  it('上一期亏了 20 万，这一期归股东 24 万：先补 20 万，留存剩 4 万；这 4 万可以分', () => {
     const result = settleCapitalPeriod(period({ accountCents: wan(180), retainedCents: -wan(20) }))
     expect(result.toEquityCents).toBe(wan(24))
     expect(result.makeUpCents).toBe(wan(20))
-    expect(result.dividendCents).toBe(wan(4))
-    expect(result.dividendLines).toEqual([
-      { id: 'e1', amountCents: wan(2.4) },
-      { id: 'e2', amountCents: wan(1.6) }
-    ])
-    expect(result.retainedAfterCents).toBe(0)
+    expect(result.retainedAfterCents).toBe(wan(4))
+    expect(result.dividendableCents).toBe(wan(4))
+
+    expect(
+      declareDividend({ retainedCents: result.retainedAfterCents, amountCents: wan(4), equity: EQUITY })
+    ).toEqual({
+      lines: [
+        { id: 'e1', amountCents: wan(2.4) },
+        { id: 'e2', amountCents: wan(1.6) }
+      ],
+      retainedAfterCents: 0
+    })
   })
 
-  it('亏的比这一期赚的多：全部拿去补亏，一分不分，还差的接着记着', () => {
+  it('亏的比这一期赚的多：全部拿去补亏，没有东西可分，还差的接着记着', () => {
     const result = settleCapitalPeriod(period({ accountCents: wan(150), retainedCents: -wan(50) }))
     expect(result.makeUpCents).toBe(wan(24))
-    expect(result.dividendCents).toBe(0)
     expect(result.retainedAfterCents).toBe(-wan(26))
+    expect(result.dividendableCents).toBe(0)
     // 收入分成不受股东补亏的影响。
     expect(result.shareCents).toBe(wan(6))
   })
@@ -296,26 +315,55 @@ describe('股东：先补亏，再分红', () => {
       period({ revenueCents: wan(50), accountCents: wan(180), retainedCents: -wan(20) })
     )
     expect(result.makeUpCents).toBe(0)
-    expect(result.dividendCents).toBe(0)
     expect(result.retainedAfterCents).toBe(-wan(40))
-  })
-
-  it('还没有股东：剩下的钱留在账上记作留存，等有了股东一并分掉', () => {
-    const first = settleCapitalPeriod(period({ equity: [] }))
-    expect(first.dividendCents).toBe(0)
-    expect(first.dividendLines).toEqual([])
-    expect(first.retainedAfterCents).toBe(wan(24))
-
-    const second = settleCapitalPeriod(period({ accountCents: wan(224), retainedCents: wan(24) }))
-    expect(second.makeUpCents).toBe(0)
-    expect(second.dividendCents).toBe(wan(48))
-    expect(second.retainedAfterCents).toBe(0)
+    expect(result.dividendableCents).toBe(0)
   })
 
   it('只有股东、没有债务也没有收入分成：经营结余全部归股东', () => {
     const result = settleCapitalPeriod(period({ share: null, debtDueCents: 0 }))
     expect(result.distributableCents).toBe(wan(40))
-    expect(result.dividendCents).toBe(wan(40))
+    expect(result.toEquityCents).toBe(wan(40))
+    expect(result.retainedAfterCents).toBe(wan(40))
+  })
+})
+
+describe('分红：从留存里拿出一笔，按持股比例分（DR-057）', () => {
+  it('可以只分一部分：留存 48 万分 30 万，六四开是 18 万和 12 万，留存剩 18 万', () => {
+    expect(declareDividend({ retainedCents: wan(48), amountCents: wan(30), equity: EQUITY })).toEqual({
+      lines: [
+        { id: 'e1', amountCents: wan(18) },
+        { id: 'e2', amountCents: wan(12) }
+      ],
+      retainedAfterCents: wan(18)
+    })
+  })
+
+  it('分的只能是留存：比留存多一分也不行；亏着的时候一分都分不了', () => {
+    const more = () => declareDividend({ retainedCents: wan(48), amountCents: wan(48) + 1, equity: EQUITY })
+    expect(more).toThrow('分红不能比留存多')
+    expect(() => declareDividend({ retainedCents: -wan(20), amountCents: 1, equity: EQUITY })).toThrow(
+      '分红不能比留存多'
+    )
+    expect(() => declareDividend({ retainedCents: 0, amountCents: 1, equity: EQUITY })).toThrow(
+      '分红不能比留存多'
+    )
+  })
+
+  it('金额、留存、股东说不通时直接报错', () => {
+    const withAmount = (amountCents: number) => () =>
+      declareDividend({ retainedCents: wan(10), amountCents, equity: EQUITY })
+    expect(withAmount(0)).toThrow('分红必须是大于零的整数分')
+    expect(withAmount(-1)).toThrow('分红必须是大于零的整数分')
+    expect(withAmount(0.5)).toThrow('分红必须是大于零的整数分')
+    expect(() => declareDividend({ retainedCents: 1.5, amountCents: 1, equity: EQUITY })).toThrow(
+      '留存必须是整数分'
+    )
+    expect(() => declareDividend({ retainedCents: wan(10), amountCents: 1, equity: [] })).toThrow(
+      '还没有股东，没有人可分'
+    )
+    expect(() =>
+      declareDividend({ retainedCents: wan(10), amountCents: 1, equity: [{ id: 'e1', units: 1.5 }] })
+    ).toThrow('份数必须是')
   })
 })
 
@@ -337,7 +385,6 @@ describe('填得不对时直接报错', () => {
     expect(withShare({ ...SHARE, totalUnits: 0 })).toThrow('总份数必须是')
     expect(withShare({ ...SHARE, totalUnits: 99 })).toThrow('已认的份数不能比总份数多')
     expect(withShare({ ...SHARE, holders: [{ id: 's1', units: 0 }] })).toThrow('份数必须是')
-    expect(() => settleCapitalPeriod(period({ equity: [{ id: 'e1', units: 1.5 }] }))).toThrow('份数必须是')
   })
 })
 
@@ -351,7 +398,7 @@ describe('靠算式本身成立的几条性质：换两千组数逐条核对', (
     }
   }
 
-  it('各方之和等于总额；收入分成不超过可分配收入；分红不动本金；账户不会付成负数', () => {
+  it('各方之和等于总额；收入分成不超过可分配收入；一期前后本金不变；分红不动本金；账户不会付成负数', () => {
     const next = generator(20261221)
     let shortfalls = 0
     let dividends = 0
@@ -376,45 +423,42 @@ describe('靠算式本身成立的几条性质：换两千组数逐条核对', (
                   { id: 's1', units: 1 + next(49) },
                   { id: 's2', units: 1 + next(49) }
                 ]
-              },
-        equity:
-          index % 7 === 0
-            ? []
-            : [
-                { id: 'e1', units: 1 + next(8) },
-                { id: 'e2', units: 1 + next(8) }
-              ]
+              }
       }
+      const equity: Holding[] = [
+        { id: 'e1', units: 1 + next(8) },
+        { id: 'e2', units: 1 + next(8) }
+      ]
       const result = settleCapitalPeriod(input)
       const sum = (lines: { amountCents: number }[]) =>
         lines.reduce((total, line) => total + line.amountCents, 0)
 
       expect(sum(result.shareLines)).toBe(result.shareCents)
-      expect(sum(result.dividendLines)).toBe(result.dividendCents)
       expect(result.shareCents).toBeLessThanOrEqual(result.distributableCents)
       expect(result.makeUpCents).toBeGreaterThanOrEqual(0)
 
       if (result.shortfallCents > 0) {
-        // 连必须付的都付不起的时候，后面两类一分都没有。
+        // 连必须付的都付不起的时候，收入分成一分都没有，也没有东西可分红。
         shortfalls += 1
         expect(result.shareCents).toBe(0)
-        expect(result.dividendCents).toBe(0)
+        expect(result.dividendableCents).toBe(0)
         continue
       }
-      // 该付的都付了、该分的都分了之后，账上还剩多少。
-      const accountAfter =
-        input.accountCents +
-        input.revenueCents -
-        result.neededCents -
-        result.shareCents -
-        result.dividendCents
+      // 该付的都付了、收入分成也分了之后，账上还剩多少。
+      const accountAfter = input.accountCents + input.revenueCents - result.neededCents - result.shareCents
       expect(accountAfter).toBeGreaterThanOrEqual(0)
-      // 本金 = 账上的钱 − 留存。分配前后它不变：收入分成和分红动不到本金。
-      expect(accountAfter - result.retainedAfterCents).toBe(input.accountCents - input.retainedCents)
-      if (result.dividendCents > 0) {
-        // 分了红，留存就是干净的：没有没补上的亏。
+      // 本金 = 账上的钱 − 留存。一期前后它不变：收入分成动不到本金。
+      const principal = input.accountCents - input.retainedCents
+      expect(accountAfter - result.retainedAfterCents).toBe(principal)
+      if (result.dividendableCents > 0) {
+        // 能分的钱账上一定拿得出来；随便分多少（不超过留存），各方之和等于总额，本金照样不变。
         dividends += 1
-        expect(result.retainedAfterCents).toBeGreaterThanOrEqual(0)
+        expect(result.dividendableCents).toBeLessThanOrEqual(accountAfter)
+        const amountCents = 1 + next(result.dividendableCents - 1)
+        const dividend = declareDividend({ retainedCents: result.retainedAfterCents, amountCents, equity })
+        expect(sum(dividend.lines)).toBe(amountCents)
+        expect(dividend.retainedAfterCents).toBeGreaterThanOrEqual(0)
+        expect(accountAfter - amountCents - dividend.retainedAfterCents).toBe(principal)
       }
     }
     // 两种情形都确实走到了，上面的断言不是空转。

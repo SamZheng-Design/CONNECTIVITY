@@ -12,7 +12,13 @@
  * 期望的数都是先手算的。
  */
 import { describe, expect, it } from 'vitest'
-import { capitalHoldings, debtDue, rightsBlockers, settleCapitalPeriod } from '../../src/domain/terms'
+import {
+  capitalHoldings,
+  debtDue,
+  declareDividend,
+  rightsBlockers,
+  settleCapitalPeriod
+} from '../../src/domain/terms'
 import type { CapitalClasses, DebtTerms, RightsParticipation, RoleRights } from '../../src/domain/terms'
 
 /** 万元换成分。 */
@@ -66,7 +72,7 @@ describe('既是股东、又有收入分成：一份投资带两种权益', () =
     })
   })
 
-  it('接上引擎算一期：收入 100 万、成本 60 万。先分 8 万收入分成，剩 32 万按 14:30:56 分红', () => {
+  it('接上引擎算一期：收入 100 万、成本 60 万。先分 8 万收入分成，剩 32 万归股东；拿出来分红时按 14:30:56', () => {
     const holdings = capitalHoldings(classes, roles, participations)
     const result = settleCapitalPeriod({
       revenueCents: wan(100),
@@ -76,8 +82,7 @@ describe('既是股东、又有收入分成：一份投资带两种权益', () =
       debtArrearsCents: 0,
       accountCents: wan(44),
       retainedCents: 0,
-      share: holdings.share,
-      equity: holdings.equity
+      share: holdings.share
     })
     expect(result.distributableCents).toBe(wan(40))
     // 8 万按 14:30 分：25,454.55 元和 54,545.45 元。
@@ -85,14 +90,23 @@ describe('既是股东、又有收入分成：一份投资带两种权益', () =
       { id: 'small', amountCents: 2_545_455 },
       { id: 'big', amountCents: 5_454_545 }
     ])
-    // 32 万的 14%、30%、56%。
-    expect(result.dividendLines).toEqual([
+    // 剩下的 32 万归股东，留在项目里，这一期不分红（DR-057）。
+    expect(result.toEquityCents).toBe(wan(32))
+    expect(result.retainedAfterCents).toBe(wan(32))
+    // 股东决定全部分掉：32 万的 14%、30%、56%。
+    const dividend = declareDividend({
+      retainedCents: result.retainedAfterCents,
+      amountCents: result.dividendableCents,
+      equity: holdings.equity
+    })
+    expect(dividend.lines).toEqual([
       { id: 'small', amountCents: wan(4.48) },
       { id: 'big', amountCents: wan(9.6) },
       { id: 'owner', amountCents: wan(17.92) }
     ])
-    // 各方合计正好是可分配收入，一分不多一分不少（R7）。
-    expect(result.shareCents + result.dividendCents).toBe(wan(40))
+    expect(dividend.retainedAfterCents).toBe(0)
+    // 收入分成加分红正好是可分配收入，一分不多一分不少（R7）。
+    expect(result.shareCents + wan(32)).toBe(wan(40))
   })
 })
 

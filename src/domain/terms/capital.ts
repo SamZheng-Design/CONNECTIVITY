@@ -1,5 +1,5 @@
 /**
- * 三类投资权益：债权、收入分成、股权各自怎么拿钱（docs/PRE-SETTING.md 第 4.5 节，DR-052、DR-053）。
+ * 三类投资权益：债权、收入分成、股权各自怎么拿钱（docs/PRE-SETTING.md 第 4.5 节，DR-052、DR-053、DR-057）。
  *
  * 纯计算。不碰数据库、不碰界面，也不出现任何一个具体行业的词。
  *
@@ -11,12 +11,15 @@
  *   一、经营成本（含拿固定报酬的角色），以及以前欠着没付的费用。
  *   二、债权：以前没还上的本息，加本期照计划应还的本息。
  *   三、收入分成：可分配收入的一个比例。当期结当期——没有就不分，不欠、不退、不结转。
- *   四、股东：先把以前亏掉的补上，剩下的才分红。分红分的是干净的留存。
+ *   四、股东：剩下的归股东，记进留存，留在项目里。**每期不自动分红**（DR-057）。
+ *
+ * 分红是另一件事（declareDividend）：发起方提出、股东确认之后，从留存里拿出一笔按持股比例分。
+ * 以前亏掉的要先补上——留存是负数时没有东西可分。分红分的是干净的留存。
  *
  * 可分配收入 = 营业收入 − 经营成本 − 排在前面的旧欠和债务；小于零按零算。
  *
  * 亏损的一期，前两项照付，用项目账上的钱（包括本金）。亏掉的记在股东头上：
- * 留存变成负数，以后各期归股东的钱先把它补回零，再分红。所以本金不会被拿去分红，
+ * 留存变成负数，以后各期归股东的钱先把它补回零，之后才有得分。所以本金不会被拿去分红，
  * 也不会被拿去付收入分成——收入分成只在当期有可分配收入时才有。
  */
 import { splitByWeights } from '../model/split'
@@ -162,8 +165,6 @@ export type CapitalPeriodInput = {
   retainedCents: number
   /** 收入分成这一类。项目里没有这一类时为 null。 */
   share: ShareClass | null
-  /** 股东各持多少份。还没有股东时为空，剩下的钱留在账上。 */
-  equity: readonly Holding[]
 }
 
 /** 分给一方多少。 */
@@ -187,11 +188,10 @@ export type CapitalPeriodResult = {
   toEquityCents: number
   /** 本期归股东的钱里，拿去补以前的亏的那一部分。 */
   makeUpCents: number
-  /** 分红合计。 */
-  dividendCents: number
-  dividendLines: ClassLine[]
-  /** 期末的留存。照「该付的都付了」算。 */
+  /** 期末的留存 = 期初的留存 + 本期归股东的结果。照「该付的都付了」算；这一期不分红。 */
   retainedAfterCents: number
+  /** 期末最多可以拿多少出来分红：留存大于零的部分。亏着的时候是 0。 */
+  dividendableCents: number
   /** 这一期必须付的：经营成本、旧欠、债务。 */
   neededCents: number
   /** 能拿来付的：期初账上的钱，加这一期的收入。 */
@@ -241,11 +241,12 @@ function sumOf(lines: readonly ClassLine[]): number {
 }
 
 /**
- * 算一期：收入分成各方拿多少，股东补多少亏、分多少红，账上的钱够不够付。
+ * 算一期：收入分成各方拿多少，归股东多少、补了多少亏，账上的钱够不够付。
+ * 归股东的钱记进留存、留在项目里，这里不分红（DR-057）。
  *
  * 几条靠算式本身成立、不靠额外判断的性质（测试里逐条核对）：
  *   有可分配收入，账上就一定付得起前面各项——所以收入分成只要算得出来就付得出去。
- *   分红不超过「期初的留存 + 本期归股东的结果」——所以分的只是留存，动不到本金。
+ *   本金 = 账上的钱 − 留存，一期前后不变——收入分成动不到本金。
  *   上一期亏了，不影响这一期的可分配收入——收入分成不结转亏损。
  */
 export function settleCapitalPeriod(input: CapitalPeriodInput): CapitalPeriodResult {
@@ -271,9 +272,7 @@ export function settleCapitalPeriod(input: CapitalPeriodInput): CapitalPeriodRes
   const shareCents = sumOf(shareLines)
 
   const toEquityCents = net - shareCents
-  // 分红分的是干净的留存：以前亏掉的先补上，补完还有剩才分。
-  const dividendLines = spread(Math.max(0, input.retainedCents + toEquityCents), input.equity)
-  const dividendCents = sumOf(dividendLines)
+  const retainedAfterCents = input.retainedCents + toEquityCents
 
   const neededCents = input.costCents + seniorCents
   const availableCents = input.accountCents + input.revenueCents
@@ -285,11 +284,56 @@ export function settleCapitalPeriod(input: CapitalPeriodInput): CapitalPeriodRes
     shareLines,
     toEquityCents,
     makeUpCents: Math.max(0, Math.min(-input.retainedCents, toEquityCents)),
-    dividendCents,
-    dividendLines,
-    retainedAfterCents: input.retainedCents + toEquityCents - dividendCents,
+    retainedAfterCents,
+    dividendableCents: Math.max(0, retainedAfterCents),
     neededCents,
     availableCents,
     shortfallCents: Math.max(0, neededCents - availableCents)
+  }
+}
+
+/** 一次分红要用到的数。 */
+export type DividendInput = {
+  /** 分红之前的留存。 */
+  retainedCents: number
+  /** 这一次打算分多少。 */
+  amountCents: number
+  /** 股东各持多少份。 */
+  equity: readonly Holding[]
+}
+
+/** 一次分红的结果。 */
+export type DividendResult = {
+  /** 每个股东分到多少。各方之和严格等于分红的总额（R7）。 */
+  lines: ClassLine[]
+  /** 分完之后的留存。 */
+  retainedAfterCents: number
+}
+
+/**
+ * 分一次红：从留存里拿出一笔，按持股比例分给股东（DR-057）。
+ *
+ * 分不分、分多少，是发起方提出、股东确认的事，这里只管算，并且守住一条：
+ * **分的只能是留存。** 留存是以前各期归股东、还没分掉的钱；亏着的时候（留存不大于零）没有东西可分。
+ * 留存不会比账上的钱多（见 settleCapitalPeriod），所以守住这一条，本金就不会被分掉。
+ *
+ * 说不通时直接报错，不算出一份少了人或者多了钱的名单。
+ */
+export function declareDividend(input: DividendInput): DividendResult {
+  if (!Number.isSafeInteger(input.retainedCents)) {
+    throw new Error('留存必须是整数分')
+  }
+  if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) {
+    throw new Error('分红必须是大于零的整数分')
+  }
+  if (input.amountCents > input.retainedCents) {
+    throw new Error('分红不能比留存多：分的只能是以前各期归股东、还没分掉的钱')
+  }
+  if (input.equity.length === 0) {
+    throw new Error('还没有股东，没有人可分')
+  }
+  return {
+    lines: spread(input.amountCents, input.equity),
+    retainedAfterCents: input.retainedCents - input.amountCents
   }
 }
