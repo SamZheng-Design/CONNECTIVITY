@@ -11,6 +11,10 @@
  *   例如「营业收入的 5%」。只给一个数字，人没法核对。
  *
  *   **认不认只有本人点得了。** 发起方权限再大也不能替别人认这笔账。
+ *
+ * 钱不够付的时候（DR-051）多说两件事：
+ *   每一行排第几顺位付；照顺序付的话这一行付得到多少——那是给各方商量用的参考。
+ *   各方谈定了实付方案之后，这一行这一期实付多少、没付的那部分怎么办。
  */
 import { Button } from '../../../design/ui/Button'
 import { Money } from '../../../design/ui/Money'
@@ -38,6 +42,11 @@ const STAGE_LABELS: Record<PayoutView['stage'], string> = {
   distribution: '分配段'
 }
 
+const REST_LABELS = {
+  deferred: '记成欠款，以后各期有利润时先补',
+  waived: '本人这一期不要了'
+} as const
+
 export function PayoutTable(props: PayoutTableProps) {
   return (
     <div class="space-y-4" data-payouts="true">
@@ -53,7 +62,10 @@ export function PayoutTable(props: PayoutTableProps) {
                 {payout.mine && <Tag>你的</Tag>}
               </div>
               <p class="mt-1.5 text-xs text-ink-mute">
-                {payout.subjectName} · {STAGE_LABELS[payout.stage]} · {payout.basis}
+                {payout.subjectName} · {STAGE_LABELS[payout.stage]}
+                {payout.rank !== null && (
+                  <span data-rank={payout.rank}> · 第 {payout.rank} 顺位付</span>
+                )} · {payout.basis}
               </p>
             </div>
             <div class="text-right">
@@ -73,6 +85,29 @@ export function PayoutTable(props: PayoutTableProps) {
                 {payout.stage === 'distribution'
                   ? '分配段排在成本段之后，这一期的钱付完前面几项就没有剩余了。'
                   : '这一项这一期没有发生金额。'}
+              </p>
+            )}
+
+            {/* 钱不够、还没有方案：照顺序付的话这一行付得到多少。只是参考，不是决定。 */}
+            {payout.referenceCents !== null && (
+              <p class="text-xs leading-relaxed text-ink-mute" data-reference={payout.referenceCents}>
+                这一期的钱不够付。照顺序付的话，这一行付得到{' '}
+                <span class="text-ink">
+                  <Money cents={payout.referenceCents} size="sm" />
+                </span>
+                。这只是参考——怎么付由各方商量。
+              </p>
+            )}
+
+            {/* 各方谈定的方案里，这一行少付了。 */}
+            {payout.rest !== null && (
+              <p class="text-xs leading-relaxed text-ink-mute" data-planned-pay={payout.payCents}>
+                照各方谈定的方案，这一期实付{' '}
+                <span class="text-ink">
+                  <Money cents={payout.payCents} size="sm" />
+                </span>
+                ，其余 <Money cents={payout.amountCents - payout.payCents} size="sm" />
+                {REST_LABELS[payout.rest]}。
               </p>
             )}
 

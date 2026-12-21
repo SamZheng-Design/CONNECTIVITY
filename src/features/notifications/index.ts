@@ -17,6 +17,13 @@
  * 当事人就永远等不到那条提醒，而系统里看着一切正常。
  */
 export { INBOX_PATHS, notificationRoutes } from './routes'
-export { doneStatements, getInbox, getUnreadCount, noticeStatements, readAllStatements } from './service'
+export {
+  doneForProjectStatements,
+  doneStatements,
+  getInbox,
+  getUnreadCount,
+  noticeStatements,
+  readAllStatements
+} from './service'
 export type { InboxView, NoticeRequest, NoticeView } from './service'
 export type { NoticeKindValue } from './repo'

@@ -466,12 +466,13 @@ export type StageFactsRow = {
   unverified_contributions: number
   settled_periods: number
   unsettled_periods: number
+  open_debts: number
 }
 
 /**
  * 数出一个项目现在的实际情况。
  *
- * 这一条读了方案、参与、募资、合约、到位、结算六处的表，只读、只数数：
+ * 这一条读了方案、参与、募资、合约、到位、结算（含欠款）六处的表，只读、只数数：
  * 推进阶段是项目自己的事，但「能不能推进」取决于这六处各自办到了哪一步。
  * 放在一条语句里，是为了让推进时看到的是同一个时刻的情况。
  *
@@ -517,9 +518,11 @@ export async function findStageFacts(database: D1Database, projectId: string): P
          (SELECT COUNT(*) FROM settlement_periods
            WHERE project_id = ? AND status = 'settled') AS settled_periods,
          (SELECT COUNT(*) FROM settlement_periods
-           WHERE project_id = ? AND status <> 'settled') AS unsettled_periods`
+           WHERE project_id = ? AND status <> 'settled') AS unsettled_periods,
+         (SELECT COUNT(*) FROM payout_debts
+           WHERE project_id = ? AND status = 'open') AS open_debts`
     )
-    .bind(...Array.from({ length: 14 }, () => projectId))
+    .bind(...Array.from({ length: 15 }, () => projectId))
     .first<StageFactsRow>()
   // 每一列都是一个计数的子查询，所以这条语句恒有一行；项目不存在时各项都是 0。
   // row 不会是 null，不写兜底分支（DR-017）。

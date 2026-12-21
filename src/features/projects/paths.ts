@@ -115,6 +115,10 @@ export const PROJECT_PATHS = {
   reopenPeriod: (projectId: string): string => `/p/${projectId}/settlement/reopen`,
   /** 执行分配（提交表单）。 */
   settlePeriod: (projectId: string): string => `/p/${projectId}/settlement/settle`,
+  /** 钱不够付时，录一份各方谈定的实付方案（提交表单）。 */
+  planPeriod: (projectId: string): string => `/p/${projectId}/settlement/plan`,
+  /** 放弃别人欠自己的一笔款（提交表单）。 */
+  waiveDebt: (projectId: string): string => `/p/${projectId}/settlement/debts/waive`,
   /** 把一方指派到一个角色上（提交表单）。 */
   addParticipation: (projectId: string): string => `/p/${projectId}/roles/participations`,
   /** 改一方承担的份数（提交表单）。 */

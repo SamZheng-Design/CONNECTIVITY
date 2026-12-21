@@ -24,3 +24,5 @@ export type {
   SettlementStage,
   ShareLine
 } from './participation'
+export { payInOrder } from './waterfall'
+export type { DueLine } from './waterfall'

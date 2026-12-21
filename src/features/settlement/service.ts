@@ -13,6 +13,10 @@
  * 看到的口径必然一致——不是「我们保证一致」，而是它们本来就是一个东西。
  * 要是另写一套分账算法，两边迟早会漂移，而漂移的那一天没有人会发现。
  *
+ * 钱不够付的时候（DR-050、DR-051）：默认整期不付，并且当场提醒每一方；
+ * 各方商量出办法之后录成实付方案，每一方确认，照方案付，约好以后补的记成欠款。
+ * 平台给顺序、给参考、给提醒，不替各方决定谁少拿。
+ *
  * 这一块守五条：
  *
  *   R2 R3 一行参与一行分账。一人两角就是两行，分开算、分开确认、分开付。
@@ -21,23 +25,28 @@
  *   R9    收入、利润、可分配现金是三个数，分开算分开显示。
  *   R13   开期、录数、核算、执行是发起方的事；确认和提异议只有当事方本人做得了。
  */
-import { calculateParticipation } from '../../domain/terms'
+import { formatMoney } from '../../design/format/money'
+import { calculateParticipation, payInOrder } from '../../domain/terms'
 import type { RoleTerms } from '../../domain/terms'
 import { newId } from '../../platform/crypto'
 import type { Operation } from '../../platform/operation'
 import { auditStatement } from '../../platform/repo'
 import type { Viewer } from '../../platform/viewer'
 import { getPaymentProvider } from '../../providers/payment'
-import { doneStatements, noticeStatements } from '../notifications'
+import { doneForProjectStatements, doneStatements, noticeStatements } from '../notifications'
 import type { NoticeRequest } from '../notifications'
 import { projectEventStatement, PROJECT_PATHS } from '../projects'
 import {
   deletePendingPayoutsStatement,
+  findDebt,
+  findInitiator,
   findPayout,
   findPeriod,
+  insertDebtStatement,
   insertEntryStatement,
   insertPayoutStatement,
   insertPeriodStatement,
+  listDebts,
   listEntries,
   listHoldings,
   listPayouts,
@@ -48,10 +57,23 @@ import {
   markReopenedStatement,
   markSettledStatement,
   nextSequence,
+  planPayoutStatement,
+  planPeriodStatement,
+  repayDebtStatement,
   respondPayoutStatement,
-  updateFiguresStatement
+  updateFiguresStatement,
+  waiveDebtStatement
 } from './repo'
-import type { EntryRow, PayoutRow, PayoutStatusValue, PeriodRow, PeriodStatusValue } from './repo'
+import type {
+  DebtRow,
+  DebtStatusValue,
+  EntryRow,
+  PayoutRestValue,
+  PayoutRow,
+  PayoutStatusValue,
+  PeriodRow,
+  PeriodStatusValue
+} from './repo'
 
 /** 一次写入的结果。 */
 export type SettlementWriteResult =
@@ -65,6 +87,9 @@ export type SettlementWriteResult =
   | { status: 'has_disputes' }
   | { status: 'not_all_confirmed' }
   | { status: 'insufficient_funds'; shortfallCents: number }
+  | { status: 'plan_invalid'; text: string }
+  | { status: 'plan_short'; shortfallCents: number }
+  | { status: 'debt_closed' }
 
 /** 页面上的一行分账。 */
 export type PayoutView = {
@@ -80,6 +105,50 @@ export type PayoutView = {
   paidAt: string | null
   externalId: string
   /** 这一行是不是访问者自己的。只有自己的那几行能表态。 */
+  mine: boolean
+  /** 第几顺位付。从 1 开始；同一个角色的几方、分剩下的几个角色是同一个顺位。迁移 0023 之前算的旧分账没有记顺位，为 null。 */
+  rank: number | null
+  /** 这一期实付多少。没有方案时等于应得。 */
+  payCents: number
+  /** 没付的那部分怎么办：记欠款，或者本人不要了。付足时为 null。 */
+  rest: PayoutRestValue | null
+  /** 钱不够、又还没有方案时：照顺序付的话这一行付得到多少。其余时候为 null。 */
+  referenceCents: number | null
+}
+
+/** 一期要出去多少钱、手头有多少钱能付。 */
+export type FundsView = {
+  /** 能拿来付这一期的钱：经营收款结余加这一期收入；方案约定动用投入款时把投入款也算上。 */
+  availableCents: number
+  /** 这一期要出去的钱：各行实付、付给项目外的经营支出、补以前的欠款。 */
+  needCents: number
+  expenseCents: number
+  repayCents: number
+  /** 差多少。够付时是 0。 */
+  shortfallCents: number
+}
+
+/** 各方谈定的实付方案。 */
+export type PlanView = {
+  /** 各方是怎么谈的，发起方照实录下来的。 */
+  note: string
+  /** 是不是约定动用投入款。 */
+  usesCapital: boolean
+  at: string
+}
+
+/** 一笔欠款：某一期照方案没付、约好以后补的。 */
+export type DebtView = {
+  id: string
+  subjectName: string
+  roleName: string
+  periodLabel: string
+  amountCents: number
+  paidCents: number
+  /** 还欠多少。 */
+  owedCents: number
+  status: DebtStatusValue
+  /** 是不是欠访问者自己的。只有本人能放弃。 */
   mine: boolean
 }
 
@@ -99,7 +168,13 @@ export type PeriodView = {
   computedAt: string | null
   settledAt: string | null
   payouts: PayoutView[]
-  /** 这一期分出去的合计。 */
+  /** 这一期先拿出多少利润补以前的欠款。排在分配之前。 */
+  repayCents: number
+  /** 各方谈定的实付方案。没有时为 null：照应得的全额付。 */
+  plan: PlanView | null
+  /** 钱够不够付。只有确认中的那一期才算；其余时候为 null。 */
+  funds: FundsView | null
+  /** 这一期实付出去的合计。 */
   totalCents: number
   confirmedCount: number
   disputedCount: number
@@ -133,44 +208,148 @@ export type SettlementView = {
   operatingCents: number
   /** 累计分给各方多少。 */
   distributedCents: number
+  /** 欠款，早的在前。 */
+  debts: DebtView[]
+  /** 现在一共还欠各方多少。 */
+  owedCents: number
   /** 访问者能不能开期、录数、核算、执行。只有发起方能（R13）。 */
   canManage: boolean
   /** 支付是不是模拟的。 */
   paymentSimulated: boolean
 }
 
-function toPayout(row: PayoutRow, mySubjectIds: string[]): PayoutView {
-  return {
-    id: row.id,
-    roleName: row.role_name,
-    subjectId: row.subject_id,
-    subjectName: row.subject_name,
-    stage: row.stage,
-    amountCents: row.amount_cents,
-    basis: row.basis,
-    status: row.status,
-    note: row.note,
-    paidAt: row.paid_at,
-    externalId: row.external_id,
-    mine: mySubjectIds.includes(row.subject_id)
-  }
-}
-
 /**
  * 这一期可以分给各方的钱。
  *
- * 收入减成本就是利润；可分配现金在这个 demo 里等于利润——
- * 一次性投入发生在到位那一步，不在经营期里反复扣。
- * 两个名字都留着是因为 R9 要求它们分开显示：以后加上折旧、税、留存之后，
- * 这两个数就会不一样，到那时只要改这一个函数。
+ * 收入减成本就是利润；可分配现金是利润减去先补掉的欠款——
+ * 欠着没付的排在分配之前（DR-051）。一次性投入发生在到位那一步，不在经营期里反复扣。
+ * 两个名字都留着是因为 R9 要求它们分开显示。
  */
-function figuresOf(row: PeriodRow): { profitCents: number; distributableCents: number } {
+function figuresOf(row: PeriodRow, repayCents: number): { profitCents: number; distributableCents: number } {
   const profitCents = row.revenue_cents - row.cost_cents
-  return { profitCents, distributableCents: profitCents }
+  return { profitCents, distributableCents: profitCents - repayCents }
 }
 
-function toPeriod(row: PeriodRow, payouts: PayoutView[]): PeriodView {
-  const figures = figuresOf(row)
+/** 台账上的余额：进的减出的。 */
+function balanceOf(entries: EntryRow[]): number {
+  return entries.reduce(
+    (sum, entry) => sum + (entry.direction === 'in' ? entry.amount_cents : -entry.amount_cents),
+    0
+  )
+}
+
+/**
+ * 投入款这一本：出资到位的合计（docs/PRE-SETTING.md 第 1 节，项目账户分两本台账）。
+ * 余额减去它，就是经营收款那一本。那一本是负数时，说明各方约定动用过投入款。
+ */
+function investedOf(entries: EntryRow[]): number {
+  return entries
+    .filter((entry) => entry.kind === 'contribution')
+    .reduce((sum, entry) => sum + entry.amount_cents, 0)
+}
+
+/** 现在一共还欠多少：还开着的欠款，各自减去已经补的。 */
+function owedOf(debts: DebtRow[]): number {
+  return debts
+    .filter((debt) => debt.status === 'open')
+    .reduce((sum, debt) => sum + debt.amount_cents - debt.paid_cents, 0)
+}
+
+/** 算「够不够付」时看的一行：在哪一段、应得多少、这一期打算付多少。 */
+type FundLine = { stage: 'cost' | 'distribution'; amountCents: number; payCents: number }
+
+/**
+ * 这一期的钱够不够付（DR-050、DR-051）。
+ *
+ * 要出去的有三笔：分账单上各行这一期实付的；成本里付给项目外的那一部分
+ * （录的成本 = 付给成本段角色的 + 付给项目外的）；补以前的欠款。
+ * 能拿来付的：以前各期的经营收款结余，加这一期收进来的。
+ * **投入款默认不动**——只有各方谈定的方案里写明动用，才把它算进来。
+ */
+function fundsOf(input: {
+  row: PeriodRow
+  lines: readonly FundLine[]
+  usesCapital: boolean
+  entries: EntryRow[]
+  owedCents: number
+}): FundsView {
+  const costStageCents = input.lines
+    .filter((line) => line.stage === 'cost')
+    .reduce((sum, line) => sum + line.amountCents, 0)
+  const expenseCents = Math.max(0, input.row.cost_cents - costStageCents)
+  const repayCents = Math.min(input.row.repay_cents, input.owedCents)
+  const balanceCents = balanceOf(input.entries)
+  const usable = input.usesCapital ? balanceCents : balanceCents - investedOf(input.entries)
+  const availableCents = usable + input.row.revenue_cents
+  const needCents = input.lines.reduce((sum, line) => sum + line.payCents, 0) + expenseCents + repayCents
+  return {
+    availableCents,
+    needCents,
+    expenseCents,
+    repayCents,
+    shortfallCents: Math.max(0, needCents - availableCents)
+  }
+}
+
+/** 一行分账这一期实付多少：有方案照方案，没有就是应得的全额。 */
+function payOf(row: PayoutRow): number {
+  return row.pay_cents ?? row.amount_cents
+}
+
+function toFundLine(row: PayoutRow): FundLine {
+  return { stage: row.stage, amountCents: row.amount_cents, payCents: payOf(row) }
+}
+
+/**
+ * 把一期和它的分账单拼成页面上的样子。
+ *
+ * 确认中的那一期多算两样：钱够不够付；不够、又还没有方案时，
+ * **照顺序付的话每一行付得到多少**——那是给各方商量用的参考，不是平台的决定。
+ */
+function toPeriod(
+  row: PeriodRow,
+  rows: PayoutRow[],
+  context: { mySubjectIds: string[]; entries: EntryRow[]; owedCents: number }
+): PeriodView {
+  const figures = figuresOf(row, row.repay_cents)
+  const funds =
+    row.status === 'confirming'
+      ? fundsOf({
+          row,
+          lines: rows.map(toFundLine),
+          usesCapital: row.plan_uses_capital === 1,
+          entries: context.entries,
+          owedCents: context.owedCents
+        })
+      : null
+  const reference =
+    funds !== null && funds.shortfallCents > 0 && row.plan_at === null
+      ? payInOrder(
+          funds.availableCents - funds.expenseCents - funds.repayCents,
+          rows.map((item) => ({ id: item.id, position: item.position, amountCents: item.amount_cents }))
+        )
+      : null
+  const positions = [...new Set(rows.map((item) => item.position))].sort((first, second) => first - second)
+
+  const payouts: PayoutView[] = rows.map((item) => ({
+    id: item.id,
+    roleName: item.role_name,
+    subjectId: item.subject_id,
+    subjectName: item.subject_name,
+    stage: item.stage,
+    amountCents: item.amount_cents,
+    basis: item.basis,
+    status: item.status,
+    note: item.note,
+    paidAt: item.paid_at,
+    externalId: item.external_id,
+    mine: context.mySubjectIds.includes(item.subject_id),
+    rank: item.position === 0 ? null : positions.indexOf(item.position) + 1,
+    payCents: payOf(item),
+    rest: item.rest,
+    referenceCents: reference === null ? null : (reference.get(item.id) as number)
+  }))
+
   return {
     id: row.id,
     sequence: row.sequence,
@@ -184,30 +363,18 @@ function toPeriod(row: PeriodRow, payouts: PayoutView[]): PeriodView {
     computedAt: row.computed_at,
     settledAt: row.settled_at,
     payouts,
-    totalCents: payouts.reduce((sum, item) => sum + item.amountCents, 0),
+    repayCents: row.repay_cents,
+    plan:
+      row.plan_at === null
+        ? null
+        : { note: row.plan_note, usesCapital: row.plan_uses_capital === 1, at: row.plan_at },
+    funds,
+    totalCents: payouts.reduce((sum, item) => sum + item.payCents, 0),
     confirmedCount: payouts.filter((item) => item.status === 'confirmed' || item.status === 'paid').length,
     disputedCount: payouts.filter((item) => item.status === 'disputed').length,
     paidCount: payouts.filter((item) => item.status === 'paid').length,
     mine: payouts.filter((item) => item.mine && item.status === 'pending')
   }
-}
-
-/** 台账上的余额：进的减出的。 */
-function balanceOf(entries: EntryRow[]): number {
-  return entries.reduce(
-    (sum, entry) => sum + (entry.direction === 'in' ? entry.amount_cents : -entry.amount_cents),
-    0
-  )
-}
-
-/**
- * 投入款这一本：出资到位的合计（docs/PRE-SETTING.md 第 1 节，项目账户分两本台账）。
- * 余额减去它，就是经营收款那一本。
- */
-function investedOf(entries: EntryRow[]): number {
-  return entries
-    .filter((entry) => entry.kind === 'contribution')
-    .reduce((sum, entry) => sum + entry.amount_cents, 0)
 }
 
 /**
@@ -221,19 +388,18 @@ export async function getSettlement(
   projectId: string,
   context: { mySubjectIds: string[]; canManage: boolean }
 ): Promise<SettlementView> {
-  const [periodRows, entryRows] = await Promise.all([
+  const [periodRows, entryRows, debtRows] = await Promise.all([
     listPeriods(database, projectId),
-    listEntries(database, projectId)
+    listEntries(database, projectId),
+    listDebts(database, projectId)
   ])
+  const owedCents = owedOf(debtRows)
 
   const periods: PeriodView[] = []
   for (const row of periodRows) {
     const payouts = await listPayouts(database, row.id)
     periods.push(
-      toPeriod(
-        row,
-        payouts.map((item) => toPayout(item, context.mySubjectIds))
-      )
+      toPeriod(row, payouts, { mySubjectIds: context.mySubjectIds, entries: entryRows, owedCents })
     )
   }
 
@@ -258,6 +424,18 @@ export async function getSettlement(
     distributedCents: entryRows
       .filter((entry) => entry.kind === 'payout')
       .reduce((sum, entry) => sum + entry.amount_cents, 0),
+    debts: debtRows.map((debt) => ({
+      id: debt.id,
+      subjectName: debt.subject_name,
+      roleName: debt.role_name,
+      periodLabel: `第 ${debt.period_sequence} 期 · ${debt.period_label}`,
+      amountCents: debt.amount_cents,
+      paidCents: debt.paid_cents,
+      owedCents: debt.status === 'open' ? debt.amount_cents - debt.paid_cents : 0,
+      status: debt.status,
+      mine: context.mySubjectIds.includes(debt.subject_id)
+    })),
+    owedCents,
     canManage: context.canManage,
     paymentSimulated: getPaymentProvider().simulated
   }
@@ -323,9 +501,11 @@ export async function getHoldings(database: D1Database, viewer: Viewer): Promise
       basis: row.basis,
       periodLabel: row.period_label
     })
-    group.earnedCents += row.amount_cents
+    // 照方案少付的那一行：本人放弃的那部分不再算应得；记了欠款的照样算，只是还没到账。
+    const payCents = row.pay_cents ?? row.amount_cents
+    group.earnedCents += row.rest === 'waived' ? payCents : row.amount_cents
     if (row.status === 'paid') {
-      group.paidCents += row.amount_cents
+      group.paidCents += payCents
     }
   }
   return [...groups.values()]
@@ -482,10 +662,67 @@ export type SettlementBasis = {
 }
 
 /**
+ * 每个角色排第几顺位付。
+ *
+ * 顺序就是参与账引擎出分账单的顺序：成本段按各角色设的先后，然后是分配段里固定和分成的，
+ * 最后是「分剩下的」。**「分剩下的」那几个角色是同一个顺位**——它们按权重一起分，谈不上谁先谁后。
+ */
+function positionsOf(lines: readonly { roleId: string }[], roles: readonly RoleTerms[]): Map<string, number> {
+  const residual = new Set(roles.filter((role) => role.reward === 'residual').map((role) => role.id))
+  const positions = new Map<string, number>()
+  let last = 0
+  let shared = 0
+  for (const line of lines) {
+    if (positions.has(line.roleId)) {
+      continue
+    }
+    if (residual.has(line.roleId)) {
+      if (shared === 0) {
+        last += 1
+        shared = last
+      }
+      positions.set(line.roleId, shared)
+      continue
+    }
+    last += 1
+    positions.set(line.roleId, last)
+  }
+  return positions
+}
+
+/**
+ * 「这一期有情况，要商量」发给谁：分账单上的每一方，加上发起方（DR-051）。
+ * 一个主体只发一条；`except` 是不用通知的那一方——提异议的人自己。
+ */
+async function attentionRequests(
+  database: D1Database,
+  projectId: string,
+  subjectIds: readonly string[],
+  title: string,
+  except: string | null
+): Promise<NoticeRequest[]> {
+  const initiator = await findInitiator(database, projectId)
+  return [...new Set([...subjectIds, initiator])]
+    .filter((subjectId) => subjectId !== except)
+    .map((subjectId) => ({
+      subjectId,
+      kind: 'period.attention' as const,
+      title,
+      href: PROJECT_PATHS.settlement(projectId),
+      projectId
+    }))
+}
+
+/**
  * 按这一期的实际经营数据，算出各方应得多少。
  *
  * **用的是和 B06 完全相同的引擎**，只是基数换成了这一期真实的收入和成本。
  * 所以分账的口径和当初签约时看到的口径必然一致。
+ *
+ * 这一步另外做三件事（DR-051）：
+ *   每一行记下付款顺位——钱不够时各方要知道谁排在前面。
+ *   有欠着没付的，先从这一期的利润里补上，剩下的才分。
+ *   算完发现钱不够付，**当场提醒分账单上的每一方和发起方**，让他们去商量。
  *
  * 算完存一份快照并转入「各方确认」。快照的理由和方案版本（B08）一样：
  * 之后项目里的条款再改、引擎再变，这一期各方看着点头的那些数不会变。
@@ -509,7 +746,14 @@ export async function computePeriod(
     return { status: 'nothing_to_compute' }
   }
 
-  const figures = figuresOf(row)
+  const [entries, debts] = await Promise.all([
+    listEntries(database, projectId),
+    listDebts(database, projectId)
+  ])
+  const owedCents = owedOf(debts)
+  // 欠着没付的排在分配之前：这一期有利润就先补，补到利润用完或者欠款补完为止。
+  const repayCents = Math.min(owedCents, Math.max(0, row.revenue_cents - row.cost_cents))
+  const figures = figuresOf(row, repayCents)
   const account = calculateParticipation({
     basis: {
       // 参与账必须引用一个确定的经营账版本（R4）。这里引用的是「这一期」本身。
@@ -526,6 +770,7 @@ export async function computePeriod(
       units: item.units
     }))
   })
+  const positions = positionsOf(account.lines, basis.roles)
 
   const at = operation.now.toISOString()
   const statements: D1PreparedStatement[] = [
@@ -533,7 +778,7 @@ export async function computePeriod(
     deletePendingPayoutsStatement(database, row.id)
   ]
 
-  let made = 0
+  const made: FundLine[] = []
   /** 这一轮要通知谁去确认自己那一行。攒起来，最后和分账单放进同一批。 */
   const pending: NoticeRequest[] = []
   for (const line of account.lines) {
@@ -549,7 +794,7 @@ export async function computePeriod(
     if (participation === undefined) {
       continue
     }
-    made += 1
+    made.push({ stage: line.stage, amountCents: line.amountCents, payCents: line.amountCents })
     // 金额为零的那一行也通知：「这一期你分到 0」本身就是他要知道的事，
     // 而且他照样有权说「不对」。不通知等于替他决定了这件事不重要（R10、R12）。
     pending.push({
@@ -569,7 +814,9 @@ export async function computePeriod(
         roleName: line.roleName,
         stage: line.stage,
         amountCents: line.amountCents,
-        basis: line.basis
+        basis: line.basis,
+        // 每个角色都在上面排过顺位，所以这里必定取得到（DR-017）。
+        position: positions.get(line.roleId) as number
       })
     )
   }
@@ -582,10 +829,12 @@ export async function computePeriod(
         revenueCents: row.revenue_cents,
         costCents: row.cost_cents,
         profitCents: figures.profitCents,
+        repayCents,
         distributableCents: figures.distributableCents,
         lines: account.lines,
         retainedCents: account.retainedCents
       }),
+      repayCents,
       at
     }),
     projectEventStatement(database, {
@@ -593,7 +842,7 @@ export async function computePeriod(
       projectId,
       kind: 'period.computed',
       actorSubjectId: actor.acting.id,
-      summary: `第 ${row.sequence} 期算出分账单，共 ${made} 行，待各方确认`,
+      summary: `第 ${row.sequence} 期算出分账单，共 ${made.length} 行，待各方确认`,
       at
     }),
     auditStatement(database, {
@@ -602,11 +851,44 @@ export async function computePeriod(
       action: 'project.period.compute',
       targetType: 'project',
       targetId: projectId,
-      detail: { periodId: row.id, lines: made, distributable: figures.distributableCents },
+      detail: { periodId: row.id, lines: made.length, distributable: figures.distributableCents, repayCents },
       requestId: operation.requestId,
       occurredAt: operation.now
     })
   )
+
+  // 钱够不够付，算完当场就知道。不够就提醒每一方——等到发起方点「执行分配」才说，
+  // 别人就只能从发起方嘴里听到这件事了。
+  const funds = fundsOf({
+    row: { ...row, repay_cents: repayCents },
+    lines: made,
+    usesCapital: false,
+    entries,
+    owedCents
+  })
+  if (funds.shortfallCents > 0) {
+    const shortfall = formatMoney(funds.shortfallCents)
+    statements.push(
+      projectEventStatement(database, {
+        id: newId(),
+        projectId,
+        kind: 'period.shortfall',
+        actorSubjectId: actor.acting.id,
+        summary: `第 ${row.sequence} 期的钱不够付，还差 ${shortfall}。先不执行分配，等各方商量出办法`,
+        at
+      })
+    )
+    pending.push(
+      ...(await attentionRequests(
+        database,
+        projectId,
+        pending.map((item) => item.subjectId),
+        `第 ${row.sequence} 期的钱不够付，还差 ${shortfall}，等各方商量怎么办`,
+        null
+      ))
+    )
+  }
+
   statements.push(...(await noticeStatements(database, pending, at)))
   await database.batch(statements)
   return { status: 'done', id: row.id }
@@ -618,8 +900,9 @@ export async function computePeriod(
  * **只有本人做得了。** 这是整条链路反复出现的那一条：
  * 签合约、撤回认购、说「我交了」，到这里是「我认这笔账」。
  *
- * 有异议时平台不判谁对谁错，只把异议记下来并挡住这一期的分配——
- * 剩下的事线下谈，谈定之后由发起方退回重算。
+ * 有异议时平台不判谁对谁错，只把异议记下来、挡住这一期的分配，
+ * 并且**提醒分账单上的其他各方和发起方**（DR-051）——一个人的异议会让所有人这一期都拿不到钱，
+ * 他们有权当时就知道。剩下的事线下谈，谈定之后由发起方退回重算。
  */
 export async function respondToPayout(
   database: D1Database,
@@ -632,7 +915,11 @@ export async function respondToPayout(
   if (row === null) {
     return { status: 'not_found' }
   }
-  if (row.status === 'paid') {
+  // 分账行有外键指着它那一期，所以这一期必定在（DR-017）。
+  const period = (await findPeriod(database, projectId, row.period_id)) as PeriodRow
+  // 只有确认中的那一期能表态。分完的那一期里金额为零的行没有「已付」这个状态，
+  // 不拦的话本人事后还能把它改成「有异议」——钱都分完了，那句异议挡不住任何事，只会把记录弄乱。
+  if (row.status === 'paid' || period.status !== 'confirming') {
     return { status: 'not_confirming' }
   }
   if (!actor.subjects.some((subject) => subject.id === row.subject_id)) {
@@ -641,6 +928,44 @@ export async function respondToPayout(
 
   const at = operation.now.toISOString()
   const status = input.agree ? 'confirmed' : 'disputed'
+  const payouts = await listPayouts(database, row.period_id)
+
+  const attention: D1PreparedStatement[] = []
+  if (!input.agree) {
+    attention.push(
+      ...(await noticeStatements(
+        database,
+        await attentionRequests(
+          database,
+          projectId,
+          payouts.map((item) => item.subject_id),
+          `第 ${period.sequence} 期「${row.role_name}」有人提了异议，这一期暂时分不了`,
+          row.subject_id
+        ),
+        at
+      ))
+    )
+  } else if (
+    row.status === 'disputed' &&
+    !payouts.some((item) => item.id !== row.id && item.status === 'disputed')
+  ) {
+    // 最后一条异议撤回了。钱也够付的话，这一期就没有要商量的事了，各方那条提醒一起销掉。
+    const [entries, debts] = await Promise.all([
+      listEntries(database, projectId),
+      listDebts(database, projectId)
+    ])
+    const funds = fundsOf({
+      row: period,
+      lines: payouts.map(toFundLine),
+      usesCapital: period.plan_uses_capital === 1,
+      entries,
+      owedCents: owedOf(debts)
+    })
+    if (funds.shortfallCents === 0) {
+      attention.push(...doneForProjectStatements(database, { kind: 'period.attention', projectId }, at))
+    }
+  }
+
   const results = await database.batch([
     respondPayoutStatement(database, {
       projectId,
@@ -676,7 +1001,8 @@ export async function respondToPayout(
       database,
       { subjectId: row.subject_id, kind: 'payout.to_confirm', projectId },
       at
-    ))
+    )),
+    ...attention
   ])
   return changed(results) ? { status: 'done', id: row.id } : { status: 'not_found' }
 }
@@ -686,6 +1012,7 @@ export async function respondToPayout(
  *
  * 有人提异议、或者发现数录错了，就退回去。之前的确认一并作废——
  * 数要是变了，之前认的就不是现在这一份（和方案出新版本是同一个道理，R5）。
+ * 实付方案也一并作废，各方手里那条「这一期有情况」的提醒销掉。
  */
 export async function reopenPeriod(
   database: D1Database,
@@ -723,7 +1050,141 @@ export async function reopenPeriod(
       detail: { periodId: row.id },
       requestId: operation.requestId,
       occurredAt: operation.now
-    })
+    }),
+    ...doneForProjectStatements(database, { kind: 'period.attention', projectId }, at)
+  ])
+  return changed(results) ? { status: 'done', id: row.id } : { status: 'not_found' }
+}
+
+/** 实付方案里的一行：这一期付多少，没付的那部分怎么办。 */
+export type PlanLine = { payoutId: string; payCents: number; rest: PayoutRestValue | null }
+
+/**
+ * 录一份各方谈定的实付方案（DR-051）。
+ *
+ * 钱不够付时，平台的默认做法是整期不付。但各方可以商量出别的办法——
+ * 谁先拿、谁缓一缓、谁这一期不要了、要不要先动用投入款——平台不规定办法，只管三件事：
+ *
+ *   方案说得通：每一行实付不超过应得；少付的那部分必须说清是记欠款还是本人不要了。
+ *   方案付得出：照它付，账上的钱够。
+ *   **每一方都点头**：方案一录，之前的确认全部作废，每一行重新等本人确认。
+ *   发起方录得了方案，但替不了任何人同意它。
+ */
+export async function planPeriod(
+  database: D1Database,
+  actor: Viewer,
+  projectId: string,
+  input: { periodId: string; note: string; usesCapital: boolean; lines: readonly PlanLine[] },
+  operation: Operation
+): Promise<SettlementWriteResult> {
+  const row = await findPeriod(database, projectId, input.periodId)
+  if (row === null) {
+    return { status: 'not_found' }
+  }
+  if (row.status !== 'confirming') {
+    return { status: 'not_confirming' }
+  }
+
+  const payouts = await listPayouts(database, row.id)
+  const planned: { payout: PayoutRow; payCents: number; rest: PayoutRestValue | null }[] = []
+  for (const payout of payouts) {
+    const line = input.lines.find((item) => item.payoutId === payout.id)
+    if (line === undefined) {
+      return {
+        status: 'plan_invalid',
+        text: `方案里缺了「${payout.role_name}」（${payout.subject_name}）这一行。`
+      }
+    }
+    if (line.payCents > payout.amount_cents) {
+      return {
+        status: 'plan_invalid',
+        text: `「${payout.role_name}」这一期应得 ${formatMoney(payout.amount_cents)}，实付不能比它多。`
+      }
+    }
+    const short = line.payCents < payout.amount_cents
+    if (short && line.rest === null) {
+      return {
+        status: 'plan_invalid',
+        text: `「${payout.role_name}」少付的那部分要说清怎么办：记欠款以后补，还是本人这一期不要了。`
+      }
+    }
+    planned.push({ payout, payCents: line.payCents, rest: short ? line.rest : null })
+  }
+
+  const [entries, debts] = await Promise.all([
+    listEntries(database, projectId),
+    listDebts(database, projectId)
+  ])
+  const funds = fundsOf({
+    row,
+    lines: planned.map((item) => ({
+      stage: item.payout.stage,
+      amountCents: item.payout.amount_cents,
+      payCents: item.payCents
+    })),
+    usesCapital: input.usesCapital,
+    entries,
+    owedCents: owedOf(debts)
+  })
+  if (funds.shortfallCents > 0) {
+    return { status: 'plan_short', shortfallCents: funds.shortfallCents }
+  }
+
+  const at = operation.now.toISOString()
+  const results = await database.batch([
+    planPeriodStatement(database, {
+      projectId,
+      periodId: row.id,
+      note: input.note,
+      usesCapital: input.usesCapital,
+      at
+    }),
+    ...planned.map((item) =>
+      planPayoutStatement(database, {
+        periodId: row.id,
+        payoutId: item.payout.id,
+        payCents: item.payCents,
+        rest: item.rest
+      })
+    ),
+    projectEventStatement(database, {
+      id: newId(),
+      projectId,
+      kind: 'period.planned',
+      actorSubjectId: actor.acting.id,
+      summary: `第 ${row.sequence} 期录了各方谈定的实付方案，之前的确认作废，待各方重新确认`,
+      at
+    }),
+    auditStatement(database, {
+      accountId: actor.accountId,
+      subjectId: actor.acting.id,
+      action: 'project.period.plan',
+      targetType: 'project',
+      targetId: projectId,
+      detail: {
+        periodId: row.id,
+        usesCapital: input.usesCapital,
+        // 明细只收单个的值，所以整份方案存成一段 JSON 文字。
+        lines: JSON.stringify(
+          planned.map((item) => ({ payoutId: item.payout.id, payCents: item.payCents, rest: item.rest }))
+        )
+      },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    }),
+    // 「钱不够，去商量」这件事有了结果；接下来等着每一方做的是确认这份方案。
+    ...doneForProjectStatements(database, { kind: 'period.attention', projectId }, at),
+    ...(await noticeStatements(
+      database,
+      planned.map((item) => ({
+        subjectId: item.payout.subject_id,
+        kind: 'payout.to_confirm' as const,
+        title: `第 ${row.sequence} 期「${item.payout.role_name}」的实付方案等你确认`,
+        href: PROJECT_PATHS.settlement(projectId),
+        projectId
+      })),
+      at
+    ))
   ])
   return changed(results) ? { status: 'done', id: row.id } : { status: 'not_found' }
 }
@@ -731,11 +1192,15 @@ export async function reopenPeriod(
 /**
  * 执行分配：把钱付给各方，并记台账。
  *
- * 四道前置：这一期在确认中、没有异议、每一行都确认过了、经营收款够付。
+ * 四道前置：这一期在确认中、没有异议、每一行都确认过了、钱够付。
  *
  * **有一行有异议就全期付不了**，不是「跳过他、先付别人」。理由：
  * 分账是一个整体，各方之和严格等于总额（R7）。少付一行，
  * 剩下的钱算谁的？所以异议要先解决——线下谈定之后退回重算。
+ *
+ * **钱不够也付不了**（DR-050）：平台不替各方决定谁少拿。
+ * 各方谈定了办法、录成实付方案、每一方都确认了，就照方案付（DR-051）：
+ * 每一行付方案里的数，约好以后补的记成欠款。
  *
  * 付款本身在支付机构，平台只发指令、接流水号（第 12.0 节）。
  * 每付一笔记一条台账，只追加（R8）。
@@ -763,24 +1228,21 @@ export async function settlePeriod(
     return { status: 'not_all_confirmed' }
   }
 
-  // 第四道：钱够不够付（DR-050）。
-  //
-  // 这一期要出去的钱有两笔：分账单上的各行，和成本里付给项目外的那一部分
-  // （录的成本 = 付给成本段角色的 + 付给项目外的，前者已经在分账单上）。
-  // 它们只能从经营收款那一本里出：以前各期结余的，加上这一期收进来的。
-  // 投入款是各方出的本钱，不拿来垫付分配。
-  //
-  // 不够就整期不付，不替各方决定谁少拿——那是要线下谈、再由发起方退回重算的事。
-  const paidOutCents = payouts.reduce((sum, item) => sum + item.amount_cents, 0)
-  const costStageCents = payouts
-    .filter((item) => item.stage === 'cost')
-    .reduce((sum, item) => sum + item.amount_cents, 0)
-  const expenseCents = Math.max(0, row.cost_cents - costStageCents)
-  const entries = await listEntries(database, projectId)
-  const operatingCents = balanceOf(entries) - investedOf(entries)
-  const afterCents = operatingCents + row.revenue_cents - paidOutCents - expenseCents
-  if (afterCents < 0) {
-    return { status: 'insufficient_funds', shortfallCents: -afterCents }
+  // 第四道：钱够不够付。分配只从经营收款里出；投入款是各方出的本钱，
+  // 只有各方谈定的方案里写明动用，才算进来。
+  const [entries, debts] = await Promise.all([
+    listEntries(database, projectId),
+    listDebts(database, projectId)
+  ])
+  const funds = fundsOf({
+    row,
+    lines: payouts.map(toFundLine),
+    usesCapital: row.plan_uses_capital === 1,
+    entries,
+    owedCents: owedOf(debts)
+  })
+  if (funds.shortfallCents > 0) {
+    return { status: 'insufficient_funds', shortfallCents: funds.shortfallCents }
   }
 
   const provider = getPaymentProvider()
@@ -808,9 +1270,25 @@ export async function settlePeriod(
   }
 
   for (const payout of payouts) {
-    // 金额为零的那几行不用付，也不记台账——一笔零元的流水只会让账难读。
-    // 但分账单上那一行仍然在，它说的是「这一期你分到 0」。
-    if (payout.amount_cents <= 0) {
+    const payCents = payOf(payout)
+    // 照方案约好以后补的那部分，记成一笔欠款。它排在以后各期的分配之前。
+    if (payout.rest === 'deferred') {
+      statements.push(
+        insertDebtStatement(database, {
+          id: newId(),
+          projectId,
+          periodId: row.id,
+          payoutId: payout.id,
+          subjectId: payout.subject_id,
+          roleName: payout.role_name,
+          amountCents: payout.amount_cents - payCents,
+          at
+        })
+      )
+    }
+    // 这一期实付为零的那几行不用付，也不记台账——一笔零元的流水只会让账难读。
+    // 但分账单上那一行仍然在，它说的是「这一期你拿到 0」。
+    if (payCents <= 0) {
       continue
     }
     const receipt = await provider.collect({
@@ -818,7 +1296,7 @@ export async function settlePeriod(
       accountExternalId: `period:${row.id}`,
       payerSubjectId: payout.subject_id,
       payerName: payout.subject_name,
-      amountCents: payout.amount_cents
+      amountCents: payCents
     })
     statements.push(
       markPaidStatement(database, {
@@ -832,8 +1310,11 @@ export async function settlePeriod(
         projectId,
         direction: 'out',
         kind: 'payout',
-        amountCents: payout.amount_cents,
-        summary: `第 ${row.sequence} 期分配给 ${payout.subject_name}（${payout.role_name}）`,
+        amountCents: payCents,
+        summary:
+          payout.rest === null
+            ? `第 ${row.sequence} 期分配给 ${payout.subject_name}（${payout.role_name}）`
+            : `第 ${row.sequence} 期照各方谈定的方案付给 ${payout.subject_name}（${payout.role_name}）`,
         periodId: row.id,
         subjectId: payout.subject_id,
         externalId: receipt.externalId,
@@ -843,16 +1324,49 @@ export async function settlePeriod(
     )
   }
 
+  // 补以前的欠款：早欠的先补，补到这一期留出来的那笔钱用完为止。
+  let repayLeft = funds.repayCents
+  for (const debt of debts) {
+    if (debt.status !== 'open' || repayLeft <= 0) {
+      continue
+    }
+    const amountCents = Math.min(repayLeft, debt.amount_cents - debt.paid_cents)
+    repayLeft -= amountCents
+    const receipt = await provider.collect({
+      contributionId: debt.id,
+      accountExternalId: `period:${row.id}`,
+      payerSubjectId: debt.subject_id,
+      payerName: debt.subject_name,
+      amountCents
+    })
+    statements.push(
+      repayDebtStatement(database, { debtId: debt.id, amountCents, at }),
+      insertEntryStatement(database, {
+        id: newId(),
+        projectId,
+        direction: 'out',
+        kind: 'payout',
+        amountCents,
+        summary: `第 ${row.sequence} 期补付 ${debt.subject_name}（${debt.role_name}）第 ${debt.period_sequence} 期的欠款`,
+        periodId: row.id,
+        subjectId: debt.subject_id,
+        externalId: receipt.externalId,
+        occurredAt: at,
+        accountId: actor.accountId
+      })
+    )
+  }
+
   // 成本里付给项目外的那一部分也是真金白银出去的，记一笔。
   // 不记的话台账上的余额每结一期就虚高一截，「账上够不够付」也就无从查起。
-  if (expenseCents > 0) {
+  if (funds.expenseCents > 0) {
     statements.push(
       insertEntryStatement(database, {
         id: newId(),
         projectId,
         direction: 'out',
         kind: 'expense',
-        amountCents: expenseCents,
+        amountCents: funds.expenseCents,
         summary: `第 ${row.sequence} 期付给项目外的经营支出`,
         periodId: row.id,
         subjectId: null,
@@ -870,7 +1384,10 @@ export async function settlePeriod(
       projectId,
       kind: 'period.settled',
       actorSubjectId: actor.acting.id,
-      summary: `第 ${row.sequence} 期分配完成`,
+      summary:
+        row.plan_at === null
+          ? `第 ${row.sequence} 期分配完成`
+          : `第 ${row.sequence} 期照各方谈定的方案分配完成`,
       at
     }),
     auditStatement(database, {
@@ -879,11 +1396,62 @@ export async function settlePeriod(
       action: 'project.period.settle',
       targetType: 'project',
       targetId: projectId,
-      detail: { periodId: row.id, lines: payouts.length },
+      detail: { periodId: row.id, lines: payouts.length, planned: row.plan_at !== null },
       requestId: operation.requestId,
       occurredAt: operation.now
-    })
+    }),
+    ...doneForProjectStatements(database, { kind: 'period.attention', projectId }, at)
   )
   await database.batch(statements)
   return { status: 'done', id: row.id }
+}
+
+/**
+ * 放弃别人欠自己的一笔款。
+ *
+ * **只有本人做得了**——发起方不能替人说「这笔不要了」。
+ * 放弃之后这笔欠款就此了结，改不回来；项目要结束，账上不能留着没了结的欠款。
+ */
+export async function waiveDebt(
+  database: D1Database,
+  actor: Viewer,
+  projectId: string,
+  debtId: string,
+  operation: Operation
+): Promise<SettlementWriteResult> {
+  const debt = await findDebt(database, projectId, debtId)
+  if (debt === null) {
+    return { status: 'not_found' }
+  }
+  if (!actor.subjects.some((subject) => subject.id === debt.subject_id)) {
+    return { status: 'not_allowed' }
+  }
+  if (debt.status !== 'open') {
+    return { status: 'debt_closed' }
+  }
+
+  const at = operation.now.toISOString()
+  const owed = formatMoney(debt.amount_cents - debt.paid_cents)
+  const results = await database.batch([
+    waiveDebtStatement(database, { projectId, debtId: debt.id, subjectId: debt.subject_id, at }),
+    projectEventStatement(database, {
+      id: newId(),
+      projectId,
+      kind: 'debt.waived',
+      actorSubjectId: debt.subject_id,
+      summary: `${debt.subject_name} 放弃了第 ${debt.period_sequence} 期「${debt.role_name}」还欠着的 ${owed}`,
+      at
+    }),
+    auditStatement(database, {
+      accountId: actor.accountId,
+      subjectId: debt.subject_id,
+      action: 'project.debt.waive',
+      targetType: 'project',
+      targetId: projectId,
+      detail: { debtId: debt.id, owedCents: debt.amount_cents - debt.paid_cents },
+      requestId: operation.requestId,
+      occurredAt: operation.now
+    })
+  ])
+  return changed(results) ? { status: 'done', id: debt.id } : { status: 'not_found' }
 }

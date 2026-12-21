@@ -8,6 +8,8 @@
  * POST /p/:projectId/settlement/respond  认可或提异议（只有当事方本人）
  * POST /p/:projectId/settlement/reopen   退回重算（只有发起方）
  * POST /p/:projectId/settlement/settle   执行分配（只有发起方）
+ * POST /p/:projectId/settlement/plan     钱不够付时，录一份各方谈定的实付方案（只有发起方）
+ * POST /p/:projectId/settlement/debts/waive  放弃别人欠自己的一笔款（只有本人）
  *
  * 这一页是项目内部的事，要求 view_detail：谁分到多少不是对外的信息（R12）。
  *
@@ -32,17 +34,26 @@ import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import type { Viewer } from '../../platform/viewer'
 import { SETTLEMENT_FAILURES, resolveSettlementNotice } from './notices'
 import { ProjectSettlementPage } from './pages/ProjectSettlementPage'
-import { parseNumber, payoutNoteSchema, periodAmountSchema, periodLabelSchema, sourceSchema } from './schema'
+import {
+  parseNumber,
+  payoutNoteSchema,
+  periodAmountSchema,
+  periodLabelSchema,
+  planNoteSchema,
+  sourceSchema
+} from './schema'
 import {
   computePeriod,
   getSettlement,
   openPeriod,
+  planPeriod,
   recordFigures,
   reopenPeriod,
   respondToPayout,
-  settlePeriod
+  settlePeriod,
+  waiveDebt
 } from './service'
-import type { SettlementBasis } from './service'
+import type { PlanLine, SettlementBasis } from './service'
 
 export const settlementRoutes = new Hono<AppEnv>()
 
@@ -64,7 +75,9 @@ function pathsOf(projectId: string) {
     compute: PROJECT_PATHS.computePeriod(projectId),
     respond: PROJECT_PATHS.respondPayout(projectId),
     reopen: PROJECT_PATHS.reopenPeriod(projectId),
-    settle: PROJECT_PATHS.settlePeriod(projectId)
+    settle: PROJECT_PATHS.settlePeriod(projectId),
+    plan: PROJECT_PATHS.planPeriod(projectId),
+    waiveDebt: PROJECT_PATHS.waiveDebt(projectId)
   }
 }
 
@@ -439,3 +452,113 @@ settlementRoutes.post(
   PROJECT_PATHS.settlePeriod(':projectId'),
   async (context) => await advancePeriod(context, 'settle')
 )
+
+settlementRoutes.post(PROJECT_PATHS.planPeriod(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  // 方案由发起方录——但他替不了任何人同意：录完之后每一行都要本人重新确认。
+  if (notOwner(opened.project)) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_allowed,
+      status: UNPROCESSABLE
+    })
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
+
+  const form = await readForm(context)
+  const periodId = parseField(idSchema, form('periodId'))
+  if (!periodId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+  const note = parseField(planNoteSchema, form('note'))
+  if (!note.ok) {
+    return await badInput(context, opened.project, '方案还差一句说明。', note.message)
+  }
+
+  // 表单里带着这一期每一行分账的编号；每一行各有「实付多少」和「没付的那部分怎么办」两项。
+  const lines: PlanLine[] = []
+  for (const payoutId of form('payoutIds')
+    .split(',')
+    .filter((item) => item !== '')) {
+    const pay = parseNumber(periodAmountSchema, readYuanAsCents(form(`pay_${payoutId}`)))
+    if (!pay.ok) {
+      return await badInput(context, opened.project, '有一行的实付金额填得不对。', pay.message)
+    }
+    const rest = form(`rest_${payoutId}`)
+    lines.push({
+      payoutId,
+      payCents: pay.value,
+      rest: rest === 'deferred' || rest === 'waived' ? rest : null
+    })
+  }
+
+  const result = await planPeriod(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    { periodId: periodId.value, note: note.value, usesCapital: form('usesCapital') === 'on', lines },
+    operationOf(context)
+  )
+  if (result.status === 'plan_invalid') {
+    return await renderSettlement(context, opened.project, {
+      notice: { ...SETTLEMENT_FAILURES.plan_invalid, text: result.text },
+      status: UNPROCESSABLE
+    })
+  }
+  if (result.status === 'plan_short') {
+    return await renderSettlement(context, opened.project, {
+      notice: {
+        ...SETTLEMENT_FAILURES.plan_short,
+        title: `照这份方案付，钱还是不够，还差 ${formatMoney(result.shortfallCents)}。`
+      },
+      status: UNPROCESSABLE
+    })
+  }
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'planned'), SEE_OTHER)
+})
+
+settlementRoutes.post(PROJECT_PATHS.waiveDebt(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
+
+  const form = await readForm(context)
+  const debtId = parseField(idSchema, form('debtId'))
+  if (!debtId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+
+  // 放不放弃只有本人说了算，服务里按「这笔欠的是不是他」判。
+  const result = await waiveDebt(context.env.DB, opened.viewer, projectId, debtId.value, operationOf(context))
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: SETTLEMENT_FAILURES[result.status],
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'waived'), SEE_OTHER)
+})

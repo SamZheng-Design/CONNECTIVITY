@@ -1,5 +1,5 @@
 /**
- * 结算的入参结构：期次名称、实际收入、实际成本、数据来源、异议理由。
+ * 结算的入参结构：期次名称、实际收入、实际成本、数据来源、异议理由、实付方案的说明。
  *
  * 金额在页面上填的是「元」，这里收到的已经是转好的「分」（R7：整数分）。
  */
@@ -33,6 +33,16 @@ export const sourceSchema = z.string().max(200, '来源说明最多 200 字。')
 
 /** 有异议时写的理由。 */
 export const payoutNoteSchema = z.string().max(500, '这段说明最多 500 字。')
+
+/**
+ * 实付方案里「各方是怎么谈定的」。必须写：这份方案不是平台算出来的，
+ * 是各方商量出来的，日后回头看得知道当时是怎么说的。
+ */
+export const planNoteSchema = z
+  .string()
+  .trim()
+  .min(1, '写一句各方是怎么谈定的，例如「运营团队同意这一期先拿一半，其余下期补」。')
+  .max(500, '这段说明最多 500 字。')
 
 /** 核对一个数的结果。和 funding 那边同形。 */
 export type NumberResult = { ok: true; value: number } | { ok: false; message: string }

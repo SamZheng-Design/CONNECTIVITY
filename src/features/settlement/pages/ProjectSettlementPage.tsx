@@ -13,19 +13,26 @@
  * 这一页要让人一眼看明白的两件事：
  *   **用的是和签约时完全相同的算法**，只是换成了这一期真实的收入和成本。
  *   **余额是台账加减出来的**，不单独存一个数。
+ *
+ * 钱不够付的时候（DR-051），这一页还要让每一方都看到：差多少、谁排在前面、
+ * 各方谈定的方案是什么、还欠着谁多少。
  */
 import { Button } from '../../../design/ui/Button'
 import { Card } from '../../../design/ui/Card'
+import { Checkbox } from '../../../design/ui/Choice'
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { Money } from '../../../design/ui/Money'
 import { Notice } from '../../../design/ui/Notice'
 import type { NoticeMessage } from '../../../design/ui/Notice'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { ProgressBar } from '../../../design/ui/ProgressBar'
+import { Select } from '../../../design/ui/Select'
 import { SimulatedTag } from '../../../design/ui/Simulated'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
 import { Tabs } from '../../../design/ui/Tabs'
+import { Tag } from '../../../design/ui/Tag'
 import { TextInput } from '../../../design/ui/TextInput'
+import { Textarea } from '../../../design/ui/Textarea'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { PayoutTable } from '../components/PayoutTable'
@@ -48,6 +55,8 @@ type ProjectSettlementPageProps = {
     respond: string
     reopen: string
     settle: string
+    plan: string
+    waiveDebt: string
   }
   view: SettlementView
   notice?: NoticeMessage | null
@@ -71,9 +80,92 @@ function PeriodFigures(props: { period: PeriodView }) {
       <Stat
         label="可分配现金"
         value={<Money cents={period.distributableCents} size="lg" />}
-        note="收入减成本。成本段的角色在这之前已经结掉了。"
+        note={
+          period.repayCents > 0
+            ? '收入减成本，再减去先补掉的欠款。欠着没付的排在分配之前。'
+            : '收入减成本。成本段的角色在这之前已经结掉了。'
+        }
       />
     </StatGroup>
+  )
+}
+
+const DEBT_LABELS = { open: '还欠着', paid: '已补完', waived: '本人已放弃' } as const
+
+/** 金额写进输入框里的样子：元，带到分。 */
+function yuanOf(cents: number): string {
+  return String(cents / 100)
+}
+
+/**
+ * 录实付方案的表单。只有发起方看得到。
+ *
+ * 平台不规定办法：每一行这一期付多少、没付的怎么办、要不要动用投入款，都照各方商量的填。
+ * 填好之后**每一方都要重新确认**——发起方录得了方案，替不了任何人同意它。
+ */
+function PlanForm(props: { period: PeriodView; action: string; short: boolean }) {
+  const period = props.period
+  return (
+    <Card>
+      <details open={props.short || period.plan !== null} data-plan-form="true">
+        <summary class="cursor-pointer text-sm font-medium text-ink">
+          {period.plan === null ? '各方商量好了怎么付？录成实付方案' : '改这份实付方案'}
+        </summary>
+        <form method="post" action={props.action} class="mt-4 space-y-5">
+          <input type="hidden" name="periodId" value={period.id} />
+          <input type="hidden" name="payoutIds" value={period.payouts.map((item) => item.id).join(',')} />
+          <p class="text-xs leading-relaxed text-ink-mute">
+            照各方商量的结果，逐行填这一期实付多少。少付的那部分要说清怎么办。 方案一录，
+            <span class="text-ink">之前的确认全部作废</span>
+            ，每一方要对方案里自己那一行重新确认，都确认了才付得出去。
+          </p>
+          {period.payouts.map((payout) => (
+            <div class="grid gap-4 border-t border-line pt-4 sm:grid-cols-2" key={payout.id}>
+              <TextInput
+                name={`pay_${payout.id}`}
+                label={`${payout.roleName} · ${payout.subjectName}`}
+                inputmode="decimal"
+                required
+                prefix="¥"
+                suffix="元"
+                value={yuanOf(payout.referenceCents ?? payout.payCents)}
+                hint={`应得 ${yuanOf(payout.amountCents)} 元。实付不能比它多。`}
+              />
+              <Select
+                name={`rest_${payout.id}`}
+                label="没付的那部分"
+                value={payout.rest ?? 'deferred'}
+                options={[
+                  { value: 'deferred', label: '记成欠款，以后补' },
+                  { value: 'waived', label: '本人这一期不要了' }
+                ]}
+                hint="付足了的话这一项不起作用。"
+              />
+            </div>
+          ))}
+          <div class="border-t border-line pt-4">
+            <Checkbox
+              name="usesCapital"
+              label="各方约定：这一期动用投入款来付"
+              description="默认不动。勾上之后，账上的投入款也算进「能拿来付的钱」，每一方确认时都看得到这一条。"
+              checked={period.plan?.usesCapital === true}
+            />
+          </div>
+          <Textarea
+            name="note"
+            label="各方是怎么谈定的"
+            rows={3}
+            required
+            value={period.plan?.note ?? ''}
+            placeholder="例如：8 月停业检修两周，运营团队同意这一期先拿一部分，其余下一期有利润时先补。"
+            hint="最多 500 字。照实写——日后回头看，得知道当时是怎么说的。"
+          />
+          <Button type="submit" variant="primary">
+            {period.plan === null ? '录下这份方案，请各方确认' : '保存改动，请各方重新确认'}
+          </Button>
+        </form>
+      </details>
+    </Card>
   )
 }
 
@@ -136,6 +228,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
           data-balance={view.balanceCents}
           data-invested={view.investedCents}
           data-operating={view.operatingCents}
+          data-owed={view.owedCents}
         >
           <StatGroup label="账户概要">
             <Stat
@@ -151,8 +244,17 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
             <Stat
               label="其中经营收款结余"
               value={<Money cents={view.operatingCents} size="lg" />}
-              note="分配只从这里出"
+              note={
+                view.operatingCents < 0 ? '是负数：各方约定动用过投入款' : '分配只从这里出，除非各方另有约定'
+              }
             />
+            {view.owedCents > 0 && (
+              <Stat
+                label="还欠各方"
+                value={<Money cents={view.owedCents} size="lg" />}
+                note="以后各期有利润时先补，补完了才分"
+              />
+            )}
             <Stat
               label="累计分给各方"
               value={<Money cents={view.distributedCents} size="lg" />}
@@ -247,6 +349,37 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
 
             {current.status === 'confirming' && (
               <>
+                {/* 钱不够付：让每一个打开这一页的人都看到，而不只是发起方点了「执行分配」才知道。 */}
+                {current.funds !== null && current.funds.shortfallCents > 0 && (
+                  <div data-shortfall={current.funds.shortfallCents}>
+                    <Notice
+                      tone="warning"
+                      title={`这一期的钱不够付，还差 ${yuanOf(current.funds.shortfallCents)} 元。`}
+                    >
+                      要出去 <Money cents={current.funds.needCents} size="sm" />
+                      （其中付给项目外的经营支出 <Money cents={current.funds.expenseCents} size="sm" />
+                      ），能拿来付的只有 <Money cents={current.funds.availableCents} size="sm" />。
+                      默认的做法是这一期先不付，也不动各方的投入款——平台不替各方决定谁少拿。
+                      分账单上的每一方和发起方都收到了提醒。下面每一行标了付款顺位和「照顺序付的话付得到多少」，
+                      供各方商量；商量出办法之后，由发起方录成实付方案，每一方确认了就照方案付。
+                    </Notice>
+                  </div>
+                )}
+
+                {current.plan !== null && (
+                  <div class="border border-line bg-surface px-5 py-4" data-plan={current.plan.at}>
+                    <h3 class="text-sm font-medium text-ink">各方谈定的实付方案</h3>
+                    <p class="mt-2 text-xs leading-relaxed text-ink-soft">{current.plan.note}</p>
+                    <p class="mt-2 text-xs text-ink-mute">
+                      {current.plan.at.slice(0, 10)} 由发起方录入。
+                      {current.plan.usesCapital && (
+                        <span class="text-ink"> 各方约定这一期动用投入款来付。</span>
+                      )}
+                      每一方对自己那一行确认之后才执行。
+                    </p>
+                  </div>
+                )}
+
                 <div class="border border-line bg-surface px-5 py-4">
                   <ProgressBar
                     label="确认进度"
@@ -265,6 +398,14 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                 <PayoutTable payouts={current.payouts} respondAction={props.paths.respond} confirming />
 
                 {view.canManage && (
+                  <PlanForm
+                    period={current}
+                    action={props.paths.plan}
+                    short={current.funds !== null && current.funds.shortfallCents > 0}
+                  />
+                )}
+
+                {view.canManage && (
                   <Card>
                     <div class="flex flex-wrap items-center gap-3">
                       <form method="post" action={props.paths.settle}>
@@ -278,7 +419,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                         <Button type="submit">退回重算</Button>
                       </form>
                       <p class="w-full text-xs leading-relaxed text-ink-mute">
-                        每一行都确认过、而且没有异议，才付得出去。 退回重算会
+                        每一行都确认过、没有异议、而且钱够付，才付得出去。 退回重算会
                         <span class="text-ink">把之前的确认一并作废</span>
                         ——数变了，之前认的就不是现在这一份。
                       </p>
@@ -336,6 +477,15 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                     <div class="mt-4 border-t border-line pt-4">
                       <PeriodFigures period={period} />
                     </div>
+                    {period.plan !== null && (
+                      <p
+                        class="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-ink-soft"
+                        data-settled-plan={period.id}
+                      >
+                        这一期是照各方谈定的方案付的：{period.plan.note}
+                        {period.plan.usesCapital && ' 各方约定这一期动用了投入款。'}
+                      </p>
+                    )}
                   </div>
                   <PayoutTable
                     payouts={period.payouts}
@@ -345,6 +495,57 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                 </div>
               ))}
           </div>
+        </Section>
+      )}
+
+      {view.debts.length > 0 && (
+        <Section
+          title="欠款"
+          description="某一期照各方谈定的方案没付完、约好以后补的。以后各期有利润时先补它，补完了才分。"
+        >
+          <ul class="space-y-3" data-debts="true">
+            {view.debts.map((debt) => (
+              <li class="border border-line bg-surface px-5 py-4" key={debt.id} data-debt={debt.id}>
+                <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span class="text-sm font-medium text-ink">
+                        {debt.subjectName} · {debt.roleName}
+                      </span>
+                      <Tag variant={debt.status === 'open' ? 'outline' : 'soft'}>
+                        {DEBT_LABELS[debt.status]}
+                      </Tag>
+                      {debt.mine && <Tag>你的</Tag>}
+                    </div>
+                    <p class="mt-1.5 text-xs text-ink-mute">
+                      出自{debt.periodLabel}，共 <Money cents={debt.amountCents} size="sm" />
+                      ，已补 <Money cents={debt.paidCents} size="sm" />
+                    </p>
+                  </div>
+                  <div class="text-right">
+                    <p class="text-xs text-ink-mute">还欠</p>
+                    <p class="mt-1">
+                      <Money cents={debt.owedCents} />
+                    </p>
+                  </div>
+                </div>
+                {/* 放不放弃只有本人说了算。 */}
+                {debt.mine && debt.status === 'open' && (
+                  <form method="post" action={props.paths.waiveDebt} class="mt-3 border-t border-line pt-3">
+                    <input type="hidden" name="debtId" value={debt.id} />
+                    <div class="flex flex-wrap items-center gap-3">
+                      <Button type="submit" size="sm">
+                        这笔我不要了
+                      </Button>
+                      <span class="text-xs text-ink-mute">
+                        放弃之后改不回来。不放弃的话，它会在以后有利润的期里先补上。
+                      </span>
+                    </div>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
 

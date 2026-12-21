@@ -9,9 +9,13 @@
  * 把每条动态都变成通知，消息页立刻成为噪音，真正要紧的那条反而被淹掉。
  */
 
-/** 通知的种类。和建表时的 CHECK 是同一套词（迁移 0018）。 */
+/** 通知的种类。和建表时的 CHECK 是同一套词（迁移 0018、0023）。 */
 export type NoticeKindValue =
-  'contract.to_sign' | 'contribution.to_deliver' | 'payout.to_confirm' | 'proposal.to_confirm'
+  | 'contract.to_sign'
+  | 'contribution.to_deliver'
+  | 'payout.to_confirm'
+  | 'proposal.to_confirm'
+  | 'period.attention'
 
 /** 一条通知。 */
 export type NoticeRow = {
@@ -130,6 +134,25 @@ export function markDoneStatement(
           AND done_at IS NULL`
     )
     .bind(input.at, input.at, input.accountId, input.kind, input.projectId)
+}
+
+/**
+ * 把一个项目里某一类事对所有人都标记成办完了。
+ *
+ * 用在「这件事是大家的事」的那一类上：一期的钱不够付，提醒的是分账单上的每一方；
+ * 这一期分完了或者退回重算了，每个人那一条都该一起销掉。
+ */
+export function markDoneForProjectStatement(
+  database: D1Database,
+  input: { kind: NoticeKindValue; projectId: string; at: string }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE notifications
+          SET done_at = ?, read_at = COALESCE(read_at, ?)
+        WHERE kind = ? AND project_id = ? AND done_at IS NULL`
+    )
+    .bind(input.at, input.at, input.kind, input.projectId)
 }
 
 /** 把一个账户的通知全部标记成读过。读过不等于办完。 */

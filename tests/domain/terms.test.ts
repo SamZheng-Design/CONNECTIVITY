@@ -11,7 +11,7 @@
  * 两门生意的分配结构都测：网球馆（按月分成）和演唱会（演出后一次分完）。
  */
 import { describe, expect, it } from 'vitest'
-import { calculateParticipation, totalForSubject } from '../../src/domain/terms'
+import { calculateParticipation, payInOrder, totalForSubject } from '../../src/domain/terms'
 import type { AccountBasis, Participation, RoleTerms } from '../../src/domain/terms'
 
 function yuan(value: number): number {
@@ -510,5 +510,47 @@ describe('算出来的结果是确定的', () => {
       ]
     }
     expect(calculateParticipation(input)).toEqual(calculateParticipation(input))
+  })
+})
+
+describe('钱不够时照顺序付：只作各方商量的参考（DR-051）', () => {
+  const lines = [
+    { id: 'rent', position: 1, amountCents: yuan(80_000) },
+    { id: 'staff', position: 2, amountCents: yuan(40_000) },
+    { id: 'investor', position: 3, amountCents: yuan(30_000) }
+  ]
+
+  it('排在前面的先付满，付到没有为止；前一个顺位没付满，后面的一分都付不到', () => {
+    const pays = payInOrder(yuan(100_000), lines)
+    expect(pays.get('rent')).toBe(yuan(80_000))
+    expect(pays.get('staff')).toBe(yuan(20_000))
+    expect(pays.get('investor')).toBe(0)
+  })
+
+  it('钱够的时候每一行都付足，多出来的不硬塞给谁', () => {
+    const pays = payInOrder(yuan(500_000), lines)
+    expect([...pays.values()]).toEqual([yuan(80_000), yuan(40_000), yuan(30_000)])
+  })
+
+  it('同一个顺位的几行按应得的比例分，各行之和严格等于付出去的数（R2、R7）', () => {
+    const pays = payInOrder(10_000, [
+      { id: 'a', position: 1, amountCents: 20_000 },
+      { id: 'b', position: 1, amountCents: 10_000 },
+      { id: 'c', position: 2, amountCents: 5_000 }
+    ])
+    expect(pays.get('a')).toBe(6_667)
+    expect(pays.get('b')).toBe(3_333)
+    expect(pays.get('c')).toBe(0)
+  })
+
+  it('能付的钱是负数时按零算：谁都付不到，不会算出负数', () => {
+    const pays = payInOrder(-yuan(10_000), lines)
+    expect([...pays.values()]).toEqual([0, 0, 0])
+  })
+
+  it('顺位不按传进来的先后，按数字大小', () => {
+    const pays = payInOrder(yuan(50_000), [...lines].reverse())
+    expect(pays.get('rent')).toBe(yuan(50_000))
+    expect(pays.get('staff')).toBe(0)
   })
 })

@@ -46,6 +46,8 @@ export type StageFacts = {
   settledPeriodCount: number
   /** 开了但还没分完的结算期。 */
   unsettledPeriodCount: number
+  /** 还欠着的款有几笔：记了欠款，还没补完，本人也没放弃。 */
+  openDebtCount: number
 }
 
 /** 从 from 到 to 是不是往前走。 */
@@ -128,6 +130,9 @@ export function entryBlockers(from: ProjectStage, to: ProjectStage, facts: Stage
     }
     if (facts.unsettledPeriodCount > 0) {
       blockers.push(`还有 ${facts.unsettledPeriodCount} 期结算没有分完。`)
+    }
+    if (facts.openDebtCount > 0) {
+      blockers.push(`还有 ${facts.openDebtCount} 笔欠款没有补付，本人也没有放弃。`)
     }
   }
   return blockers

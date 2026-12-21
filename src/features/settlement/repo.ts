@@ -1,5 +1,5 @@
 /**
- * 结算与分账的数据库访问：settlement_periods、payout_lines、ledger_entries 三张表。
+ * 结算与分账的数据库访问：settlement_periods、payout_lines、payout_debts、ledger_entries 四张表。
  *
  * 负责：读，以及生成写入用的语句。
  * 不负责：业务判断和整批提交（见 service.ts）；算账本身（见 src/domain/terms）。
@@ -13,6 +13,10 @@ export type PeriodStatusValue = 'collecting' | 'confirming' | 'settled'
 export type PayoutStatusValue = 'pending' | 'confirmed' | 'disputed' | 'paid'
 export type PayoutStageValue = 'cost' | 'distribution'
 export type EntryDirectionValue = 'in' | 'out'
+/** 实付方案里没付的那部分怎么办（迁移 0023）：deferred 记欠款；waived 本人不要了。 */
+export type PayoutRestValue = 'deferred' | 'waived'
+/** 欠款的状态（迁移 0023）：open 还欠着；paid 补完了；waived 本人放弃了。 */
+export type DebtStatusValue = 'open' | 'paid' | 'waived'
 /**
  * 台账流水的种类（迁移 0016、0022）。
  *   contribution 出资到位（由「到位」那一步在核验时记）
@@ -37,6 +41,12 @@ export type PeriodRow = {
   computed_at: string | null
   settled_at: string | null
   created_at: string
+  /** 这一期先拿出多少利润补以前的欠款。 */
+  repay_cents: number
+  /** 各方谈定的实付方案。plan_at 为空就是没有方案。 */
+  plan_note: string
+  plan_uses_capital: number
+  plan_at: string | null
 }
 
 /** 一行分账明细，连带当事方的名字。 */
@@ -55,6 +65,11 @@ export type PayoutRow = {
   responded_at: string | null
   paid_at: string | null
   external_id: string
+  /** 付款顺位。数字小的先付；同一个角色的几方相同。 */
+  position: number
+  /** 实付方案里这一期付多少。没有方案时为空，照应得的全额付。 */
+  pay_cents: number | null
+  rest: PayoutRestValue | null
   subject_name: string
 }
 
@@ -73,7 +88,8 @@ export type EntryRow = {
 }
 
 const PERIOD_COLUMNS = `id, project_id, sequence, label, revenue_cents, cost_cents,
-              source, status, snapshot, computed_at, settled_at, created_at`
+              source, status, snapshot, computed_at, settled_at, created_at,
+              repay_cents, plan_note, plan_uses_capital, plan_at`
 
 /** 一个项目的全部结算期，新的在前。 */
 export async function listPeriods(database: D1Database, projectId: string): Promise<PeriodRow[]> {
@@ -115,10 +131,11 @@ const PAYOUT_COLUMNS = `l.id AS id, l.period_id AS period_id, l.project_id AS pr
               l.role_name AS role_name, l.stage AS stage, l.amount_cents AS amount_cents,
               l.basis AS basis, l.status AS status, l.note AS note,
               l.responded_at AS responded_at, l.paid_at AS paid_at,
-              l.external_id AS external_id,
+              l.external_id AS external_id, l.position AS position,
+              l.pay_cents AS pay_cents, l.rest AS rest,
               s.name AS subject_name`
 
-/** 一期里的全部分账明细。成本段在前，和参与账引擎的顺序一致。 */
+/** 一期里的全部分账明细，按付款顺位排。成本段在前，和参与账引擎的顺序一致。 */
 export async function listPayouts(database: D1Database, periodId: string): Promise<PayoutRow[]> {
   const result = await database
     .prepare(
@@ -126,7 +143,7 @@ export async function listPayouts(database: D1Database, periodId: string): Promi
          FROM payout_lines AS l
          JOIN subjects AS s ON s.id = l.subject_id
         WHERE l.period_id = ?
-        ORDER BY CASE l.stage WHEN 'cost' THEN 0 ELSE 1 END, l.role_name, l.id`
+        ORDER BY l.position, CASE l.stage WHEN 'cost' THEN 0 ELSE 1 END, l.role_name, l.id`
     )
     .bind(periodId)
     .all<PayoutRow>()
@@ -141,6 +158,8 @@ export type HoldingRow = {
   role_name: string
   stage: PayoutStageValue
   amount_cents: number
+  pay_cents: number | null
+  rest: PayoutRestValue | null
   status: PayoutStatusValue
   basis: string
   period_label: string
@@ -162,7 +181,7 @@ export async function listHoldings(database: D1Database, subjectIds: string[]): 
     .prepare(
       `SELECT l.project_id AS project_id, p.name AS project_name, p.code AS project_code,
               l.role_name AS role_name, l.stage AS stage, l.amount_cents AS amount_cents,
-              l.status AS status, l.basis AS basis,
+              l.pay_cents AS pay_cents, l.rest AS rest, l.status AS status, l.basis AS basis,
               d.label AS period_label, d.sequence AS period_sequence
          FROM payout_lines AS l
          JOIN projects AS p ON p.id = l.project_id
@@ -202,7 +221,7 @@ export async function listRecentSettlements(
     .prepare(
       `SELECT d.project_id AS project_id, p.name AS project_name, p.is_demo AS project_is_demo,
               d.label AS period_label, d.settled_at AS settled_at,
-              COALESCE(SUM(l.amount_cents), 0) AS total_cents,
+              COALESCE(SUM(COALESCE(l.pay_cents, l.amount_cents)), 0) AS total_cents,
               COUNT(DISTINCT l.subject_id) AS parties
          FROM settlement_periods AS d
          JOIN projects AS p ON p.id = d.project_id
@@ -297,25 +316,25 @@ export function updateFiguresStatement(
     .bind(input.revenueCents, input.costCents, input.source, input.periodId, input.projectId)
 }
 
-/** 核算：存下快照，转入各方确认。 */
+/** 核算：存下快照和这一期先补多少欠款，转入各方确认。 */
 export function markComputedStatement(
   database: D1Database,
-  input: { projectId: string; periodId: string; snapshot: string; at: string }
+  input: { projectId: string; periodId: string; snapshot: string; repayCents: number; at: string }
 ): D1PreparedStatement {
   return database
     .prepare(
       `UPDATE settlement_periods
-          SET status = 'confirming', snapshot = ?, computed_at = ?
+          SET status = 'confirming', snapshot = ?, computed_at = ?, repay_cents = ?
         WHERE id = ? AND project_id = ? AND status = 'collecting'`
     )
-    .bind(input.snapshot, input.at, input.periodId, input.projectId)
+    .bind(input.snapshot, input.at, input.repayCents, input.periodId, input.projectId)
 }
 
 /**
  * 退回重算：从 confirming 回到 collecting。
  *
  * 有人提异议、或者发现数录错了，就退回去。退回时把快照清掉——
- * 留着一份已经不作数的快照，只会让人以为它还有效。
+ * 留着一份已经不作数的快照，只会让人以为它还有效。实付方案和补欠款的数也一并清掉。
  */
 export function markReopenedStatement(
   database: D1Database,
@@ -325,7 +344,8 @@ export function markReopenedStatement(
   return database
     .prepare(
       `UPDATE settlement_periods
-          SET status = 'collecting', snapshot = '', computed_at = NULL
+          SET status = 'collecting', snapshot = '', computed_at = NULL,
+              repay_cents = 0, plan_note = '', plan_uses_capital = 0, plan_at = NULL
         WHERE id = ? AND project_id = ? AND status = 'confirming'`
     )
     .bind(periodId, projectId)
@@ -355,6 +375,7 @@ export type NewPayout = {
   stage: PayoutStageValue
   amountCents: number
   basis: string
+  position: number
 }
 
 /** 写一行分账明细。 */
@@ -363,8 +384,8 @@ export function insertPayoutStatement(database: D1Database, input: NewPayout): D
     .prepare(
       `INSERT INTO payout_lines
          (id, period_id, project_id, participation_id, subject_id, role_name,
-          stage, amount_cents, basis, status, note)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ''
+          stage, amount_cents, basis, position, status, note)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ''
         WHERE EXISTS (SELECT 1 FROM settlement_periods WHERE id = ? AND project_id = ?)`
     )
     .bind(
@@ -377,6 +398,7 @@ export function insertPayoutStatement(database: D1Database, input: NewPayout): D
       input.stage,
       input.amountCents,
       input.basis,
+      input.position,
       input.periodId,
       input.projectId
     )
@@ -472,4 +494,165 @@ export function insertEntryStatement(database: D1Database, input: NewEntry): D1P
       input.occurredAt,
       input.accountId
     )
+}
+
+/** 记下这一期各方谈定的实付方案。只有确认中的那一期记得了。 */
+export function planPeriodStatement(
+  database: D1Database,
+  input: { projectId: string; periodId: string; note: string; usesCapital: boolean; at: string }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE settlement_periods SET plan_note = ?, plan_uses_capital = ?, plan_at = ?
+        WHERE id = ? AND project_id = ? AND status = 'confirming'`
+    )
+    .bind(input.note, input.usesCapital ? 1 : 0, input.at, input.periodId, input.projectId)
+}
+
+/**
+ * 把方案落到一行分账上：这一期实付多少、没付的那部分怎么办。
+ *
+ * **之前的表态一并作废**，回到待确认——他当初认的是全额，现在要认的是另一个数（R5 的同一个道理）。
+ */
+export function planPayoutStatement(
+  database: D1Database,
+  input: { periodId: string; payoutId: string; payCents: number; rest: PayoutRestValue | null }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE payout_lines
+          SET pay_cents = ?, rest = ?, status = 'pending', note = '', responded_at = NULL
+        WHERE id = ? AND period_id = ? AND status <> 'paid'`
+    )
+    .bind(input.payCents, input.rest, input.payoutId, input.periodId)
+}
+
+/** 一笔欠款，连带是谁的、出自哪一期。 */
+export type DebtRow = {
+  id: string
+  project_id: string
+  period_id: string
+  subject_id: string
+  role_name: string
+  amount_cents: number
+  paid_cents: number
+  status: DebtStatusValue
+  created_at: string
+  closed_at: string | null
+  subject_name: string
+  period_sequence: number
+  period_label: string
+}
+
+const DEBT_COLUMNS = `d.id AS id, d.project_id AS project_id, d.period_id AS period_id,
+              d.subject_id AS subject_id, d.role_name AS role_name,
+              d.amount_cents AS amount_cents, d.paid_cents AS paid_cents, d.status AS status,
+              d.created_at AS created_at, d.closed_at AS closed_at,
+              s.name AS subject_name, p.sequence AS period_sequence, p.label AS period_label`
+
+/** 一个项目的全部欠款，早的在前——补的时候就按这个顺序。 */
+export async function listDebts(database: D1Database, projectId: string): Promise<DebtRow[]> {
+  const result = await database
+    .prepare(
+      `SELECT ${DEBT_COLUMNS}
+         FROM payout_debts AS d
+         JOIN subjects AS s ON s.id = d.subject_id
+         JOIN settlement_periods AS p ON p.id = d.period_id
+        WHERE d.project_id = ?
+        ORDER BY p.sequence, d.created_at, d.id`
+    )
+    .bind(projectId)
+    .all<DebtRow>()
+  return result.results
+}
+
+/** 找一笔欠款。不存在或者不属于这个项目时返回 null。 */
+export async function findDebt(
+  database: D1Database,
+  projectId: string,
+  debtId: string
+): Promise<DebtRow | null> {
+  return await database
+    .prepare(
+      `SELECT ${DEBT_COLUMNS}
+         FROM payout_debts AS d
+         JOIN subjects AS s ON s.id = d.subject_id
+         JOIN settlement_periods AS p ON p.id = d.period_id
+        WHERE d.id = ? AND d.project_id = ?`
+    )
+    .bind(debtId, projectId)
+    .first<DebtRow>()
+}
+
+/** 记一笔欠款：照方案这一期没付、约好以后补的那部分。 */
+export function insertDebtStatement(
+  database: D1Database,
+  input: {
+    id: string
+    projectId: string
+    periodId: string
+    payoutId: string
+    subjectId: string
+    roleName: string
+    amountCents: number
+    at: string
+  }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `INSERT INTO payout_debts
+         (id, project_id, period_id, payout_id, subject_id, role_name, amount_cents, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+    )
+    .bind(
+      input.id,
+      input.projectId,
+      input.periodId,
+      input.payoutId,
+      input.subjectId,
+      input.roleName,
+      input.amountCents,
+      input.at
+    )
+}
+
+/** 补一笔欠款。补满了就此了结，没补满接着欠。 */
+export function repayDebtStatement(
+  database: D1Database,
+  input: { debtId: string; amountCents: number; at: string }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE payout_debts
+          SET paid_cents = paid_cents + ?,
+              status = CASE WHEN paid_cents + ? >= amount_cents THEN 'paid' ELSE 'open' END,
+              closed_at = CASE WHEN paid_cents + ? >= amount_cents THEN ? ELSE NULL END
+        WHERE id = ? AND status = 'open'`
+    )
+    .bind(input.amountCents, input.amountCents, input.amountCents, input.at, input.debtId)
+}
+
+/**
+ * 放弃别人欠自己的一笔款。**只有本人做得了**：条件里带着 subject_id。
+ */
+export function waiveDebtStatement(
+  database: D1Database,
+  input: { projectId: string; debtId: string; subjectId: string; at: string }
+): D1PreparedStatement {
+  return database
+    .prepare(
+      `UPDATE payout_debts SET status = 'waived', closed_at = ?
+        WHERE id = ? AND project_id = ? AND subject_id = ? AND status = 'open'`
+    )
+    .bind(input.at, input.debtId, input.projectId, input.subjectId)
+}
+
+/** 这个项目的发起方是哪个主体。钱不够、有人提异议时要提醒到他。 */
+export async function findInitiator(database: D1Database, projectId: string): Promise<string> {
+  const row = await database
+    .prepare(`SELECT initiator_subject_id AS id FROM projects WHERE id = ?`)
+    .bind(projectId)
+    .first<{ id: string }>()
+  // 调用方手里已经有这个项目的一期结算，而结算期有外键指着项目，所以这一行必定在（DR-017）。
+  return (row as { id: string }).id
 }

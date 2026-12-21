@@ -446,6 +446,11 @@ type PeriodSpec = {
   dispute?: [string, string]
   /** 只有这几方已经确认。不给就是全部确认。 */
   agreed?: string[]
+  /**
+   * 这一期钱不够付，各方谈定的办法：别人照付，这个角色先少拿，差额记成欠款以后补。
+   * 给的是角色名和「各方是怎么谈定的」那句话。
+   */
+  plan?: { defer: string; note: string }
 }
 
 type OfferSpec = {
@@ -592,6 +597,16 @@ const PROJECTS: ProjectSpec[] = [
       ]
     },
     periods: [
+      {
+        label: '2026 年 8 月（试营业）',
+        revenue: 298_000,
+        cost: 371_000,
+        end: 'settled',
+        plan: {
+          defer: '运营团队',
+          note: '8 月只营业了半个月，收入不够付全部成本。各方商量后同意：场地租金照付，运营团队这一期先少拿，差额记成欠款，下一期有利润时先补。（演示数据）'
+        }
+      },
       { label: '2026 年 9 月', revenue: 512_000, cost: 371_000, end: 'settled' },
       { label: '2026 年 10 月', revenue: 541_000, cost: 376_500, end: 'settled' },
       {
@@ -1488,6 +1503,36 @@ async function runPeriod(spec: ProjectSpec, projectId: string, period: PeriodSpe
     source: '门店系统导出，发起方录入（演示数据）'
   })
   await act(spec.owner, `${base}/compute`, { periodId })
+  if (period.plan !== undefined) {
+    // 钱不够付：把「线下谈定」的办法录成实付方案。差多少照库里的数算，不在这里另写一个数。
+    const lines = rows(
+      'SELECT id, role_name, stage, amount_cents FROM payout_lines WHERE period_id = ?',
+      periodId
+    )
+    const due = lines.reduce((sum, line) => sum + Number(line['amount_cents']), 0)
+    const costStage = lines
+      .filter((line) => line['stage'] === 'cost')
+      .reduce((sum, line) => sum + Number(line['amount_cents']), 0)
+    const expense = Math.max(0, period.cost * 100 - costStage)
+    const surplus = count(
+      `SELECT COALESCE(SUM(CASE direction WHEN 'in' THEN amount_cents ELSE -amount_cents END), 0)
+         FROM ledger_entries WHERE project_id = ? AND kind <> 'contribution'`,
+      projectId
+    )
+    const shortfall = due + expense - period.revenue * 100 - surplus
+    const fields: Record<string, string> = {
+      periodId,
+      payoutIds: lines.map((line) => String(line['id'])).join(','),
+      note: period.plan.note
+    }
+    for (const line of lines) {
+      const amount = Number(line['amount_cents'])
+      const pay = line['role_name'] === period.plan.defer ? amount - shortfall : amount
+      fields[`pay_${String(line['id'])}`] = String(pay / 100)
+      fields[`rest_${String(line['id'])}`] = 'deferred'
+    }
+    await act(spec.owner, `${base}/plan`, fields)
+  }
   for (const line of rows('SELECT id, subject_id FROM payout_lines WHERE period_id = ?', periodId)) {
     const key = keyOf(line['subject_id'])
     const disputes = period.dispute !== undefined && period.dispute[0] === key
@@ -1771,6 +1816,18 @@ function verify(): void {
             GROUP BY project_id
            HAVING SUM(CASE direction WHEN 'in' THEN amount_cents ELSE -amount_cents END) < 0)`
       ),
+      0
+    ],
+    [
+      '照各方谈定的方案付的结算期',
+      count('SELECT COUNT(*) FROM settlement_periods WHERE plan_at IS NOT NULL'),
+      PROJECTS.flatMap((project) => project.periods ?? []).filter((period) => period.plan !== undefined)
+        .length
+    ],
+    ['记过的欠款', count('SELECT COUNT(*) FROM payout_debts'), 1],
+    [
+      '还没补完的欠款（下一期有利润，应当已经补上）',
+      count(`SELECT COUNT(*) FROM payout_debts WHERE status = 'open'`),
       0
     ],
     [

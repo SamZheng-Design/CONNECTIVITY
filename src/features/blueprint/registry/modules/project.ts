@@ -391,37 +391,41 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       '台账只追加、不修改、不删除（R8）。余额由流水推算，不单独存',
       '项目账户分两本显示：投入款（出资到位的合计）和经营收款结余。分配只从经营收款里出，不动投入款（DR-050）',
       '执行分配前查钱够不够：不够就整期不付并说出差多少，不替各方决定谁少拿。成本里付给项目外的那一部分记一笔「经营支出」',
+      '分账单每一行有付款顺位。钱不够时核算当场提醒分账单上的每一方和发起方，并给出「照顺序付的话付得到多少」作参考（DR-051）',
+      '各方商量出办法后，发起方录成实付方案：每一行实付多少、没付的记欠款还是本人不要了、要不要动用投入款。方案一录之前的确认全部作废，每一方重新确认后照方案付',
+      '约好以后补的记成欠款：以后各期有利润时先补、补完才分；只有本人能放弃；有没了结的欠款项目不能结束',
+      '有人提异议时，提醒分账单上的其他各方和发起方',
       '开期、录数、核算、表态、退回、分配只在「运营」阶段办（DR-050）',
       '收入、利润、可分配现金分开显示（R9）',
       '支出计划、提前结束的清算（还没做）'
     ],
     pages: [{ path: '/p/:projectId/settlement', name: '项目页 · 结算', access: '成员' }],
-    dataObjects: ['结算期', '分账明细', '台账流水'],
+    dataObjects: ['结算期', '分账明细', '欠款', '台账流水'],
     rules: ['R2', 'R3', 'R7', 'R8', 'R9', 'R12', 'R13'],
     dependsOn: ['projects', 'ledger', 'roles', 'model', 'providers', 'domain-terms'],
     files: [
       { path: 'src/features/settlement/index.ts', role: '对外出口' },
       {
         path: 'src/features/settlement/repo.ts',
-        role: 'settlement_periods、payout_lines、ledger_entries 三张表的读写语句'
+        role: 'settlement_periods、payout_lines、payout_debts、ledger_entries 四张表的读写语句'
       },
       {
         path: 'src/features/settlement/schema.ts',
-        role: '入参结构：期次名称、实际收入、实际成本、数据来源、异议理由'
+        role: '入参结构：期次名称、实际收入、实际成本、数据来源、异议理由、实付方案的说明'
       },
       {
         path: 'src/features/settlement/service.ts',
-        role: '开期、录数、按合约核算、确认与异议、退回重算、执行分配并记台账'
+        role: '开期、录数、按合约核算、确认与异议、退回重算、录实付方案、执行分配并记台账、欠款的补付与放弃'
       },
       { path: 'src/features/settlement/notices.ts', role: '办完一件事之后显示的那句话' },
       { path: 'src/features/settlement/routes.tsx', role: '项目页 · 结算的网址' },
       {
         path: 'src/features/settlement/pages/ProjectSettlementPage.tsx',
-        role: '账户余额、当前这一期、已结算的期、台账'
+        role: '账户余额、当前这一期（含钱不够时的警示和实付方案）、已结算的期、欠款、台账'
       },
       {
         path: 'src/features/settlement/components/PayoutTable.tsx',
-        role: '一期的分账单：谁该拿多少、凭什么、认没认'
+        role: '一期的分账单：谁该拿多少、凭什么、第几顺位付、认没认'
       }
     ],
     tests: ['tests/features/settlement/routes.test.ts'],

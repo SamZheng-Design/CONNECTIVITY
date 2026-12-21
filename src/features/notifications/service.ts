@@ -15,6 +15,9 @@
  *
  *   **只有需要你亲自做的事，才给你发通知。**
  *
+ * 「这一期的钱不够付」「有人对分账提了异议」算在里面（period.attention，DR-051）：
+ * 它要的那件事是「去商量」——不商量，这一期就一直付不出去。
+ *
  * 别人做了什么、项目走到哪一步，去项目页看动态，不往消息里塞。
  *
  * 另外两条：
@@ -31,6 +34,7 @@ import {
   listAccountsOf,
   listNotices,
   markAllReadStatement,
+  markDoneForProjectStatement,
   markDoneStatement
 } from './repo'
 import type { NoticeKindValue, NoticeRow } from './repo'
@@ -168,4 +172,16 @@ export async function doneStatements(
       at
     })
   )
+}
+
+/**
+ * 生成「这个项目里这一类事，对所有人都办完了」的语句。
+ * 一期分完或者退回重算之后，各方手里那条「这一期有情况」一起销掉。
+ */
+export function doneForProjectStatements(
+  database: D1Database,
+  done: { kind: NoticeKindValue; projectId: string },
+  at: string
+): D1PreparedStatement[] {
+  return [markDoneForProjectStatement(database, { kind: done.kind, projectId: done.projectId, at })]
 }

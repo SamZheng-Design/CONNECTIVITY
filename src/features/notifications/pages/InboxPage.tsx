@@ -29,7 +29,8 @@ const KIND_LABELS: Record<NoticeView['kind'], string> = {
   'contract.to_sign': '待签约',
   'contribution.to_deliver': '待出资交付',
   'payout.to_confirm': '待确认分账',
-  'proposal.to_confirm': '待确认方案'
+  'proposal.to_confirm': '待确认方案',
+  'period.attention': '结算要商量'
 }
 
 function NoticeLine(props: { notice: NoticeView }) {

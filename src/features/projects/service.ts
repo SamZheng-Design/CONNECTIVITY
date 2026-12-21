@@ -382,7 +382,8 @@ const NO_FACTS: StageFacts = {
   contributionCount: 0,
   unverifiedContributionCount: 0,
   settledPeriodCount: 0,
-  unsettledPeriodCount: 0
+  unsettledPeriodCount: 0,
+  openDebtCount: 0
 }
 
 /** 项目现在的实际情况。进入下一阶段的条件按它判。 */
@@ -402,7 +403,8 @@ async function stageFactsOf(database: D1Database, projectId: string): Promise<St
     contributionCount: row.contributions,
     unverifiedContributionCount: row.unverified_contributions,
     settledPeriodCount: row.settled_periods,
-    unsettledPeriodCount: row.unsettled_periods
+    unsettledPeriodCount: row.unsettled_periods,
+    openDebtCount: row.open_debts
   }
 }
 

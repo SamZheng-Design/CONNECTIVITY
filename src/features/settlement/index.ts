@@ -17,17 +17,23 @@ export {
   getRecentSettlements,
   getSettlement,
   openPeriod,
+  planPeriod,
   recordFigures,
   reopenPeriod,
   respondToPayout,
-  settlePeriod
+  settlePeriod,
+  waiveDebt
 } from './service'
 export type {
+  DebtView,
   EntryView,
+  FundsView,
   HoldingGroup,
   HoldingLine,
   PayoutView,
   PeriodView,
+  PlanLine,
+  PlanView,
   RecentSettlement,
   SettlementBasis,
   SettlementView,

@@ -61,6 +61,10 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       {
         path: 'src/domain/terms/participation.ts',
         role: '参与账引擎：由一份经营账算出各角色、各参与方所得'
+      },
+      {
+        path: 'src/domain/terms/waterfall.ts',
+        role: '钱不够时照付款顺位付到没有为止，同一顺位按应得的比例分；只作各方商量的参考'
       }
     ],
     tests: ['tests/domain/terms.test.ts'],
