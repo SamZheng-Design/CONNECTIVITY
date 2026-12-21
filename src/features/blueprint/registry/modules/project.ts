@@ -354,7 +354,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/ledger/index.ts', role: '对外出口' },
       {
         path: 'src/features/ledger/repo.ts',
-        role: 'project_accounts、contributions 两张表的读写语句；往 ledger_entries 追加「出资到位」并汇总它'
+        role: 'project_accounts、contributions 两张表的读写语句；往 ledger_entries 追加「出资到位」（照角色记成投资款或借款）并汇总它'
       },
       { path: 'src/features/ledger/schema.ts', role: '入参结构：交付说明' },
       {
@@ -412,7 +412,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/settlement/index.ts', role: '对外出口' },
       {
         path: 'src/features/settlement/repo.ts',
-        role: 'settlement_periods、payout_lines、payout_debts、ledger_entries 四张表的读写语句'
+        role: 'settlement_periods、payout_lines、payout_debts、ledger_entries 四张表的读写语句；每笔流水带着钱的性质'
       },
       {
         path: 'src/features/settlement/schema.ts',

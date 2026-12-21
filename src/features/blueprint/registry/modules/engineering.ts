@@ -202,7 +202,10 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
         path: 'tests/architecture/blueprint-registry.test.ts',
         role: '工程图登记表与代码、文档的一致性检查'
       },
-      { path: 'tests/support/database.ts', role: '测试用的本地数据库：全新的空库，或执行过全部迁移文件的库' },
+      {
+        path: 'tests/support/database.ts',
+        role: '测试用的本地数据库：全新的空库、执行过全部迁移文件的库，或停在某一份迁移之前的库'
+      },
       { path: 'tests/support/render.ts', role: '把一个组件经由真实的响应输出成文本，供组件测试使用' },
       { path: 'tests/support/session.ts', role: '测试用的登录辅助：走一遍真实的登录流程，拿到登录凭证' },
       {

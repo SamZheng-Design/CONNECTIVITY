@@ -26,6 +26,30 @@ export type DebtStatusValue = 'open' | 'paid' | 'waived'
  *   correction   冲正
  */
 export type EntryKindValue = 'contribution' | 'revenue' | 'payout' | 'expense' | 'correction'
+/**
+ * 一笔流水的钱是什么性质（迁移 0026；docs/PRE-SETTING.md 第 4.5 节）。种类说的是哪一类事，性质说的是哪一种钱。
+ *   investment    投资款到位：买股权、收入分成的钱，不退
+ *   loan          借款到位：债权人借给项目的，要还
+ *   revenue       一期的经营收款
+ *   cost          经营成本里付给项目内角色的
+ *   expense       经营成本里付给项目外的
+ *   distribution  旧算法下分配段角色拿的钱
+ *   interest、principal、share、dividend  债务利息、归还本金、收入分成、分红。
+ *                 **现在还没有地方写这四种**：结算切到三类权益、做分红入口时才开始记。
+ *   correction    冲正
+ */
+export type EntryNatureValue =
+  | 'investment'
+  | 'loan'
+  | 'revenue'
+  | 'cost'
+  | 'expense'
+  | 'distribution'
+  | 'interest'
+  | 'principal'
+  | 'share'
+  | 'dividend'
+  | 'correction'
 
 /** 一期结算。 */
 export type PeriodRow = {
@@ -79,6 +103,7 @@ export type EntryRow = {
   project_id: string
   direction: EntryDirectionValue
   kind: EntryKindValue
+  nature: EntryNatureValue
   amount_cents: number
   summary: string
   period_id: string | null
@@ -257,7 +282,7 @@ export async function findPayout(
 export async function listEntries(database: D1Database, projectId: string): Promise<EntryRow[]> {
   const result = await database
     .prepare(
-      `SELECT id, project_id, direction, kind, amount_cents, summary,
+      `SELECT id, project_id, direction, kind, nature, amount_cents, summary,
               period_id, subject_id, external_id, occurred_at
          FROM ledger_entries
         WHERE project_id = ?
@@ -461,6 +486,8 @@ export type NewEntry = {
   projectId: string
   direction: EntryDirectionValue
   kind: EntryKindValue
+  /** 这笔钱的性质。和种类要对得上，数据库的 CHECK 钉着。 */
+  nature: EntryNatureValue
   amountCents: number
   summary: string
   periodId: string | null
@@ -477,15 +504,16 @@ export function insertEntryStatement(database: D1Database, input: NewEntry): D1P
   return database
     .prepare(
       `INSERT INTO ledger_entries
-         (id, project_id, direction, kind, amount_cents, summary,
+         (id, project_id, direction, kind, nature, amount_cents, summary,
           period_id, subject_id, external_id, occurred_at, created_by_account_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       input.id,
       input.projectId,
       input.direction,
       input.kind,
+      input.nature,
       input.amountCents,
       input.summary,
       input.periodId,
@@ -542,13 +570,16 @@ export type DebtRow = {
   subject_name: string
   period_sequence: number
   period_label: string
+  /** 这笔欠款出自的那一行分账在哪一段。补付时台账上照它记钱的性质。 */
+  stage: PayoutStageValue
 }
 
 const DEBT_COLUMNS = `d.id AS id, d.project_id AS project_id, d.period_id AS period_id,
               d.subject_id AS subject_id, d.role_name AS role_name,
               d.amount_cents AS amount_cents, d.paid_cents AS paid_cents, d.status AS status,
               d.created_at AS created_at, d.closed_at AS closed_at,
-              s.name AS subject_name, p.sequence AS period_sequence, p.label AS period_label`
+              s.name AS subject_name, p.sequence AS period_sequence, p.label AS period_label,
+              l.stage AS stage`
 
 /** 一个项目的全部欠款，早的在前——补的时候就按这个顺序。 */
 export async function listDebts(database: D1Database, projectId: string): Promise<DebtRow[]> {
@@ -558,6 +589,7 @@ export async function listDebts(database: D1Database, projectId: string): Promis
          FROM payout_debts AS d
          JOIN subjects AS s ON s.id = d.subject_id
          JOIN settlement_periods AS p ON p.id = d.period_id
+         JOIN payout_lines AS l ON l.id = d.payout_id
         WHERE d.project_id = ?
         ORDER BY p.sequence, d.created_at, d.id`
     )
@@ -578,6 +610,7 @@ export async function findDebt(
          FROM payout_debts AS d
          JOIN subjects AS s ON s.id = d.subject_id
          JOIN settlement_periods AS p ON p.id = d.period_id
+         JOIN payout_lines AS l ON l.id = d.payout_id
         WHERE d.id = ? AND d.project_id = ?`
     )
     .bind(debtId, projectId)

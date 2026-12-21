@@ -57,6 +57,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       'tests/platform/database.test.ts',
       'tests/platform/audit.test.ts',
       'tests/platform/migrations.test.ts',
+      'tests/platform/ledger-nature.test.ts',
       'tests/platform/demo.test.ts',
       'tests/platform/return-to.test.ts',
       'tests/platform/crypto.test.ts',

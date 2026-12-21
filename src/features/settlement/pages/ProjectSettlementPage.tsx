@@ -62,13 +62,20 @@ type ProjectSettlementPageProps = {
   notice?: NoticeMessage | null
 }
 
-const ENTRY_LABELS = {
-  contribution: '出资到位',
+/** 台账上每一笔按钱的性质标（迁移 0026）：同是进来的钱，投资款不退、借款要还；同是出去的钱，成本和分配不是一回事。 */
+const ENTRY_LABELS: Record<SettlementView['entries'][number]['nature'], string> = {
+  investment: '投资款到位',
+  loan: '借款到位',
   revenue: '经营收款',
-  payout: '分配付出',
+  cost: '经营成本',
   expense: '经营支出',
+  distribution: '分配付出',
+  interest: '债务利息',
+  principal: '归还本金',
+  share: '收入分成',
+  dividend: '分红',
   correction: '冲正'
-} as const
+}
 
 /** 一期的头部：这一期的三个数。R9 要求它们分开显示。 */
 function PeriodFigures(props: { period: PeriodView }) {
@@ -227,6 +234,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
           class="border border-line bg-surface px-5 py-4"
           data-balance={view.balanceCents}
           data-invested={view.investedCents}
+          data-borrowed={view.borrowedCents}
           data-operating={view.operatingCents}
           data-owed={view.owedCents}
         >
@@ -241,6 +249,13 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
               value={<Money cents={view.investedCents} size="lg" />}
               note="各方出资到位的合计，分配不动它"
             />
+            {view.borrowedCents > 0 && (
+              <Stat
+                label="投入款里借来的"
+                value={<Money cents={view.borrowedCents} size="lg" />}
+                note="借款到位的合计，要照债权的条款还本付息"
+              />
+            )}
             <Stat
               label="其中经营收款结余"
               value={<Money cents={view.operatingCents} size="lg" />}
@@ -565,7 +580,9 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
               >
                 <span class="min-w-0 text-ink-soft">
                   <span class="text-ink-mute">{entry.occurredAt.slice(0, 10)}</span>
-                  <span class="mx-2 text-ink-faint">{ENTRY_LABELS[entry.kind]}</span>
+                  <span class="mx-2 text-ink-faint" data-entry-nature={entry.nature}>
+                    {ENTRY_LABELS[entry.nature]}
+                  </span>
                   {entry.summary}
                 </span>
                 <span class="tabular-nums">

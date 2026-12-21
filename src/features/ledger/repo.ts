@@ -287,6 +287,10 @@ export type NewContributionEntry = {
  * 金额、当事方、流水号、时间都从出资那一行里取，不由调用的人另给一份——
  * 另给一份就有抄错的可能，而这一笔是之后算余额的依据。
  *
+ * **钱的性质也在这里定下**（迁移 0026）：这项出资所在的角色是借款的，记成借款（loan）；
+ * 其余的记成投资款（investment）。记下之后不随角色以后怎么改而变——
+ * 这笔钱进来时是借的，就一直是借的。
+ *
  * 条件都写在语句里，所以它可以和「标记已核验」放进同一批：
  *   只有已核验的现金出资才记；非现金贡献（房子、时间）不走项目账户，不记；
  *   同一项出资已经记过就不再记（数据库那边还有唯一索引拦着）。
@@ -298,11 +302,15 @@ export function insertContributionEntryStatement(
   return database
     .prepare(
       `INSERT INTO ledger_entries
-         (id, project_id, direction, kind, amount_cents, summary,
+         (id, project_id, direction, kind, nature, amount_cents, summary,
           period_id, subject_id, contribution_id, external_id, occurred_at, created_by_account_id)
-       SELECT ?, c.project_id, 'in', 'contribution', c.amount_cents, ?,
+       SELECT ?, c.project_id, 'in', 'contribution',
+              CASE r.lends WHEN 1 THEN 'loan' ELSE 'investment' END,
+              c.amount_cents, ?,
               NULL, c.subject_id, c.id, c.external_id, c.verified_at, ?
          FROM contributions AS c
+         JOIN project_participations AS p ON p.id = c.participation_id
+         JOIN project_roles AS r ON r.id = p.role_id
         WHERE c.id = ? AND c.project_id = ?
           AND c.status = 'verified' AND c.kind = 'cash' AND c.amount_cents > 0
           AND NOT EXISTS (SELECT 1 FROM ledger_entries AS e WHERE e.contribution_id = c.id)`

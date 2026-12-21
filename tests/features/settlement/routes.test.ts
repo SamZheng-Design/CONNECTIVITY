@@ -642,6 +642,34 @@ describe('执行分配：有一个人有异议就全期付不了', () => {
     expect(payouts.reduce((sum, row) => sum + row.amount_cents, 0)).toBe(yuan(280_000))
   })
 
+  it('台账上每一笔带着钱的性质：房东的租金是经营成本，投资人拿的是分配，两样分开记', async () => {
+    const { projectId, owner, periodId } = await allConfirmed('钱的性质')
+    expect((await settle(projectId, owner.cookie, periodId)).status).toBe(303)
+
+    const entries = await database
+      .prepare(
+        `SELECT kind, nature, amount_cents AS cents FROM ledger_entries WHERE project_id = ? ORDER BY nature`
+      )
+      .bind(projectId)
+      .all<{ kind: string; nature: string; cents: number }>()
+    expect(entries.results).toEqual([
+      { kind: 'payout', nature: 'cost', cents: yuan(80_000) },
+      { kind: 'payout', nature: 'distribution', cents: yuan(200_000) },
+      { kind: 'expense', nature: 'expense', cents: yuan(20_000) },
+      { kind: 'revenue', nature: 'revenue', cents: yuan(300_000) }
+    ])
+
+    const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
+    expect(page).toContain('data-entry-nature="cost"')
+    expect(page).toContain('经营成本')
+    expect(page).toContain('data-entry-nature="distribution"')
+    expect(page).toContain('分配付出')
+    expect(page).toContain('data-entry-nature="revenue"')
+    expect(page).toContain('data-entry-nature="expense"')
+    // 这个项目没有借款。
+    expect(page).toContain('data-borrowed="0"')
+  })
+
   it('余额由台账加减算出来：进 30 万，分给各方 28 万，付给项目外 2 万，剩 0', async () => {
     const { projectId, owner, periodId } = await allConfirmed('余额推算')
     expect((await settle(projectId, owner.cookie, periodId)).status).toBe(303)
@@ -1134,8 +1162,8 @@ describe('账上的钱够不够付（DR-050）', () => {
     await database
       .prepare(
         `INSERT INTO ledger_entries
-           (id, project_id, direction, kind, amount_cents, summary, occurred_at, created_by_account_id)
-         SELECT 'fund-' || p.id, p.id, 'in', 'contribution', ?, '出资到位', '2027-01-01T00:00:00.000Z',
+           (id, project_id, direction, kind, nature, amount_cents, summary, occurred_at, created_by_account_id)
+         SELECT 'fund-' || p.id, p.id, 'in', 'contribution', 'investment', ?, '出资到位', '2027-01-01T00:00:00.000Z',
                 p.created_by_account_id
            FROM projects AS p WHERE p.id = ?`
       )
@@ -1251,9 +1279,9 @@ describe('账上的钱够不够付（DR-050）', () => {
         database
           .prepare(
             `INSERT INTO ledger_entries
-               (id, project_id, direction, kind, amount_cents, summary, period_id, occurred_at,
+               (id, project_id, direction, kind, nature, amount_cents, summary, period_id, occurred_at,
                 created_by_account_id)
-             SELECT 'again-' || ? || e.id, e.project_id, e.direction, e.kind, e.amount_cents, '重复的一笔',
+             SELECT 'again-' || ? || e.id, e.project_id, e.direction, e.kind, e.nature, e.amount_cents, '重复的一笔',
                     e.period_id, e.occurred_at, e.created_by_account_id
                FROM ledger_entries AS e WHERE e.period_id = ? AND e.kind = ?`
           )
@@ -1267,8 +1295,8 @@ describe('账上的钱够不够付（DR-050）', () => {
       database
         .prepare(
           `INSERT INTO ledger_entries
-             (id, project_id, direction, kind, amount_cents, summary, occurred_at, created_by_account_id)
-           SELECT 'no-period-' || p.id, p.id, 'in', 'revenue', 100, '没有期次的收款',
+             (id, project_id, direction, kind, nature, amount_cents, summary, occurred_at, created_by_account_id)
+           SELECT 'no-period-' || p.id, p.id, 'in', 'revenue', 'revenue', 100, '没有期次的收款',
                   '2027-01-01T00:00:00.000Z', p.created_by_account_id
              FROM projects AS p WHERE p.id = ?`
         )
@@ -1577,12 +1605,14 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     expect(await debtOf(ready.projectId)).toMatchObject({ paid_cents: yuan(30_000), status: 'paid' })
     const repaid = await database
       .prepare(
-        `SELECT amount_cents FROM ledger_entries
+        `SELECT amount_cents, nature FROM ledger_entries
           WHERE project_id = ? AND period_id = ? AND summary LIKE '%补付%'`
       )
       .bind(ready.projectId, second)
-      .first<{ amount_cents: number }>()
+      .first<{ amount_cents: number; nature: string }>()
     expect(repaid?.amount_cents).toBe(yuan(30_000))
+    // 补的是房东的租金，所以这一笔的性质是经营成本：看欠款出自的那一行分账在哪一段。
+    expect(repaid?.nature).toBe('cost')
     const after = await settlementPage(ready.projectId, ready.owner.cookie)
     expect(after).toContain('data-owed="0"')
     expect(after).toContain('已补完')
@@ -1744,8 +1774,8 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     await database
       .prepare(
         `INSERT INTO ledger_entries
-           (id, project_id, direction, kind, amount_cents, summary, occurred_at, created_by_account_id)
-         SELECT 'capital-' || p.id, p.id, 'in', 'contribution', ?, '出资到位', '2027-01-01T00:00:00.000Z',
+           (id, project_id, direction, kind, nature, amount_cents, summary, occurred_at, created_by_account_id)
+         SELECT 'capital-' || p.id, p.id, 'in', 'contribution', 'investment', ?, '出资到位', '2027-01-01T00:00:00.000Z',
                 p.created_by_account_id
            FROM projects AS p WHERE p.id = ?`
       )

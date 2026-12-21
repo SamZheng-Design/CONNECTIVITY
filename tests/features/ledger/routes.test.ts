@@ -114,7 +114,7 @@ async function newProject(cookie: string, name: string): Promise<string> {
 
 async function addRole(
   projectId: string,
-  input: { name: string; amountCents: number; category: 'capital' | 'resource' }
+  input: { name: string; amountCents: number; category: 'capital' | 'resource'; lends?: boolean }
 ): Promise<string> {
   await database.batch([
     insertRoleStatement(database, projectId, {
@@ -132,7 +132,8 @@ async function addRole(
       basis: '线下谈定的条款',
       origin: 'added',
       position: 0,
-      lends: false,
+      // 这个角色出的钱是不是借给项目的。台账照它记钱的性质（迁移 0026）。
+      lends: input.lends ?? false,
       shareUnits: 0,
       equityUnits: 0
     })
@@ -863,9 +864,9 @@ describe('核验一笔就往台账记一笔（R8，DR-050）', () => {
       database
         .prepare(
           `INSERT INTO ledger_entries
-             (id, project_id, direction, kind, amount_cents, summary, contribution_id, occurred_at,
+             (id, project_id, direction, kind, nature, amount_cents, summary, contribution_id, occurred_at,
               created_by_account_id)
-           SELECT 'dup-' || c.id, c.project_id, 'in', 'contribution', c.amount_cents, '重复的一笔', c.id,
+           SELECT 'dup-' || c.id, c.project_id, 'in', 'contribution', 'investment', c.amount_cents, '重复的一笔', c.id,
                   c.verified_at, c.created_by_account_id
              FROM contributions AS c WHERE c.id = ?`
         )
@@ -888,15 +889,150 @@ describe('核验一笔就往台账记一笔（R8，DR-050）', () => {
       database
         .prepare(
           `INSERT INTO ledger_entries
-             (id, project_id, direction, kind, amount_cents, summary, contribution_id, occurred_at,
+             (id, project_id, direction, kind, nature, amount_cents, summary, contribution_id, occurred_at,
               created_by_account_id)
-           SELECT 'cross-' || c.id, ?, 'in', 'contribution', c.amount_cents, '挂错项目', c.id,
+           SELECT 'cross-' || c.id, ?, 'in', 'contribution', 'investment', c.amount_cents, '挂错项目', c.id,
                   '2027-01-01T00:00:00.000Z', c.created_by_account_id
              FROM contributions AS c WHERE c.id = ?`
         )
         .bind(other.projectId, id)
         .run()
     ).rejects.toThrow(/same project/)
+  })
+})
+
+describe('台账记下每一笔钱的性质（迁移 0026）', () => {
+  /**
+   * 摆一个既有投资人、又有出借人的项目：投资人认 6 份（6 万），出借人认 4 份（4 万），
+   * 合约签完、账户开好、清单列好。
+   */
+  async function mixedProject(name: string): Promise<{
+    projectId: string
+    owner: Person
+    investor: Person
+    lender: Person
+  }> {
+    const owner = await onboardedPerson('发起人')
+    const projectId = await newProject(owner.cookie, name)
+    const investorRole = await addRole(projectId, {
+      name: '投资人',
+      amountCents: yuan(1_000_000),
+      category: 'capital'
+    })
+    const lenderRole = await addRole(projectId, {
+      name: '出借人',
+      amountCents: yuan(1_000_000),
+      category: 'capital',
+      lends: true
+    })
+    const investor = await onboardedPerson('出钱的人')
+    await subscribe(projectId, investor.cookie, await openOffer(projectId, owner.cookie, investorRole), '6')
+    const lender = await onboardedPerson('借钱给项目的人')
+    await subscribe(projectId, lender.cookie, await openOffer(projectId, owner.cookie, lenderRole), '4')
+
+    await signEverything(projectId, owner.cookie, [investor, lender])
+    expect((await openAccount(projectId, owner.cookie)).status).toBe(303)
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    return { projectId, owner, investor, lender }
+  }
+
+  /** 这个项目台账上的出资流水：谁、什么性质、多少钱。 */
+  async function contributionEntries(projectId: string) {
+    const rows = await database
+      .prepare(
+        `SELECT subject_id, kind, nature, amount_cents AS cents FROM ledger_entries
+          WHERE project_id = ? ORDER BY amount_cents DESC`
+      )
+      .bind(projectId)
+      .all<{ subject_id: string; kind: string; nature: string; cents: number }>()
+    return rows.results
+  }
+
+  /** 绕过程序，直接给一项出资记一笔指定性质的流水。 */
+  function rawEntry(contributionId: string, nature: string): Promise<D1Result> {
+    return database
+      .prepare(
+        `INSERT INTO ledger_entries
+           (id, project_id, direction, kind, nature, amount_cents, summary, contribution_id, occurred_at,
+            created_by_account_id)
+         SELECT 'wrong-' || c.id, c.project_id, 'in', 'contribution', ?, c.amount_cents, '性质记错的一笔', c.id,
+                '2027-01-01T00:00:00.000Z', c.created_by_account_id
+           FROM contributions AS c WHERE c.id = ?`
+      )
+      .bind(nature, contributionId)
+      .run()
+  }
+
+  it('投资人的钱记成投资款，出借人的钱记成借款；结算页上分开标，并单列借来的有多少', async () => {
+    const { projectId, owner, investor, lender } = await mixedProject('两种钱')
+    for (const person of [investor, lender]) {
+      const id = await contributionOf(projectId, person.subjectId)
+      expect((await deliver(projectId, person.cookie, id)).status).toBe(303)
+      expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
+    }
+
+    expect(await contributionEntries(projectId)).toEqual([
+      { subject_id: investor.subjectId, kind: 'contribution', nature: 'investment', cents: yuan(60_000) },
+      { subject_id: lender.subjectId, kind: 'contribution', nature: 'loan', cents: yuan(40_000) }
+    ])
+
+    // 两种钱都是到位的钱：「已到位」是 10 万。
+    const ledger = await (await getPage(env, `/p/${projectId}/ledger`, owner.cookie)).text()
+    expect(ledger).toContain(`data-received="${yuan(100_000)}"`)
+
+    const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
+    expect(page).toContain('data-entry-nature="investment"')
+    expect(page).toContain('投资款到位')
+    expect(page).toContain('data-entry-nature="loan"')
+    expect(page).toContain('借款到位')
+    // 投入款这一本两种都算；其中借来的 4 万单列出来——它要还。
+    expect(page).toContain(`data-invested="${yuan(100_000)}"`)
+    expect(page).toContain(`data-borrowed="${yuan(40_000)}"`)
+    expect(page).toContain('投入款里借来的')
+  })
+
+  it('没有借款的项目，结算页上不出现「借来的」那一栏', async () => {
+    const { projectId, owner, investor } = await readyProject('没有借款')
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    const id = await contributionOf(projectId, investor.subjectId)
+    expect((await deliver(projectId, investor.cookie, id)).status).toBe(303)
+    expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
+
+    const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
+    expect(page).toContain('data-borrowed="0"')
+    expect(page).toContain('投资款到位')
+    expect(page).not.toContain('投入款里借来的')
+    expect(page).not.toContain('借款到位')
+  })
+
+  it('性质记下就定了：钱到位之后再把角色改成借款，已经记的那一笔还是投资款', async () => {
+    const { projectId, owner, investor } = await readyProject('角色后来改了')
+    expect((await listContributions(projectId, owner.cookie)).status).toBe(303)
+    const id = await contributionOf(projectId, investor.subjectId)
+    expect((await deliver(projectId, investor.cookie, id)).status).toBe(303)
+    expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
+
+    // 直接改库，相当于发起方事后把这个角色的权益改了。
+    await database
+      .prepare(`UPDATE project_roles SET lends = 1 WHERE project_id = ? AND name = '投资人'`)
+      .bind(projectId)
+      .run()
+
+    expect((await contributionEntries(projectId)).map((row) => row.nature)).toEqual(['investment'])
+    const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
+    expect(page).toContain('data-borrowed="0"')
+  })
+
+  it('绕过程序把投资人的出资记成借款，数据库不收；把出借人的记成投资款，也不收', async () => {
+    const { projectId, investor, lender } = await mixedProject('性质记错')
+    const investorContribution = await contributionOf(projectId, investor.subjectId)
+    const lenderContribution = await contributionOf(projectId, lender.subjectId)
+
+    await expect(rawEntry(investorContribution, 'loan')).rejects.toThrow(/nature of its role/)
+    await expect(rawEntry(lenderContribution, 'investment')).rejects.toThrow(/nature of its role/)
+    // 出资到位只能是这两种钱之一。
+    await expect(rawEntry(investorContribution, 'dividend')).rejects.toThrow()
+    expect(await contributionEntries(projectId)).toEqual([])
   })
 })
 

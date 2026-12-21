@@ -188,6 +188,8 @@ export type EntryView = {
   id: string
   direction: 'in' | 'out'
   kind: EntryRow['kind']
+  /** 这笔钱的性质：投资款、借款、经营收款、经营成本、分配……页面上按它标。 */
+  nature: EntryRow['nature']
   amountCents: number
   summary: string
   externalId: string
@@ -202,8 +204,10 @@ export type SettlementView = {
   entries: EntryView[]
   /** 项目账户上现在有多少钱。由台账加减算出来，不单独存（R8）。 */
   balanceCents: number
-  /** 其中投入款这一本：各方出资到位的合计。分配不动它。 */
+  /** 其中投入款这一本：各方出资到位的合计，投资款和借款都算。分配不动它。 */
   investedCents: number
+  /** 投入款里借来的那一部分：借款到位的合计。它要照债权的条款还，不是项目自己的钱。没有借款时是 0。 */
+  borrowedCents: number
   /** 其中经营收款这一本：历期收款减去已经分出去和付出去的。分配只从这里出。 */
   operatingCents: number
   /** 累计分给各方多少。 */
@@ -413,6 +417,7 @@ export async function getSettlement(
       id: row.id,
       direction: row.direction,
       kind: row.kind,
+      nature: row.nature,
       amountCents: row.amount_cents,
       summary: row.summary,
       externalId: row.external_id,
@@ -420,6 +425,9 @@ export async function getSettlement(
     })),
     balanceCents,
     investedCents,
+    borrowedCents: entryRows
+      .filter((entry) => entry.nature === 'loan')
+      .reduce((sum, entry) => sum + entry.amount_cents, 0),
     operatingCents: balanceCents - investedCents,
     distributedCents: entryRows
       .filter((entry) => entry.kind === 'payout')
@@ -1258,6 +1266,7 @@ export async function settlePeriod(
         projectId,
         direction: 'in',
         kind: 'revenue',
+        nature: 'revenue',
         amountCents: row.revenue_cents,
         summary: `第 ${row.sequence} 期经营收款：${row.label}`,
         periodId: row.id,
@@ -1310,6 +1319,8 @@ export async function settlePeriod(
         projectId,
         direction: 'out',
         kind: 'payout',
+        // 成本段的是经营成本，分配段的是分给各方的钱。两种钱在台账上分开记（迁移 0026）。
+        nature: payout.stage,
         amountCents: payCents,
         summary:
           payout.rest === null
@@ -1346,6 +1357,8 @@ export async function settlePeriod(
         projectId,
         direction: 'out',
         kind: 'payout',
+        // 补的是哪一种钱，看这笔欠款出自的那一行分账在哪一段。
+        nature: debt.stage,
         amountCents,
         summary: `第 ${row.sequence} 期补付 ${debt.subject_name}（${debt.role_name}）第 ${debt.period_sequence} 期的欠款`,
         periodId: row.id,
@@ -1366,6 +1379,7 @@ export async function settlePeriod(
         projectId,
         direction: 'out',
         kind: 'expense',
+        nature: 'expense',
         amountCents: funds.expenseCents,
         summary: `第 ${row.sequence} 期付给项目外的经营支出`,
         periodId: row.id,
