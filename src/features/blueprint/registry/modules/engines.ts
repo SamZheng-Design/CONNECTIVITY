@@ -70,9 +70,13 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       {
         path: 'src/domain/terms/capital.ts',
         role: '三类投资权益：债权的还款计划；一期里收入分成和股东各拿多少、够不够付。尚未接进结算'
+      },
+      {
+        path: 'src/domain/terms/rights.ts',
+        role: '一个角色的一份带着哪几种权益（可以合并持有）；由此算出三类里各自谁持有多少。尚未接进数据'
       }
     ],
-    tests: ['tests/domain/terms.test.ts', 'tests/domain/capital.test.ts'],
+    tests: ['tests/domain/terms.test.ts', 'tests/domain/capital.test.ts', 'tests/domain/rights.test.ts'],
     simulated: []
   }),
   defineModule({

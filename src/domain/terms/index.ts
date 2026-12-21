@@ -43,3 +43,12 @@ export type {
   RepaymentMethod,
   ShareClass
 } from './capital'
+export { capitalHoldings, debtDue, rightsBlockers } from './rights'
+export type {
+  CapitalClasses,
+  CapitalHoldings,
+  DebtDueLine,
+  Lender,
+  RightsParticipation,
+  RoleRights
+} from './rights'
