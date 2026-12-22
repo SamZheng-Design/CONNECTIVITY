@@ -12,6 +12,11 @@
 export type PeriodStatusValue = 'collecting' | 'confirming' | 'settled'
 export type PayoutStatusValue = 'pending' | 'confirmed' | 'disputed' | 'paid'
 export type PayoutStageValue = 'cost' | 'distribution'
+/**
+ * 一行分账凭什么拿钱（迁移 0027）：cost 经营成本；debt 债权的本息；share 收入分成；equity 只持股，这一期不付。
+ * 库里为空的是切换到三类权益之前算的旧分账。
+ */
+export type PayoutClaimValue = 'cost' | 'debt' | 'share' | 'equity'
 export type EntryDirectionValue = 'in' | 'out'
 /** 实付方案里没付的那部分怎么办（迁移 0023）：deferred 记欠款；waived 本人不要了。 */
 export type PayoutRestValue = 'deferred' | 'waived'
@@ -65,12 +70,15 @@ export type PeriodRow = {
   computed_at: string | null
   settled_at: string | null
   created_at: string
-  /** 这一期先拿出多少利润补以前的欠款。 */
+  /** 这一期拿出多少钱补以前的欠款。 */
   repay_cents: number
   /** 各方谈定的实付方案。plan_at 为空就是没有方案。 */
   plan_note: string
-  plan_uses_capital: number
   plan_at: string | null
+  /** 可分配收入。还没核算的、切换到三类权益之前算的各期为空。 */
+  distributable_cents: number | null
+  /** 本期归股东的结果，亏了是负数。留在项目里，不付。空的情况同上。 */
+  to_equity_cents: number | null
 }
 
 /** 一行分账明细，连带当事方的名字。 */
@@ -94,6 +102,12 @@ export type PayoutRow = {
   /** 实付方案里这一期付多少。没有方案时为空，照应得的全额付。 */
   pay_cents: number | null
   rest: PayoutRestValue | null
+  /** 凭什么拿钱。切换之前的旧分账为空。 */
+  claim: PayoutClaimValue | null
+  /** 债权那一行里本金是多少，其余是利息。别的行是 0。 */
+  principal_cents: number
+  /** 本期归股东的结果里，按这一方的持股对应多少。不付。不持股的为空。 */
+  equity_cents: number | null
   subject_name: string
 }
 
@@ -114,7 +128,7 @@ export type EntryRow = {
 
 const PERIOD_COLUMNS = `id, project_id, sequence, label, revenue_cents, cost_cents,
               source, status, snapshot, computed_at, settled_at, created_at,
-              repay_cents, plan_note, plan_uses_capital, plan_at`
+              repay_cents, plan_note, plan_at, distributable_cents, to_equity_cents`
 
 /** 一个项目的全部结算期，新的在前。 */
 export async function listPeriods(database: D1Database, projectId: string): Promise<PeriodRow[]> {
@@ -158,6 +172,7 @@ const PAYOUT_COLUMNS = `l.id AS id, l.period_id AS period_id, l.project_id AS pr
               l.responded_at AS responded_at, l.paid_at AS paid_at,
               l.external_id AS external_id, l.position AS position,
               l.pay_cents AS pay_cents, l.rest AS rest,
+              l.claim AS claim, l.principal_cents AS principal_cents, l.equity_cents AS equity_cents,
               s.name AS subject_name`
 
 /** 一期里的全部分账明细，按付款顺位排。成本段在前，和参与账引擎的顺序一致。 */
@@ -293,6 +308,24 @@ export async function listEntries(database: D1Database, projectId: string): Prom
   return result.results
 }
 
+/**
+ * 每一行参与借给项目、已经到位多少钱：台账上性质是「借款」的出资流水，按参与加总。
+ * 债权的本息照它算。没有借款的参与不在结果里。
+ */
+export async function listLoans(database: D1Database, projectId: string): Promise<Map<string, number>> {
+  const result = await database
+    .prepare(
+      `SELECT c.participation_id AS participation_id, SUM(e.amount_cents) AS cents
+         FROM ledger_entries AS e
+         JOIN contributions AS c ON c.id = e.contribution_id
+        WHERE e.project_id = ? AND e.nature = 'loan'
+        GROUP BY c.participation_id`
+    )
+    .bind(projectId)
+    .all<{ participation_id: string; cents: number }>()
+  return new Map(result.results.map((row) => [row.participation_id, row.cents]))
+}
+
 /** 开一期要填的东西。 */
 export type NewPeriod = {
   id: string
@@ -344,15 +377,32 @@ export function updateFiguresStatement(
 /** 核算：存下快照和这一期先补多少欠款，转入各方确认。 */
 export function markComputedStatement(
   database: D1Database,
-  input: { projectId: string; periodId: string; snapshot: string; repayCents: number; at: string }
+  input: {
+    projectId: string
+    periodId: string
+    snapshot: string
+    repayCents: number
+    distributableCents: number
+    toEquityCents: number
+    at: string
+  }
 ): D1PreparedStatement {
   return database
     .prepare(
       `UPDATE settlement_periods
-          SET status = 'confirming', snapshot = ?, computed_at = ?, repay_cents = ?
+          SET status = 'confirming', snapshot = ?, computed_at = ?, repay_cents = ?,
+              distributable_cents = ?, to_equity_cents = ?
         WHERE id = ? AND project_id = ? AND status = 'collecting'`
     )
-    .bind(input.snapshot, input.at, input.repayCents, input.periodId, input.projectId)
+    .bind(
+      input.snapshot,
+      input.at,
+      input.repayCents,
+      input.distributableCents,
+      input.toEquityCents,
+      input.periodId,
+      input.projectId
+    )
 }
 
 /**
@@ -370,7 +420,8 @@ export function markReopenedStatement(
     .prepare(
       `UPDATE settlement_periods
           SET status = 'collecting', snapshot = '', computed_at = NULL,
-              repay_cents = 0, plan_note = '', plan_uses_capital = 0, plan_at = NULL
+              repay_cents = 0, plan_note = '', plan_at = NULL,
+              distributable_cents = NULL, to_equity_cents = NULL
         WHERE id = ? AND project_id = ? AND status = 'confirming'`
     )
     .bind(periodId, projectId)
@@ -401,6 +452,9 @@ export type NewPayout = {
   amountCents: number
   basis: string
   position: number
+  claim: PayoutClaimValue
+  principalCents: number
+  equityCents: number | null
 }
 
 /** 写一行分账明细。 */
@@ -409,8 +463,8 @@ export function insertPayoutStatement(database: D1Database, input: NewPayout): D
     .prepare(
       `INSERT INTO payout_lines
          (id, period_id, project_id, participation_id, subject_id, role_name,
-          stage, amount_cents, basis, position, status, note)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ''
+          stage, amount_cents, basis, position, claim, principal_cents, equity_cents, status, note)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ''
         WHERE EXISTS (SELECT 1 FROM settlement_periods WHERE id = ? AND project_id = ?)`
     )
     .bind(
@@ -424,6 +478,9 @@ export function insertPayoutStatement(database: D1Database, input: NewPayout): D
       input.amountCents,
       input.basis,
       input.position,
+      input.claim,
+      input.principalCents,
+      input.equityCents,
       input.periodId,
       input.projectId
     )
@@ -527,14 +584,14 @@ export function insertEntryStatement(database: D1Database, input: NewEntry): D1P
 /** 记下这一期各方谈定的实付方案。只有确认中的那一期记得了。 */
 export function planPeriodStatement(
   database: D1Database,
-  input: { projectId: string; periodId: string; note: string; usesCapital: boolean; at: string }
+  input: { projectId: string; periodId: string; note: string; at: string }
 ): D1PreparedStatement {
   return database
     .prepare(
-      `UPDATE settlement_periods SET plan_note = ?, plan_uses_capital = ?, plan_at = ?
+      `UPDATE settlement_periods SET plan_note = ?, plan_at = ?
         WHERE id = ? AND project_id = ? AND status = 'confirming'`
     )
-    .bind(input.note, input.usesCapital ? 1 : 0, input.at, input.periodId, input.projectId)
+    .bind(input.note, input.at, input.periodId, input.projectId)
 }
 
 /**
@@ -570,8 +627,12 @@ export type DebtRow = {
   subject_name: string
   period_sequence: number
   period_label: string
-  /** 这笔欠款出自的那一行分账在哪一段。补付时台账上照它记钱的性质。 */
+  /** 这笔欠款出自的那一行分账：在哪一段、凭什么拿钱、应得多少、其中本金多少、当期已经付了多少。补付时台账上照它记钱的性质。 */
   stage: PayoutStageValue
+  claim: PayoutClaimValue | null
+  line_amount_cents: number
+  principal_cents: number
+  line_paid_cents: number
 }
 
 const DEBT_COLUMNS = `d.id AS id, d.project_id AS project_id, d.period_id AS period_id,
@@ -579,7 +640,9 @@ const DEBT_COLUMNS = `d.id AS id, d.project_id AS project_id, d.period_id AS per
               d.amount_cents AS amount_cents, d.paid_cents AS paid_cents, d.status AS status,
               d.created_at AS created_at, d.closed_at AS closed_at,
               s.name AS subject_name, p.sequence AS period_sequence, p.label AS period_label,
-              l.stage AS stage`
+              l.stage AS stage, l.claim AS claim, l.amount_cents AS line_amount_cents,
+              l.principal_cents AS principal_cents,
+              COALESCE(l.pay_cents, l.amount_cents) AS line_paid_cents`
 
 /** 一个项目的全部欠款，早的在前——补的时候就按这个顺序。 */
 export async function listDebts(database: D1Database, projectId: string): Promise<DebtRow[]> {

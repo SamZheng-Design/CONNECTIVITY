@@ -15,6 +15,9 @@
  * 钱不够付的时候（DR-051）多说两件事：
  *   每一行排第几顺位付；照顺序付的话这一行付得到多少——那是给各方商量用的参考。
  *   各方谈定了实付方案之后，这一行这一期实付多少、没付的那部分怎么办。
+ *
+ * 按三类权益核算之后（DR-059、DR-060）再多说一件：
+ *   持股的那一方，这一期归股东的结果里按持股对应多少。这笔钱不付，留在项目里。
  */
 import { Button } from '../../../design/ui/Button'
 import { Money } from '../../../design/ui/Money'
@@ -42,6 +45,14 @@ const STAGE_LABELS: Record<PayoutView['stage'], string> = {
   distribution: '分配段'
 }
 
+/** 凭什么拿钱。切换到三类权益之前算的旧分账没有这一项，照旧标成本段、分配段。 */
+const CLAIM_LABELS: Record<NonNullable<PayoutView['claim']>, string> = {
+  cost: '成本段',
+  debt: '债权本息',
+  share: '收入分成',
+  equity: '股权'
+}
+
 const REST_LABELS = {
   deferred: '记成欠款，以后各期有利润时先补',
   waived: '本人这一期不要了'
@@ -62,7 +73,8 @@ export function PayoutTable(props: PayoutTableProps) {
                 {payout.mine && <Tag>你的</Tag>}
               </div>
               <p class="mt-1.5 text-xs text-ink-mute">
-                {payout.subjectName} · {STAGE_LABELS[payout.stage]}
+                {payout.subjectName} ·{' '}
+                {payout.claim === null ? STAGE_LABELS[payout.stage] : CLAIM_LABELS[payout.claim]}
                 {payout.rank !== null && (
                   <span data-rank={payout.rank}> · 第 {payout.rank} 顺位付</span>
                 )} · {payout.basis}
@@ -78,13 +90,26 @@ export function PayoutTable(props: PayoutTableProps) {
 
           <div class="space-y-3 px-5 py-4">
             {/* 分到零也要说清楚是为什么，不然人会以为系统漏了他。 */}
-            {payout.amountCents === 0 && (
+            {payout.amountCents === 0 && payout.claim !== 'equity' && (
               <p class="text-xs leading-relaxed text-ink-mute">
                 这一期你分到 <span class="text-ink">0</span>
                 ——不是漏了你，是按条款算下来就是零。
                 {payout.stage === 'distribution'
                   ? '分配段排在成本段之后，这一期的钱付完前面几项就没有剩余了。'
                   : '这一项这一期没有发生金额。'}
+              </p>
+            )}
+
+            {/* 股东的钱留在项目里（DR-057）。到手是 0 也要本人确认这个数（DR-060）。 */}
+            {payout.equityCents !== null && (
+              <p class="text-xs leading-relaxed text-ink-mute" data-equity={payout.equityCents}>
+                按你的持股，这一期归股东的结果里对应{' '}
+                <span class="text-ink">
+                  <Money cents={payout.equityCents} size="sm" />
+                </span>
+                {payout.equityCents < 0 ? '（这一期是亏的）' : ''}
+                。这笔钱<span class="text-ink">留在项目里，不在这一期付</span>
+                ——确认的是这个数算得对不对。
               </p>
             )}
 

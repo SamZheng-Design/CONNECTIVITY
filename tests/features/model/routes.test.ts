@@ -1502,7 +1502,7 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
     const projectId = await concertProject(cookie, '看投资权益')
     const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
     expect(page).toContain('data-block="model/CapitalPanel"')
-    expect(page).toContain('这里的条款现在只是记下来，结算还没有照它算。')
+    expect(page).toContain('每一期的结算照这里的条款算。')
     expect(page).toContain('data-capital-debt="none"')
     expect(page).toContain('data-capital-share="none"')
     expect(page).toContain('data-capital-blockers="1"')

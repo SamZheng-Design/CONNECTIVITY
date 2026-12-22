@@ -19,7 +19,6 @@
  */
 import { Button } from '../../../design/ui/Button'
 import { Card } from '../../../design/ui/Card'
-import { Checkbox } from '../../../design/ui/Choice'
 import { EmptyState } from '../../../design/ui/EmptyState'
 import { Money } from '../../../design/ui/Money'
 import { Notice } from '../../../design/ui/Notice'
@@ -77,7 +76,7 @@ const ENTRY_LABELS: Record<SettlementView['entries'][number]['nature'], string> 
   correction: '冲正'
 }
 
-/** 一期的头部：这一期的三个数。R9 要求它们分开显示。 */
+/** 一期的头部：这一期的几个数。R9 要求它们分开显示。 */
 function PeriodFigures(props: { period: PeriodView }) {
   const period = props.period
   return (
@@ -85,14 +84,25 @@ function PeriodFigures(props: { period: PeriodView }) {
       <Stat label="营业收入" value={<Money cents={period.revenueCents} size="lg" />} />
       <Stat label="经营成本" value={<Money cents={period.costCents} size="lg" />} />
       <Stat
-        label="可分配现金"
-        value={<Money cents={period.distributableCents} size="lg" />}
-        note={
-          period.repayCents > 0
-            ? '收入减成本，再减去先补掉的欠款。欠着没付的排在分配之前。'
-            : '收入减成本。成本段的角色在这之前已经结掉了。'
-        }
+        label="经营结余"
+        value={<Money cents={period.profitCents} size="lg" />}
+        note="收入减成本。成本段角色拿的钱算在成本里。"
       />
+      {/* 下面两个数是按三类权益核算出来的；没核算、或是旧算法算的那几期没有。 */}
+      {period.distributableCents !== null && (
+        <Stat
+          label="可分配收入"
+          value={<Money cents={period.distributableCents} size="lg" />}
+          note="经营结余减去以前的欠款和这一期该还的债务，不够减按零算。收入分成按它算。"
+        />
+      )}
+      {period.toEquityCents !== null && (
+        <Stat
+          label="本期归股东"
+          value={<Money cents={period.toEquityCents} size="lg" />}
+          note="付完成本、债务和收入分成之后剩下的，亏了是负数。留在项目里，不在这一期付。"
+        />
+      )}
     </StatGroup>
   )
 }
@@ -107,7 +117,7 @@ function yuanOf(cents: number): string {
 /**
  * 录实付方案的表单。只有发起方看得到。
  *
- * 平台不规定办法：每一行这一期付多少、没付的怎么办、要不要动用投入款，都照各方商量的填。
+ * 平台不规定办法：每一行这一期付多少、没付的怎么办，都照各方商量的填。
  * 填好之后**每一方都要重新确认**——发起方录得了方案，替不了任何人同意它。
  */
 function PlanForm(props: { period: PeriodView; action: string; short: boolean }) {
@@ -150,14 +160,6 @@ function PlanForm(props: { period: PeriodView; action: string; short: boolean })
               />
             </div>
           ))}
-          <div class="border-t border-line pt-4">
-            <Checkbox
-              name="usesCapital"
-              label="各方约定：这一期动用投入款来付"
-              description="默认不动。勾上之后，账上的投入款也算进「能拿来付的钱」，每一方确认时都看得到这一条。"
-              checked={period.plan?.usesCapital === true}
-            />
-          </div>
           <Textarea
             name="note"
             label="各方是怎么谈定的"
@@ -247,7 +249,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
             <Stat
               label="其中投入款"
               value={<Money cents={view.investedCents} size="lg" />}
-              note="各方出资到位的合计，分配不动它"
+              note="各方出资到位的合计"
             />
             {view.borrowedCents > 0 && (
               <Stat
@@ -259,15 +261,13 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
             <Stat
               label="其中经营收款结余"
               value={<Money cents={view.operatingCents} size="lg" />}
-              note={
-                view.operatingCents < 0 ? '是负数：各方约定动用过投入款' : '分配只从这里出，除非各方另有约定'
-              }
+              note={view.operatingCents < 0 ? '是负数：经营亏掉了一部分投入款' : '各期经营留在项目里的钱'}
             />
             {view.owedCents > 0 && (
               <Stat
                 label="还欠各方"
                 value={<Money cents={view.owedCents} size="lg" />}
-                note="以后各期有利润时先补，补完了才分"
+                note="以后各期先补，排在收入分成之前"
               />
             )}
             <Stat
@@ -374,7 +374,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                       要出去 <Money cents={current.funds.needCents} size="sm" />
                       （其中付给项目外的经营支出 <Money cents={current.funds.expenseCents} size="sm" />
                       ），能拿来付的只有 <Money cents={current.funds.availableCents} size="sm" />。
-                      默认的做法是这一期先不付，也不动各方的投入款——平台不替各方决定谁少拿。
+                      默认的做法是这一期先不付——平台不替各方决定谁少拿。
                       分账单上的每一方和发起方都收到了提醒。下面每一行标了付款顺位和「照顺序付的话付得到多少」，
                       供各方商量；商量出办法之后，由发起方录成实付方案，每一方确认了就照方案付。
                     </Notice>
@@ -386,11 +386,7 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                     <h3 class="text-sm font-medium text-ink">各方谈定的实付方案</h3>
                     <p class="mt-2 text-xs leading-relaxed text-ink-soft">{current.plan.note}</p>
                     <p class="mt-2 text-xs text-ink-mute">
-                      {current.plan.at.slice(0, 10)} 由发起方录入。
-                      {current.plan.usesCapital && (
-                        <span class="text-ink"> 各方约定这一期动用投入款来付。</span>
-                      )}
-                      每一方对自己那一行确认之后才执行。
+                      {current.plan.at.slice(0, 10)} 由发起方录入。 每一方对自己那一行确认之后才执行。
                     </p>
                   </div>
                 )}
@@ -498,7 +494,6 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
                         data-settled-plan={period.id}
                       >
                         这一期是照各方谈定的方案付的：{period.plan.note}
-                        {period.plan.usesCapital && ' 各方约定这一期动用了投入款。'}
                       </p>
                     )}
                   </div>

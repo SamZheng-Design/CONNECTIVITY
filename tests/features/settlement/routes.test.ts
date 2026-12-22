@@ -8,7 +8,7 @@
  *
  *   二、R3 一行参与一行分账。一人两角就是两行，分开算、分开确认、分开付。
  *
- *   三、R7 各方之和严格等于分出去的总额；成本段先结、分配段分剩下的。
+ *   三、R7 各方之和严格等于分出去的总额；成本段先结，分配段只按投资权益拿钱（DR-059）。
  *
  *   四、**认不认只有本人说了算**；有一行提异议，整一期都分不了。
  *
@@ -17,7 +17,11 @@
  *   六、核算之后数就冻住；退回重算会把之前的确认一并作废。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { insertRoleStatement } from '../../../src/features/model/repo'
+import {
+  insertRoleStatement,
+  setDebtTermsStatement,
+  setShareTermsStatement
+} from '../../../src/features/model/repo'
 import { sampleIdNumber } from '../../../src/features/verification/samples'
 import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
@@ -86,7 +90,8 @@ async function newProject(cookie: string, name: string): Promise<string> {
 
 /**
  * 加一个角色。
- * @param reward fixed 固定金额（房东）；residual 分剩下的（投资人）
+ * @param reward fixed 固定金额（房东，成本段）；residual 是分配段的投资人——结算时不看这个收益形式，
+ *   只看它带的投资权益（DR-059）
  */
 async function addRole(
   projectId: string,
@@ -97,6 +102,14 @@ async function addRole(
     amountCents?: number
     weight?: number
     priority?: number
+    /** 一份带什么投资权益。不给的话：分配段的角色带 1 份收入分成和 1 股，成本段的不带。 */
+    lends?: boolean
+    shareUnits?: number
+    equityUnits?: number
+    /** 收入分成合计分可分配收入的千分之几。不给就是 1000。 */
+    sharePerMille?: number
+    /** 收入分成的总份数。不给就是 1。 */
+    shareTotalUnits?: number
   }
 ): Promise<string> {
   await database.batch([
@@ -115,10 +128,22 @@ async function addRole(
       basis: '线下谈定的条款',
       origin: 'added',
       position: 0,
-      lends: false,
-      shareUnits: 0,
-      equityUnits: 0
-    })
+      lends: input.lends ?? false,
+      // 分钱的角色只按投资权益拿钱（DR-059）：这里的投资人一份带 1 份收入分成和 1 股。
+      shareUnits: input.shareUnits ?? (input.reward === 'residual' ? 1 : 0),
+      equityUnits: input.equityUnits ?? (input.reward === 'residual' ? 1 : 0)
+    }),
+    // 收入分成定成可分配收入的 100%，总份数照这个项目里认掉的份数给。
+    ...((input.shareUnits ?? (input.reward === 'residual' ? 1 : 0)) > 0
+      ? [
+          setShareTermsStatement(
+            database,
+            projectId,
+            { perMille: input.sharePerMille ?? 1000, totalUnits: input.shareTotalUnits ?? 1 },
+            new Date().toISOString()
+          )
+        ]
+      : [])
   ])
   const row = await database
     .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = ?`)
@@ -235,7 +260,7 @@ async function payoutOf(periodId: string, subjectId: string): Promise<string> {
 /**
  * 摆好一个「可以结算」的项目：
  *   房东  固定金额 8 万，成本段，先结
- *   投资人 分剩下的，分配段
+ *   投资人 分配段，一份带 1 份收入分成（合计 100%）和 1 股
  * 一期开着，等着录数。
  */
 async function readyProject(name: string): Promise<{
@@ -315,14 +340,14 @@ describe('开期与录数', () => {
     expect(await response.text()).toContain('给这一期起个名字')
   })
 
-  it('录数之后页面显示收入、成本、可分配现金三个数（R9）', async () => {
+  it('录数之后页面显示收入、成本、经营结余三个数（R9）', async () => {
     const { projectId, owner, periodId } = await readyProject('录数')
     expect((await record(projectId, owner.cookie, periodId, '300000', '100000')).status).toBe(303)
 
     const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
     expect(page).toContain(`data-money="${yuan(300_000)}"`)
     expect(page).toContain(`data-money="${yuan(100_000)}"`)
-    // 可分配现金 = 30 万 - 10 万 = 20 万。三个数分开显示。
+    // 经营结余 = 30 万 - 10 万 = 20 万。三个数分开显示。可分配收入和本期归股东要核算之后才有。
     expect(page).toContain(`data-money="${yuan(200_000)}"`)
     expect(page).toContain('门店导出')
   })
@@ -354,10 +379,10 @@ describe('开期与录数', () => {
 })
 
 describe('按合约核算：和签约时同一套算法', () => {
-  it('成本段先结，分配段分剩下的（R7）', async () => {
+  it('成本段先结，分配段按投资权益分（R7、DR-059）', async () => {
     const { projectId, owner, landlord, investor, periodId } = await readyProject('正常核算')
-    // 收入 30 万、成本 10 万 → 可分配 20 万。
-    // 房东是成本段固定 8 万；投资人分配段分剩下的。
+    // 收入 30 万、成本 10 万 → 可分配收入 20 万。
+    // 房东是成本段固定 8 万；投资人带全部的收入分成（100%），所以拿到全部 20 万。
     expect((await record(projectId, owner.cookie, periodId, '300000', '100000')).status).toBe(303)
     expect((await compute(projectId, owner.cookie, periodId)).status).toBe(303)
 
@@ -373,7 +398,7 @@ describe('按合约核算：和签约时同一套算法', () => {
 
     const residual = rows.results.find((row) => row.subject_id === investor.subjectId)
     expect(residual?.stage).toBe('distribution')
-    // 可分配 20 万，房东在成本段已经结掉了，所以投资人分到全部 20 万。
+    // 可分配收入 20 万，房东在成本段已经结掉了，收入分成是它的 100%。
     expect(residual?.amount_cents).toBe(yuan(200_000))
     // 每一行都写明凭什么——只给数字人没法核对。
     expect(residual?.basis).not.toBe('')
@@ -396,7 +421,7 @@ describe('按合约核算：和签约时同一套算法', () => {
       .prepare(`SELECT amount_cents FROM payout_lines WHERE period_id = ? AND subject_id = ?`)
       .bind(periodId, investor.subjectId)
       .first<{ amount_cents: number }>()
-    // 投资人分剩下的——没剩下，就是零。这正是他当初要看清楚的风险。
+    // 收入分成「有就分，没有就不分」——这一期没有可分配收入，就是零。这正是他当初要看清楚的风险。
     expect(residual?.amount_cents).toBe(0)
 
     // 那一行仍然在：「这一期你分到 0」和「这一期没有你」是两件事。
@@ -451,7 +476,8 @@ describe('按合约核算：和签约时同一套算法', () => {
       category: 'capital',
       reward: 'residual',
       weight: 1,
-      priority: 20
+      priority: 20,
+      shareTotalUnits: 10
     })
     const first = await onboardedPerson('占六份的人')
     const second = await onboardedPerson('占四份的人')
@@ -642,7 +668,7 @@ describe('执行分配：有一个人有异议就全期付不了', () => {
     expect(payouts.reduce((sum, row) => sum + row.amount_cents, 0)).toBe(yuan(280_000))
   })
 
-  it('台账上每一笔带着钱的性质：房东的租金是经营成本，投资人拿的是分配，两样分开记', async () => {
+  it('台账上每一笔带着钱的性质：房东的租金是经营成本，投资人拿的是收入分成，两样分开记', async () => {
     const { projectId, owner, periodId } = await allConfirmed('钱的性质')
     expect((await settle(projectId, owner.cookie, periodId)).status).toBe(303)
 
@@ -654,16 +680,16 @@ describe('执行分配：有一个人有异议就全期付不了', () => {
       .all<{ kind: string; nature: string; cents: number }>()
     expect(entries.results).toEqual([
       { kind: 'payout', nature: 'cost', cents: yuan(80_000) },
-      { kind: 'payout', nature: 'distribution', cents: yuan(200_000) },
       { kind: 'expense', nature: 'expense', cents: yuan(20_000) },
-      { kind: 'revenue', nature: 'revenue', cents: yuan(300_000) }
+      { kind: 'revenue', nature: 'revenue', cents: yuan(300_000) },
+      { kind: 'payout', nature: 'share', cents: yuan(200_000) }
     ])
 
     const page = await (await getPage(env, `/p/${projectId}/settlement`, owner.cookie)).text()
     expect(page).toContain('data-entry-nature="cost"')
     expect(page).toContain('经营成本')
-    expect(page).toContain('data-entry-nature="distribution"')
-    expect(page).toContain('分配付出')
+    expect(page).toContain('data-entry-nature="share"')
+    expect(page).toContain('收入分成')
     expect(page).toContain('data-entry-nature="revenue"')
     expect(page).toContain('data-entry-nature="expense"')
     // 这个项目没有借款。
@@ -1054,6 +1080,321 @@ describe('填错了要说清是哪一项错了', () => {
   })
 })
 
+describe('分配段只按三类投资权益拿钱（DR-059、DR-060）', () => {
+  type Capital = {
+    projectId: string
+    owner: Person
+    landlord: Person
+    lender: Person
+    holder: Person
+    periodId: string
+  }
+
+  /**
+   * 摆一个三类都有的项目：
+   *   房东    成本段，固定 8 万
+   *   出借人  借给项目 10 万；年利率 12%，一年 12 期，分 2 期等额还本
+   *           → 第 1 期利息 1,000、本金 5 万；第 2 期利息 500、本金 5 万
+   *   股东    只持股，不带收入分成
+   * 借款已经到位，记在台账上。一期开着，等着录数。
+   */
+  async function capitalProject(name: string): Promise<Capital> {
+    const owner = await onboardedPerson('三类权益的发起人')
+    const projectId = await newProject(owner.cookie, name)
+    const landlordRole = await addRole(projectId, {
+      name: '房东',
+      category: 'resource',
+      reward: 'fixed',
+      amountCents: yuan(80_000),
+      priority: 10
+    })
+    const lenderRole = await addRole(projectId, {
+      name: '出借人',
+      category: 'capital',
+      reward: 'residual',
+      priority: 20,
+      lends: true,
+      shareUnits: 0,
+      equityUnits: 0
+    })
+    const holderRole = await addRole(projectId, {
+      name: '股东',
+      category: 'capital',
+      reward: 'residual',
+      priority: 30,
+      shareUnits: 0,
+      equityUnits: 1
+    })
+    await database.batch([
+      setDebtTermsStatement(
+        database,
+        projectId,
+        { annualRateBp: 1200, periodsPerYear: 12, periods: 2, method: 'equal_principal' },
+        '2027-01-01T00:00:00.000Z'
+      )
+    ])
+
+    const landlord = await onboardedPerson('三类权益的房东')
+    const lender = await onboardedPerson('借钱给项目的人')
+    const holder = await onboardedPerson('只持股的人')
+    for (const [person, roleId] of [
+      [landlord, landlordRole],
+      [lender, lenderRole],
+      [holder, holderRole]
+    ] as const) {
+      await invite(projectId, owner.cookie, person.cookie)
+      await assign(projectId, owner.cookie, roleId, person.subjectId)
+    }
+
+    // 借款 10 万到位：开账户、一行已核验的出资、一笔性质是「借款」的流水。
+    await database.batch([
+      database
+        .prepare(
+          `INSERT INTO project_accounts (id, project_id, provider, external_id, opened_at, opened_by_account_id)
+           SELECT 'acct-' || p.id, p.id, 'test', 'acct-' || p.id, '2027-01-01T00:00:00.000Z',
+                  p.created_by_account_id
+             FROM projects AS p WHERE p.id = ?`
+        )
+        .bind(projectId),
+      database
+        .prepare(
+          `INSERT INTO contributions
+             (id, project_id, participation_id, subject_id, role_name, kind, amount_cents, status,
+              delivered_at, verified_at, verified_by_subject_id, created_at, created_by_account_id)
+           SELECT 'loan-' || pp.id, pp.project_id, pp.id, pp.subject_id, '出借人', 'cash', ?, 'verified',
+                  '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', pp.subject_id,
+                  '2027-01-01T00:00:00.000Z', pp.created_by_account_id
+             FROM project_participations AS pp WHERE pp.project_id = ? AND pp.subject_id = ?`
+        )
+        .bind(yuan(100_000), projectId, lender.subjectId),
+      database
+        .prepare(
+          `INSERT INTO ledger_entries
+             (id, project_id, direction, kind, nature, amount_cents, summary, subject_id, contribution_id,
+              occurred_at, created_by_account_id)
+           SELECT 'in-' || c.id, c.project_id, 'in', 'contribution', 'loan', c.amount_cents, '借款到位',
+                  c.subject_id, c.id, c.verified_at, c.created_by_account_id
+             FROM contributions AS c WHERE c.project_id = ?`
+        )
+        .bind(projectId)
+    ])
+
+    expect((await openPeriod(projectId, owner.cookie, '第一期')).status).toBe(303)
+    return { projectId, owner, landlord, lender, holder, periodId: await currentPeriod(projectId) }
+  }
+
+  type Line = {
+    claim: string
+    amount_cents: number
+    principal_cents: number
+    equity_cents: number | null
+  }
+  async function lineOf(periodId: string, subjectId: string): Promise<Line | null> {
+    return await database
+      .prepare(
+        `SELECT claim, amount_cents, principal_cents, equity_cents FROM payout_lines
+          WHERE period_id = ? AND subject_id = ?`
+      )
+      .bind(periodId, subjectId)
+      .first<Line>()
+  }
+
+  async function confirmThree(ready: Capital, periodId: string): Promise<void> {
+    for (const person of [ready.landlord, ready.lender, ready.holder]) {
+      const payoutId = await payoutOf(periodId, person.subjectId)
+      expect((await respond(ready.projectId, person.cookie, payoutId, true)).status).toBe(303)
+    }
+  }
+
+  /** 这一期记进台账的付款：性质和金额，按性质排。 */
+  async function paidIn(projectId: string, periodId: string, like: string): Promise<[string, number][]> {
+    const result = await database
+      .prepare(
+        `SELECT nature, amount_cents FROM ledger_entries
+          WHERE project_id = ? AND period_id = ? AND kind = 'payout' AND summary LIKE ? ORDER BY nature`
+      )
+      .bind(projectId, periodId, like)
+      .all<{ nature: string; amount_cents: number }>()
+    return result.results.map((row) => [row.nature, row.amount_cents])
+  }
+
+  it('分配段的角色一份不带任何权益、也没有人持股时算不了，并说清差什么', async () => {
+    const owner = await onboardedPerson('权益没填的发起人')
+    const projectId = await newProject(owner.cookie, '权益没填')
+    const role = await addRole(projectId, {
+      name: '投资人',
+      category: 'capital',
+      reward: 'residual',
+      weight: 1,
+      shareUnits: 0,
+      equityUnits: 0
+    })
+    const investor = await onboardedPerson('权益没填的投资人')
+    await invite(projectId, owner.cookie, investor.cookie)
+    await assign(projectId, owner.cookie, role, investor.subjectId)
+    expect((await openPeriod(projectId, owner.cookie, '第一期')).status).toBe(303)
+    const periodId = await currentPeriod(projectId)
+    expect((await record(projectId, owner.cookie, periodId, '100000', '0')).status).toBe(303)
+
+    const response = await compute(projectId, owner.cookie, periodId)
+    expect(response.status).toBe(422)
+    const page = await response.text()
+    expect(page).toContain('投资权益还没填齐，这一期算不了。')
+    expect(page).toContain('还没有哪个角色持股')
+    expect(page).toContain('「投资人」在分配段，但一份不带任何投资权益')
+    // 没算出半份单子：一行都没有，这一期还停在录数。
+    const lines = await database
+      .prepare(`SELECT COUNT(*) AS n FROM payout_lines WHERE period_id = ?`)
+      .bind(periodId)
+      .first<{ n: number }>()
+    expect(lines?.n).toBe(0)
+  })
+
+  it('成本、债权本息、股东各一行；股东到手是 0 也要本人确认，归他的数留在项目里', async () => {
+    const ready = await capitalProject('三类都有')
+    // 收入 30 万、成本 10 万 → 经营结余 20 万。这一期该还 5.1 万（利息 1,000 + 本金 5 万）。
+    // 可分配收入 = 20 万 − 5.1 万 = 14.9 万；没有收入分成，全归股东，留在项目里。
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    expect(await lineOf(ready.periodId, ready.landlord.subjectId)).toEqual({
+      claim: 'cost',
+      amount_cents: yuan(80_000),
+      principal_cents: 0,
+      equity_cents: null
+    })
+    expect(await lineOf(ready.periodId, ready.lender.subjectId)).toEqual({
+      claim: 'debt',
+      amount_cents: yuan(51_000),
+      principal_cents: yuan(50_000),
+      equity_cents: null
+    })
+    expect(await lineOf(ready.periodId, ready.holder.subjectId)).toEqual({
+      claim: 'equity',
+      amount_cents: 0,
+      principal_cents: 0,
+      equity_cents: yuan(149_000)
+    })
+    const period = await database
+      .prepare(`SELECT distributable_cents, to_equity_cents FROM settlement_periods WHERE id = ?`)
+      .bind(ready.periodId)
+      .first<{ distributable_cents: number; to_equity_cents: number }>()
+    expect(period).toEqual({ distributable_cents: yuan(149_000), to_equity_cents: yuan(149_000) })
+
+    const page = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.holder.cookie)).text()
+    expect(page).toContain('可分配收入')
+    expect(page).toContain('本期归股东')
+    expect(page).toContain('债权本息')
+    expect(page).toContain(`data-equity="${yuan(149_000)}"`)
+    expect(page).toContain('留在项目里，不在这一期付')
+    // 股东那一行不说「按条款算下来就是零」——他的数不是零，只是不付。
+    expect(page).not.toContain('不是漏了你')
+    // 算出来的那一行改不了凭什么拿钱、本金和归股东的数。
+    await expect(
+      database
+        .prepare(`UPDATE payout_lines SET equity_cents = 1 WHERE period_id = ? AND subject_id = ?`)
+        .bind(ready.periodId, ready.holder.subjectId)
+        .run()
+    ).rejects.toThrow(/payout claim cannot be changed/)
+
+    // 房东和出借人认了，股东没认：付不了（DR-060）。
+    for (const person of [ready.landlord, ready.lender]) {
+      const payoutId = await payoutOf(ready.periodId, person.subjectId)
+      expect((await respond(ready.projectId, person.cookie, payoutId, true)).status).toBe(303)
+    }
+    const early = await settle(ready.projectId, ready.owner.cookie, ready.periodId)
+    expect(early.status).toBe(422)
+    expect(await early.text()).toContain('还有人没确认')
+
+    const holderPayout = await payoutOf(ready.periodId, ready.holder.subjectId)
+    expect((await respond(ready.projectId, ready.holder.cookie, holderPayout, true)).status).toBe(303)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    // 利息和本金分开记；股东那一行没有流水——没有钱出去。
+    expect(await paidIn(ready.projectId, ready.periodId, '%')).toEqual([
+      ['cost', yuan(80_000)],
+      ['interest', yuan(1_000)],
+      ['principal', yuan(50_000)]
+    ])
+    // 账上：借款 10 万 + 收入 30 万 − 房东 8 万 − 本息 5.1 万 − 项目外支出 2 万 = 24.9 万。
+    const after = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.owner.cookie)).text()
+    expect(after).toContain(`data-balance="${yuan(249_000)}"`)
+    expect(after).toContain(`data-borrowed="${yuan(100_000)}"`)
+    expect(after).toContain(`data-operating="${yuan(149_000)}"`)
+  })
+
+  it('债权人同意这一期少拿：欠下的下一期先补，补的时候接着先利息后本金；补它不再扣股东第二次', async () => {
+    const ready = await capitalProject('本息欠一期')
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    // 各方谈定：出借人这一期只拿 500，其余 5.05 万记欠款。
+    const fields: Record<string, string> = { periodId: ready.periodId, note: '出借人同意这一期先拿 500。' }
+    const ids: string[] = []
+    for (const [person, pay] of [
+      [ready.landlord, '80000'],
+      [ready.lender, '500'],
+      [ready.holder, '0']
+    ] as const) {
+      const id = await payoutOf(ready.periodId, person.subjectId)
+      ids.push(id)
+      fields[`pay_${id}`] = pay
+      fields[`rest_${id}`] = 'deferred'
+    }
+    fields['payoutIds'] = ids.join(',')
+    expect(
+      (await postForm(env, `/p/${ready.projectId}/settlement/plan`, fields, ready.owner.cookie)).status
+    ).toBe(303)
+    await confirmThree(ready, ready.periodId)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    // 付的 500 全是利息：先还利息，再还本金。
+    expect(await paidIn(ready.projectId, ready.periodId, '%')).toEqual([
+      ['cost', yuan(80_000)],
+      ['interest', yuan(500)]
+    ])
+
+    // 第二期：收入 30 万、成本 10 万 → 经营结余 20 万。
+    // 旧欠 5.05 万；这一期该还 5.05 万（剩下 5 万本金的利息 500 + 本金 5 万）。
+    // 可分配收入 = 20 万 − 5.05 万 − 5.05 万 = 9.9 万。
+    // 本期归股东 = 20 万 − 这一期的 5.05 万 = 14.95 万：旧欠在第一期已经算在股东头上了。
+    expect((await openPeriod(ready.projectId, ready.owner.cookie, '第二期')).status).toBe(303)
+    const second = await currentPeriod(ready.projectId)
+    expect((await record(ready.projectId, ready.owner.cookie, second, '300000', '100000')).status).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, second)).status).toBe(303)
+    const period = await database
+      .prepare(
+        `SELECT repay_cents, distributable_cents, to_equity_cents FROM settlement_periods WHERE id = ?`
+      )
+      .bind(second)
+      .first<{ repay_cents: number; distributable_cents: number; to_equity_cents: number }>()
+    expect(period).toEqual({
+      repay_cents: yuan(50_500),
+      distributable_cents: yuan(99_000),
+      to_equity_cents: yuan(149_500)
+    })
+    expect(await lineOf(second, ready.lender.subjectId)).toMatchObject({
+      amount_cents: yuan(50_500),
+      principal_cents: yuan(50_000)
+    })
+
+    await confirmThree(ready, second)
+    expect((await settle(ready.projectId, ready.owner.cookie, second)).status).toBe(303)
+    // 补付的 5.05 万：第一期那一行还差 500 利息，然后才是 5 万本金。
+    expect(await paidIn(ready.projectId, second, '%补付%')).toEqual([
+      ['interest', yuan(500)],
+      ['principal', yuan(50_000)]
+    ])
+    // 两期下来：经营这一边留下 14.9 万 + 14.95 万 = 29.85 万，和每一期「本期归股东」加起来对得上。
+    const after = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.owner.cookie)).text()
+    expect(after).toContain(`data-operating="${yuan(298_500)}"`)
+    expect(after).toContain('data-owed="0"')
+  })
+})
+
 describe('我的权益', () => {
   it('还没算到钱的人，这一页说清为什么是空的', async () => {
     const person = await onboardedPerson('还没分到钱的人')
@@ -1193,22 +1534,29 @@ describe('账上的钱够不够付（DR-050）', () => {
     expect((await reopen(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
   })
 
-  it('投入款不拿来垫付分配：账上有 100 万出资，亏损的一期照样付不出去', async () => {
-    const ready = await readyProject('不动本钱')
+  it('亏损的一期，固定成本从项目账上的钱里付：账上有 100 万出资，房东的 8 万照付（DR-052）', async () => {
+    const ready = await readyProject('亏损月从账上付')
     await fundWith(ready.projectId, yuan(1_000_000))
     expect((await record(ready.projectId, ready.owner.cookie, ready.periodId, '0', '80000')).status).toBe(303)
     expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    // 钱够付，页面上没有警示。
+    const computed = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.owner.cookie)).text()
+    expect(computed).not.toContain('data-shortfall')
     await confirmAll(ready.projectId, ready.periodId, [ready.landlord, ready.investor])
 
-    const response = await settle(ready.projectId, ready.owner.cookie, ready.periodId)
-    expect(response.status).toBe(422)
-    const page = await response.text()
-    expect(page).toContain('还差 ¥80,000.00')
-    expect(page).toContain('不动各方的投入款')
-    // 两本台账分开显示：余额 100 万，全是投入款，经营收款结余是 0。
-    expect(page).toContain(`data-balance="${yuan(1_000_000)}"`)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    const page = await (await getPage(env, `/p/${ready.projectId}/settlement`, ready.owner.cookie)).text()
+    // 余额 92 万；投入款 100 万；经营这一边是负 8 万——亏掉的那部分看得见。
+    expect(page).toContain(`data-balance="${yuan(920_000)}"`)
     expect(page).toContain(`data-invested="${yuan(1_000_000)}"`)
-    expect(page).toContain('data-operating="0"')
+    expect(page).toContain(`data-operating="${-yuan(80_000)}"`)
+    expect(page).toContain('是负数：经营亏掉了一部分投入款')
+    // 这一期归股东的结果是负 8 万，记在这一期上。
+    const period = await database
+      .prepare(`SELECT distributable_cents, to_equity_cents FROM settlement_periods WHERE id = ?`)
+      .bind(ready.periodId)
+      .first<{ distributable_cents: number; to_equity_cents: number }>()
+    expect(period).toEqual({ distributable_cents: 0, to_equity_cents: -yuan(80_000) })
   })
 
   it('上一期有结余时，亏损的一期付得出去，付的是结余', async () => {
@@ -1226,15 +1574,17 @@ describe('账上的钱够不够付（DR-050）', () => {
       category: 'capital',
       reward: 'residual',
       weight: 1,
-      priority: 20
+      priority: 20,
+      shareTotalUnits: 2
     })
-    // 第三个角色没有人承担：它那一份没人领，留在项目账户里。
+    // 第三个角色没有人承担：收入分成一共 2 份，只认掉 1 份，没认掉的那一份不分，留在项目里。
     await addRole(projectId, {
       name: '预留',
       category: 'capital',
       reward: 'residual',
       weight: 1,
-      priority: 20
+      priority: 20,
+      shareTotalUnits: 2
     })
     const landlord = await onboardedPerson('有结余的房东')
     await invite(projectId, owner.cookie, landlord.cookie)
@@ -1243,7 +1593,8 @@ describe('账上的钱够不够付（DR-050）', () => {
     await invite(projectId, owner.cookie, investor.cookie)
     await assign(projectId, owner.cookie, investorRole, investor.subjectId)
 
-    // 第一期：收入 30 万、成本 10 万。房东 8 万，投资人 10 万，没人领的 10 万留在账上，项目外支出 2 万。
+    // 第一期：收入 30 万、成本 10 万。房东 8 万，项目外支出 2 万；可分配收入 20 万，
+    // 投资人认了一半的收入分成，拿 10 万；另外 10 万归股东，留在账上。
     expect((await openPeriod(projectId, owner.cookie, '第一期')).status).toBe(303)
     const first = await currentPeriod(projectId)
     expect((await record(projectId, owner.cookie, first, '300000', '100000')).status).toBe(303)
@@ -1377,7 +1728,7 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
   async function plan(
     ready: Ready,
     lines: [string, string, string][],
-    options: { note?: string; usesCapital?: boolean; cookie?: string; periodId?: string } = {}
+    options: { note?: string; cookie?: string; periodId?: string } = {}
   ): Promise<Response> {
     const fields: Record<string, string> = {
       periodId: options.periodId ?? ready.periodId,
@@ -1387,9 +1738,6 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     for (const [id, pay, rest] of lines) {
       fields[`pay_${id}`] = pay
       fields[`rest_${id}`] = rest
-    }
-    if (options.usesCapital === true) {
-      fields['usesCapital'] = 'on'
     }
     return await postForm(
       env,
@@ -1457,7 +1805,7 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     expect(page).toContain(`data-shortfall="${yuan(30_000)}"`)
     expect(page).toContain('这一期的钱不够付，还差 30000 元。')
     expect(page).toContain('平台不替各方决定谁少拿')
-    // 成本段的房东排第 1 顺位，分剩下的投资人排第 2。
+    // 成本段的房东排第 1 顺位；没有债权时，收入分成的投资人排在它后面。
     expect(page).toContain('data-rank="1"')
     expect(page).toContain('data-rank="2"')
     // 照顺序付的话：房东拿得到 5 万，投资人拿不到。只是参考。
@@ -1588,7 +1936,7 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     expect(blocked.status).toBe(422)
     expect(await blocked.text()).toContain('还有 1 笔欠款没有补付')
 
-    // 下一期：收入 30 万、成本 10 万，利润 20 万。先补 3 万欠款，剩 17 万才分。
+    // 下一期：收入 30 万、成本 10 万，经营结余 20 万。先补 3 万欠款，可分配收入是 17 万。
     const second = await nextPeriod(ready, '2027 年 4 月', '300000', '100000')
     const repay = await database
       .prepare(`SELECT repay_cents FROM settlement_periods WHERE id = ?`)
@@ -1597,7 +1945,7 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     expect(repay?.repay_cents).toBe(yuan(30_000))
     const computed = await settlementPage(ready.projectId, ready.owner.cookie)
     expect(computed).toContain(`data-money="${yuan(170_000)}"`)
-    expect(computed).toContain('再减去先补掉的欠款')
+    expect(computed).toContain('经营结余减去以前的欠款和这一期该还的债务')
     expect(computed).not.toContain('data-shortfall')
 
     await confirmBoth(ready, second)
@@ -1767,56 +2115,6 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     const tooEarly = await plan(collecting, [])
     expect(tooEarly.status).toBe(422)
     expect(await tooEarly.text()).toContain('这一期现在不在确认中')
-  })
-
-  it('各方约定动用投入款：默认不动，方案里写明了、每一方都确认了才动', async () => {
-    const ready = await readyProject('约定动用投入款')
-    await database
-      .prepare(
-        `INSERT INTO ledger_entries
-           (id, project_id, direction, kind, nature, amount_cents, summary, occurred_at, created_by_account_id)
-         SELECT 'capital-' || p.id, p.id, 'in', 'contribution', 'investment', ?, '出资到位', '2027-01-01T00:00:00.000Z',
-                p.created_by_account_id
-           FROM projects AS p WHERE p.id = ?`
-      )
-      .bind(yuan(1_000_000), ready.projectId)
-      .run()
-    expect((await record(ready.projectId, ready.owner.cookie, ready.periodId, '0', '80000')).status).toBe(303)
-    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
-    expect(await settlementPage(ready.projectId, ready.owner.cookie)).toContain(
-      `data-shortfall="${yuan(80_000)}"`
-    )
-
-    const landlordPayout = await payoutOf(ready.periodId, ready.landlord.subjectId)
-    const investorPayout = await payoutOf(ready.periodId, ready.investor.subjectId)
-    const planned = await plan(
-      ready,
-      [
-        [landlordPayout, '80000', 'deferred'],
-        [investorPayout, '0', 'deferred']
-      ],
-      { note: '淡季没有收入，各方同意租金先从投入款里付。', usesCapital: true }
-    )
-    expect(planned.status).toBe(303)
-    // 付足了的那一行，「没付的那部分」不起作用。
-    const line = await database
-      .prepare(`SELECT pay_cents, rest FROM payout_lines WHERE id = ?`)
-      .bind(landlordPayout)
-      .first<{ pay_cents: number; rest: string | null }>()
-    expect(line).toEqual({ pay_cents: yuan(80_000), rest: null })
-    const withPlan = await settlementPage(ready.projectId, ready.investor.cookie)
-    expect(withPlan).toContain('各方约定这一期动用投入款来付')
-    expect(withPlan).not.toContain('data-shortfall')
-
-    await confirmBoth(ready, ready.periodId)
-    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
-    const page = await settlementPage(ready.projectId, ready.owner.cookie)
-    expect(page).toContain(`data-balance="${yuan(920_000)}"`)
-    expect(page).toContain(`data-invested="${yuan(1_000_000)}"`)
-    expect(page).toContain(`data-operating="${-yuan(80_000)}"`)
-    expect(page).toContain('是负数：各方约定动用过投入款')
-    expect(page).toContain('各方约定这一期动用了投入款')
-    expect(await debtOf(ready.projectId)).toBeNull()
   })
 
   it('本人这一期不要了：不记欠款，那部分也不再算应得；方案录了还能改', async () => {

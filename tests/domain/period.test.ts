@@ -292,7 +292,9 @@ describe('三类都有：成本 → 债权 → 收入分成 → 股东', () => {
   })
 
   it('以前欠着没付的费用、没还上的债务，同样排在收入分成之前', () => {
-    // 旧欠费用 3 万 + 旧欠债务 2 万 + 本期利息 1 万 = 6 万。可分配收入 14 万，收入分成 2.8 万，归股东 11.2 万。
+    // 旧欠费用 3 万 + 旧欠债务 2 万 + 本期利息 1 万 = 6 万。可分配收入 14 万，收入分成 2.8 万。
+    // 归股东 = 经营结余 20 万 − 本期利息 1 万 − 收入分成 2.8 万 = 16.2 万：
+    // 旧欠的 5 万在它发生的那一期已经记在股东头上了，这一期不再扣第二次。
     const result = computeCapitalPeriod(
       full({ costArrearsCents: yuan(30_000), debtArrearsCents: yuan(20_000) })
     )
@@ -300,12 +302,12 @@ describe('三类都有：成本 → 债权 → 收入分成 → 股东', () => {
       seniorCents: yuan(60_000),
       distributableCents: yuan(140_000),
       shareCents: yuan(28_000),
-      toEquityCents: yuan(112_000),
+      toEquityCents: yuan(162_000),
       neededCents: yuan(160_000)
     })
     expect(brief(result).slice(2)).toEqual([
-      ['p-a', 'share', yuan(16_800), yuan(67_200), 3],
-      ['p-b', 'share', yuan(11_200), yuan(44_800), 3]
+      ['p-a', 'share', yuan(16_800), yuan(97_200), 3],
+      ['p-b', 'share', yuan(11_200), yuan(64_800), 3]
     ])
   })
 
@@ -566,8 +568,8 @@ describe('随便什么数，几条关系都成立', () => {
       expect(sum((line) => (line.claim === 'cost' ? line.amountCents : 0))).toBe(result.costStageCents)
       expect(result.costStageCents + result.expenseCents).toBe(result.costCents)
       expect(result.shareCents).toBeLessThanOrEqual(result.distributableCents)
-      // 一期的钱只有四个去处：成本、排在前面的旧欠和债务、收入分成、归股东。
-      expect(result.costCents + result.seniorCents + result.shareCents + result.toEquityCents).toBe(
+      // 这一期的收入只有四个去处：成本、本期应还的债务、收入分成、归股东。
+      expect(result.costCents + result.debtDueCents + result.shareCents + result.toEquityCents).toBe(
         input.revenueCents
       )
       for (const line of result.lines) {

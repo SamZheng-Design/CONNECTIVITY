@@ -17,7 +17,7 @@
  *      当事人就永远等不到提醒，而系统里看着一切正常。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { insertRoleStatement } from '../../../src/features/model/repo'
+import { insertRoleStatement, setShareTermsStatement } from '../../../src/features/model/repo'
 import { sampleIdNumber } from '../../../src/features/verification/samples'
 import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
@@ -92,6 +92,10 @@ async function addRole(
     amountCents?: number
     weight?: number
     priority?: number
+    /** 收入分成合计分可分配收入的千分之几。不给就是 1000。 */
+    sharePerMille?: number
+    /** 收入分成的总份数。不给就是 1。 */
+    shareTotalUnits?: number
   }
 ): Promise<string> {
   await database.batch([
@@ -111,9 +115,21 @@ async function addRole(
       origin: 'added',
       position: 0,
       lends: false,
-      shareUnits: 0,
-      equityUnits: 0
-    })
+      // 分钱的角色只按投资权益拿钱（DR-059）：这里的投资人一份带 1 份收入分成和 1 股。
+      shareUnits: input.reward === 'residual' ? 1 : 0,
+      equityUnits: input.reward === 'residual' ? 1 : 0
+    }),
+    // 收入分成定成可分配收入的 100%，总份数照这个项目里认掉的份数给。
+    ...(input.reward === 'residual'
+      ? [
+          setShareTermsStatement(
+            database,
+            projectId,
+            { perMille: input.sharePerMille ?? 1000, totalUnits: input.shareTotalUnits ?? 1 },
+            new Date().toISOString()
+          )
+        ]
+      : [])
   ])
   const row = await database
     .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = ?`)

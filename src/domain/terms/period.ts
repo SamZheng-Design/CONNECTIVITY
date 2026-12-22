@@ -2,8 +2,7 @@
  * 一期的分账单：把经营成本和三类投资权益合在一起，算出这一期每一行参与该拿什么
  * （docs/PRE-SETTING.md 第 4.5 节；docs/WORKFLOW.md DR-052 到 DR-060）。
  *
- * 纯计算。不碰数据库、不碰界面。**现在还没有接进结算**——结算用的仍是 participation.ts 的旧算法。
- * 这一份先把「切换之后一期怎么算」算对、测对，接进去是下一步的事。
+ * 纯计算。不碰数据库、不碰界面。结算（src/features/settlement）核算一期用的就是这一份。
  *
  * 一个角色的钱只有一种算法（DR-059）：
  *
@@ -120,7 +119,7 @@ export type PeriodResult = {
   distributableCents: number
   /** 收入分成合计。 */
   shareCents: number
-  /** 本期归股东的结果。亏了是负数。等于各行 equityCents 之和。 */
+  /** 本期归股东的结果 = 经营结余 − 本期应还的债务 − 收入分成。亏了是负数。等于各行 equityCents 之和。 */
   toEquityCents: number
   /** 期末的留存，照「该付的都付了」算。 */
   retainedAfterCents: number
@@ -270,9 +269,12 @@ export function computeCapitalPeriod(input: PeriodInput): PeriodResult {
     retainedCents: input.retainedCents,
     share: holdings.share
   })
+  // 旧欠在它发生的那一期已经记在股东头上了（那一期的成本和债务是照全额算的），
+  // 补它的这一期不再扣第二次。它只影响可分配收入：旧欠排在收入分成之前。
+  const toEquityCents = settled.toEquityCents + input.costArrearsCents + input.debtArrearsCents
   const equityTotal = holdings.equity.reduce((sum, holder) => sum + holder.units, 0)
   const equityShares = splitByWeights(
-    settled.toEquityCents,
+    toEquityCents,
     holdings.equity.map((holder) => holder.units)
   )
 
@@ -372,7 +374,7 @@ export function computeCapitalPeriod(input: PeriodInput): PeriodResult {
     seniorCents: settled.seniorCents,
     distributableCents: settled.distributableCents,
     shareCents: settled.shareCents,
-    toEquityCents: settled.toEquityCents,
+    toEquityCents,
     retainedAfterCents: settled.retainedAfterCents,
     neededCents: settled.neededCents,
     availableCents: settled.availableCents,

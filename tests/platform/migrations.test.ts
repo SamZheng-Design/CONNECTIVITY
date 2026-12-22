@@ -191,6 +191,7 @@ describe('迁移建出来的表', () => {
       'participation_project_must_be_live',
       'participation_role_must_match_project',
       'payout_amount_frozen',
+      'payout_claim_frozen',
       'payout_lines_no_delete',
       'payout_paid_is_final',
       'payout_period_must_match_project',

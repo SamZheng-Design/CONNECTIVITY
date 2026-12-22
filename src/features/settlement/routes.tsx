@@ -312,6 +312,7 @@ settlementRoutes.post(PROJECT_PATHS.computePeriod(':projectId'), async (context)
   // 和当初签约时是同一份——不另存一份，也就不会漂移。
   const { model, participations } = await getModelWithParticipations(context.env.DB, projectId)
   const basis: SettlementBasis = {
+    classes: { debt: model.capital.debt, share: model.capital.share },
     roles: model.roles.map((role) => ({
       id: role.id,
       name: role.name,
@@ -321,14 +322,17 @@ settlementRoutes.post(PROJECT_PATHS.computePeriod(':projectId'), async (context)
       perMille: role.perMille ?? undefined,
       base: role.base ?? undefined,
       weight: role.weight ?? undefined,
-      priority: role.priority
+      priority: role.priority,
+      lends: role.lends,
+      shareUnits: role.shareUnits,
+      equityUnits: role.equityUnits
     })),
     participations: participations.map((item) => ({
+      id: item.id,
       roleId: item.roleId,
       subjectId: item.subjectId,
       subjectName: item.subjectName,
-      units: item.units,
-      participationId: item.id
+      units: item.units
     }))
   }
 
@@ -340,6 +344,12 @@ settlementRoutes.post(PROJECT_PATHS.computePeriod(':projectId'), async (context)
     basis,
     operationOf(context)
   )
+  if (result.status === 'not_ready') {
+    return await renderSettlement(context, opened.project, {
+      notice: { ...SETTLEMENT_FAILURES.not_ready, text: result.text },
+      status: UNPROCESSABLE
+    })
+  }
   if (result.status !== 'done') {
     return await renderSettlement(context, opened.project, {
       notice: SETTLEMENT_FAILURES[result.status],
@@ -505,7 +515,7 @@ settlementRoutes.post(PROJECT_PATHS.planPeriod(':projectId'), async (context) =>
     context.env.DB,
     opened.viewer,
     projectId,
-    { periodId: periodId.value, note: note.value, usesCapital: form('usesCapital') === 'on', lines },
+    { periodId: periodId.value, note: note.value, lines },
     operationOf(context)
   )
   if (result.status === 'plan_invalid') {
