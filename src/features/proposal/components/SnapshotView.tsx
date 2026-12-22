@@ -11,6 +11,7 @@ import { Notice } from '../../../design/ui/Notice'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
+import { formatMoney } from '../../../design/format/money'
 import { Tag } from '../../../design/ui/Tag'
 import type { ProposalSnapshot } from '../service'
 
@@ -22,6 +23,8 @@ type LineRow = {
   roleName: string
   stageLabel: string
   rewardLabel: string
+  /** 这一项的钱怎么来的。 */
+  basis: string
   totalCents: number
   partyText: string
 }
@@ -29,8 +32,17 @@ type LineRow = {
 const LINE_COLUMNS: TableColumn<LineRow>[] = [
   { key: 'role', header: '角色', cell: (row) => <span class="text-ink">{row.roleName}</span> },
   { key: 'stage', header: '哪一段', cell: (row) => <Tag variant="soft">{row.stageLabel}</Tag> },
-  { key: 'reward', header: '怎么拿', cell: (row) => <Tag>{row.rewardLabel}</Tag> },
-  { key: 'total', header: '这一项多少', align: 'right', cell: (row) => <Money cents={row.totalCents} /> },
+  {
+    key: 'reward',
+    header: '怎么拿',
+    cell: (row) => (
+      <>
+        <Tag>{row.rewardLabel}</Tag>
+        <p class="mt-1.5 text-xs leading-relaxed text-ink-soft">{row.basis}</p>
+      </>
+    )
+  },
+  { key: 'total', header: '这一期付多少', align: 'right', cell: (row) => <Money cents={row.totalCents} /> },
   {
     key: 'parties',
     header: '由谁分',
@@ -59,13 +71,19 @@ export function SnapshotView(props: SnapshotViewProps) {
     roleName: line.roleName,
     stageLabel: line.stageLabel,
     rewardLabel: line.rewardLabel,
+    basis: line.basis,
     totalCents: line.totalCents,
     partyText:
       line.parties.length === 0
         ? '还没有人承担'
         : line.parties
-            .map((party) =>
-              line.parties.length === 1 ? party.subjectName : `${party.subjectName} ${party.units} 份`
+            .map(
+              (party) =>
+                (line.parties.length === 1 ? party.subjectName : `${party.subjectName} ${party.units} 份`) +
+                // 持股的那一方：归股东的结果里对应多少。这笔钱不付，留在项目里。
+                (party.equityCents === null
+                  ? ''
+                  : `（持股对应 ${formatMoney(party.equityCents)}，留在项目里）`)
             )
             .join('、')
   }))
@@ -95,7 +113,7 @@ export function SnapshotView(props: SnapshotViewProps) {
             <Stat
               label="可分配现金"
               value={<Money cents={snapshot.account.distributableCents} compact />}
-              note="再扣掉一次性投入。真正拿去分的是这个数。"
+              note="再扣掉一次性投入：这门生意的现金净额。各方怎么分，看下面那一本账。"
             />
           </StatGroup>
         </div>
@@ -143,6 +161,20 @@ export function SnapshotView(props: SnapshotViewProps) {
             emptyText="这一版没有角色。"
           />
         </div>
+        {snapshot.capital !== null && (
+          <p
+            class="mt-3 text-xs leading-relaxed text-ink-mute"
+            data-snapshot-share={snapshot.capital.shareCents}
+            data-snapshot-equity={snapshot.capital.toEquityCents}
+          >
+            照这一版的经营账，可分配收入是{' '}
+            <Money cents={snapshot.capital.distributableCents} size="sm" muted />
+            。收入分成全部认满时合计分出 <Money cents={snapshot.capital.shareCents} size="sm" muted />
+            ；剩下的 <Money cents={snapshot.capital.toEquityCents} size="sm" muted />{' '}
+            归股东，留在项目里，不在当期付。借款的本息以实际到位的本金为准，这里不计。
+            每一期结算用的是同一个算法，只是换成当期实际的收入和成本。
+          </p>
+        )}
       </div>
     </div>
   )

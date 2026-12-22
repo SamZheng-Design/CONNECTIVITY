@@ -1,8 +1,7 @@
 /**
  * 一个角色的一份带着哪几种投资权益，以及由此算出每一类里谁持有多少（DR-055）。
  *
- * 纯计算。不碰数据库、不碰界面。**现在还没有接进结算**——
- * 项目和模板上已经可以录这几项（迁移 0024、0025），但分钱用的还是旧算法。
+ * 纯计算。不碰数据库、不碰界面。结算和试算都照这里算出来的持有情况分钱（period.ts）。
  *
  * 三类权益是可选的，而且可以合在一份投资里（docs/PRE-SETTING.md 第 4.5 节）：
  *
@@ -17,7 +16,7 @@
  * 它们拿的必然是同一组条款下的份额，没有地方给其中一个单开条件（R1）。
  * 股权没有条款：每一股都一样。
  */
-import { debtSchedule } from './capital'
+import { REPAYMENT_METHOD_LABELS, debtSchedule } from './capital'
 import type { DebtTerms, Holding, ShareClass } from './capital'
 
 /** 项目一级的两组条款。没有哪一类，那一项就是 null。 */
@@ -76,6 +75,27 @@ export function rightsLabel(rights: Pick<RoleRights, 'lends' | 'shareUnits' | 'e
     parts.push(`${rights.equityUnits} 股`)
   }
   return parts.length === 0 ? '不带投资权益' : `每一份带 ${parts.join('、')}`
+}
+
+/**
+ * 一个角色的一份带着什么、照什么条款，写成一句完整的话。各方、方案、合约、募资页上说的是同一句。
+ * 那一类的条款还没定时，只说带着什么。
+ */
+export function seatLabel(
+  classes: CapitalClasses,
+  rights: Pick<RoleRights, 'lends' | 'shareUnits' | 'equityUnits'>
+): string {
+  const label = rightsLabel(rights)
+  if (rights.lends) {
+    const debt = classes.debt
+    return debt === null
+      ? label
+      : `借款：年利率 ${debt.annualRateBp / 100}%，分 ${debt.periods} 期，${REPAYMENT_METHOD_LABELS[debt.method]}`
+  }
+  const share = classes.share
+  return rights.shareUnits === 0 || share === null
+    ? label
+    : `${label}；收入分成全部认满时合计分可分配收入的 ${share.perMille / 10}%，共 ${share.totalUnits} 份`
 }
 
 function requireWhole(name: string, value: number): void {

@@ -10,13 +10,13 @@
  */
 import { calculateAccount } from '../../domain/model'
 import type { Account, AccountParameter, ParameterFlow, Quantities } from '../../domain/model'
-import { calculateParticipation, rightsBlockers } from '../../domain/terms'
+import { previewPeriod } from '../../domain/terms'
 import type {
   DebtTerms,
-  Participation,
-  Participation_Account,
+  PeriodPreview,
+  PeriodRole,
+  PreviewParticipation,
   RewardKind,
-  RoleTerms,
   SettlementStage
 } from '../../domain/terms'
 import { newId } from '../../platform/crypto'
@@ -121,8 +121,7 @@ export type RoleItemView = {
 /**
  * 这个项目的三类投资权益：债权和收入分成各一组条款，以及权益结构还差什么。
  *
- * **每一期的结算照它算**（DR-059）：分配段的角色只按这里的债权、收入分成、股权拿钱。
- * 这一页的试算（「各项怎么分」）分配段用的还是角色上原来的收益形式，后面一步再改。
+ * **试算和每一期的结算都照它算**（DR-059）：分配段的角色只按这里的债权、收入分成、股权拿钱。
  */
 export type CapitalView = {
   /** 债权的条款。这个项目没有债权这一类时为 null。 */
@@ -140,8 +139,11 @@ export type ModelView = {
   roles: RoleItemView[]
   /** 经营账：这门生意本身赚不赚钱。 */
   account: Account
-  /** 参与账：各方分多少。引用上面那份经营账（R4）。 */
-  participation: Participation_Account
+  /**
+   * 参与账：各方分多少。引用上面那份经营账（R4）。
+   * 和每一期的结算是同一段算法（src/domain/terms/period.ts），只是喂进去的是计划的收入和成本。
+   */
+  participation: PeriodPreview
   /** 三类投资权益：条款，以及结构还差什么。 */
   capital: CapitalView
   /** 有没有标着「待补」的参数。有的话页面上要提醒。 */
@@ -182,8 +184,8 @@ function toAccountParameter(row: ParameterRow): AccountParameter {
   }
 }
 
-/** 把角色的行整理成引擎要的形状。 */
-function toRoleTerms(row: RoleRow): RoleTerms {
+/** 把角色的行整理成引擎要的形状：条款，加上一份带着什么投资权益。 */
+function toPeriodRole(row: RoleRow): PeriodRole {
   return {
     id: row.id,
     name: row.name,
@@ -193,7 +195,10 @@ function toRoleTerms(row: RoleRow): RoleTerms {
     perMille: row.per_mille ?? undefined,
     base: row.base ?? undefined,
     weight: row.weight ?? undefined,
-    priority: row.priority
+    priority: row.priority,
+    lends: row.lends === 1,
+    shareUnits: row.share_units,
+    equityUnits: row.equity_units
   }
 }
 
@@ -218,7 +223,7 @@ export async function getModel(
   options: {
     versionId?: string
     periodCount?: number
-    participations?: readonly Participation[]
+    participations?: readonly PreviewParticipation[]
   } = {}
 ): Promise<ModelView> {
   const [quantityRows, parameterRows, roleRows, termsRow] = await Promise.all([
@@ -236,14 +241,14 @@ export async function getModel(
     periodCount: options.periodCount
   })
 
-  const participation = calculateParticipation({
-    basis: {
-      versionId: options.versionId ?? `live:${projectId}`,
-      revenueCents: account.revenueCents,
-      profitCents: account.profitCents,
-      distributableCents: account.distributableCents
-    },
-    roles: roleRows.map(toRoleTerms),
+  // 试算和结算是同一段算法：成本段照各角色的条款，分配段只按债权、收入分成、股权（DR-059）。
+  // 喂进去的是经营账的收入和成本——和结算时录的那两个数是同一个口径。
+  const participation = previewPeriod({
+    versionId: options.versionId ?? `live:${projectId}`,
+    revenueCents: account.revenueCents,
+    costCents: account.costCents,
+    classes,
+    roles: roleRows.map(toPeriodRole),
     // 一个主体兼几个角色就有几条，各自分开算（R3）；
     // 同一个角色由几方分担时按份数线性换算（R2）。
     participations: options.participations ?? []
@@ -299,19 +304,8 @@ export async function getModel(
     }),
     account,
     participation,
-    capital: {
-      ...classes,
-      blockers: rightsBlockers(
-        classes,
-        roleRows.map((row) => ({
-          roleId: row.id,
-          roleName: row.name,
-          lends: row.lends === 1,
-          shareUnits: row.share_units,
-          equityUnits: row.equity_units
-        }))
-      )
-    },
+    // 「还差什么」和试算、结算查的是同一份清单：这里说不差，结算就不会说差。
+    capital: { ...classes, blockers: participation.blockers },
     hasPending: parameterRows.some((row) => row.source === 'todo')
   }
 }
@@ -760,7 +754,7 @@ export async function getProjectModel(
     canView: boolean
     canEdit: boolean
     templateVersionId: string | null
-    participations?: readonly Participation[]
+    participations?: readonly PreviewParticipation[]
   }
 ): Promise<ProjectModelView | null> {
   if (!access.canView) {

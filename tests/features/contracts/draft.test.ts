@@ -25,8 +25,11 @@ function soloLine(): Line {
     roleName: '房租',
     stageLabel: '成本段',
     rewardLabel: '固定金额',
+    basis: '每期固定 8 万',
     totalCents: yuan(80_000),
-    parties: [{ subjectId: 's-1', subjectName: '建邺物业', units: 1, amountCents: yuan(80_000) }]
+    parties: [
+      { subjectId: 's-1', subjectName: '建邺物业', units: 1, amountCents: yuan(80_000), equityCents: null }
+    ]
   }
 }
 
@@ -37,10 +40,26 @@ function sharedLine(): Line {
     roleName: '房租',
     stageLabel: '成本段',
     rewardLabel: '固定金额',
+    basis: '每期固定 8 万',
     totalCents: yuan(80_000),
     parties: [
-      { subjectId: 's-1', subjectName: '房东老张', units: 6, amountCents: yuan(48_000) },
-      { subjectId: 's-2', subjectName: '房东老李', units: 4, amountCents: yuan(32_000) }
+      { subjectId: 's-1', subjectName: '房东老张', units: 6, amountCents: yuan(48_000), equityCents: null },
+      { subjectId: 's-2', subjectName: '房东老李', units: 4, amountCents: yuan(32_000), equityCents: null }
+    ]
+  }
+}
+
+/** 分配段的一项：一方只持股，这一期不付，按持股对应 7 万。 */
+function equityLine(): Line {
+  return {
+    roleId: 'r-2',
+    roleName: '发起方',
+    stageLabel: '分配段',
+    rewardLabel: '股权',
+    basis: '持 1 股（共 1 股）：这一期不付，归股东的钱留在项目里',
+    totalCents: 0,
+    parties: [
+      { subjectId: 's-3', subjectName: '发起人', units: 1, amountCents: 0, equityCents: yuan(70_000) }
     ]
   }
 }
@@ -116,6 +135,38 @@ describe('合约正文写清这一份是什么', () => {
     expect(li).toContain('乙方：房东老李')
     expect(li).toContain('乙方占 4 份')
     expect(li).toContain('¥32,000.00')
+  })
+})
+
+describe('这一项的钱怎么算，和每一期结算写的是同一句', () => {
+  it('写明计算依据；不持股的一方没有「乙方持股」那一句', () => {
+    const line = soloLine()
+    const text = draftContract({
+      projectName: '建邺网球中心',
+      version: 1,
+      subjectName: '建邺物业',
+      line,
+      party: line.parties[0]!
+    })
+    expect(text).toContain('计算依据：每期固定 8 万。')
+    expect(text).not.toContain('乙方持股')
+    expect(text).toContain('金额（乙方本项，每期应付）：¥80,000.00')
+  })
+
+  it('只持股的一方：每期应付是 0，但写明按持股对应多少、这笔钱留在项目里', () => {
+    const line = equityLine()
+    const text = draftContract({
+      projectName: '建邺网球中心',
+      version: 1,
+      subjectName: '发起人',
+      line,
+      party: line.parties[0]!
+    })
+    expect(text).toContain('收益形式为股权')
+    expect(text).toContain('计算依据：持 1 股（共 1 股）：这一期不付，归股东的钱留在项目里。')
+    expect(text).toContain('按乙方的持股对应 ¥70,000.00')
+    expect(text).toContain('留在项目里，不在当期支付')
+    expect(text).toContain('金额（乙方本项，每期应付）：¥0.00')
   })
 })
 

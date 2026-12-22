@@ -52,6 +52,18 @@ function shareText(input: DraftInput): string {
 }
 
 /**
+ * 持股的那一方多一句：归股东的钱按他的持股对应多少、这笔钱不在当期支付。
+ * 不写的话，只持股的一方看到的是「金额 0」，看不出自己签的是什么。
+ */
+function equityText(input: DraftInput): string {
+  const cents = input.party.equityCents
+  return cents === null
+    ? ''
+    : `乙方持股：照本版方案的经营账，每期归股东的结果里按乙方的持股对应 ${formatMoney(cents)}。` +
+        `这笔钱留在项目里，不在当期支付。`
+}
+
+/**
  * 写出一份合约的正文。
  *
  * 用的是「甲方 / 乙方」而不是具体名字开头，因为这份文字要能直接交给电子签机构；
@@ -67,12 +79,12 @@ export function draftContract(input: DraftInput): string {
     `乙方：${subjectName}`,
     '',
     `一、乙方在本项目中承担「${line.roleName}」。`,
-    `二、本项在${line.stageLabel}结算，收益形式为${line.rewardLabel}。`,
-    `三、${shareText(input)}`,
+    `二、本项在${line.stageLabel}结算，收益形式为${line.rewardLabel}。计算依据：${line.basis}。`,
+    `三、${shareText(input)}${equityText(input)}`,
     `四、本合约的经济条款取自方案 v${version}。甲乙双方如需变更金额、比例、期限或分配顺序，` +
       `须由发起方出具新的方案版本并经各方重新确认，再据此重新签约；不在本合约上直接改动。`,
     `五、本合约一经签署即告生效。签署之后任何一方不得单方面变更或撤销，` + `变更须取得项目约定的授权。`,
     '',
-    `金额（乙方本项）：${formatMoney(party.amountCents)}`
+    `金额（乙方本项，每期应付）：${formatMoney(party.amountCents)}`
   ].join('\n')
 }

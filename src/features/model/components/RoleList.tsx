@@ -3,7 +3,7 @@
  *
  * 按结算的两段分开列：
  *   成本段   在算出可分配现金之前拿走：房东、教练、艺人。
- *   分配段   从可分配现金里分：投资人、发起方。
+ *   分配段   只按投资权益拿钱（债权、收入分成、股权）：投资人、发起方。
  *
  * 核心规则 R1：条款只存在于角色上。所以这张表里不出现任何人名——
  * 谁承担这个角色是另一件事（B07）。角色可以先于人存在，
@@ -55,7 +55,11 @@ const CATEGORY_LABELS: Record<RoleItemView['category'], string> = {
 
 const STAGES: { key: string; title: string; hint: string }[] = [
   { key: 'cost', title: '成本段', hint: '在算出可分配现金之前拿走。' },
-  { key: 'distribution', title: '分配段', hint: '从可分配现金里分。' }
+  {
+    key: 'distribution',
+    title: '分配段',
+    hint: '只按投资权益拿钱：债权、收入分成、股权，在下面「投资权益」里定。这里的收益形式和数不参与计算。'
+  }
 ]
 
 const CENTS_PER_YUAN = 100

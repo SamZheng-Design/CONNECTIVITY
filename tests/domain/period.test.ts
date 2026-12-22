@@ -11,8 +11,14 @@
  * 期望的数都是先手算的。
  */
 import { describe, expect, it } from 'vitest'
-import { computeCapitalPeriod, periodBlockers, splitDebtPayment } from '../../src/domain/terms'
-import type { CapitalClasses, PeriodInput, PeriodParticipation, PeriodRole } from '../../src/domain/terms'
+import { computeCapitalPeriod, periodBlockers, previewPeriod, splitDebtPayment } from '../../src/domain/terms'
+import type {
+  CapitalClasses,
+  PeriodInput,
+  PeriodParticipation,
+  PeriodPreview,
+  PeriodRole
+} from '../../src/domain/terms'
 
 /** 元换成分。 */
 function yuan(value: number): number {
@@ -581,6 +587,150 @@ describe('随便什么数，几条关系都成立', () => {
         expect(result.shareCents).toBe(0)
       }
     }
+  })
+})
+
+describe('试算和结算是同一段算法（DR-061）', () => {
+  /** 试算要的东西：一版经营账的收入和成本、条款、谁承担了哪个角色。 */
+  function preview(
+    fields: Partial<Parameters<typeof previewPeriod>[0]> = {},
+    parties: readonly PeriodParticipation[] = PLAIN_PARTIES
+  ): PeriodPreview {
+    return previewPeriod({
+      versionId: 'v-1',
+      revenueCents: yuan(300_000),
+      costCents: yuan(100_000),
+      classes: SHARE_ONLY,
+      roles: PLAIN_ROLES,
+      participations: parties.map(({ roleId, subjectId, subjectName, units }) => ({
+        roleId,
+        subjectId,
+        subjectName,
+        units
+      })),
+      ...fields
+    })
+  }
+
+  /** 试算的每一行：哪个角色、谁、凭什么、这一期付多少、持股对应多少。 */
+  function rows(result: PeriodPreview) {
+    return result.lines.map((line) => [
+      line.roleId,
+      line.subjectId,
+      line.claim,
+      line.amountCents,
+      line.equityCents
+    ])
+  }
+
+  it('人都到齐时，每一行的数和结算算出来的一分不差', () => {
+    // 经营结余 20 万。收入分成 4 万：甲 2.4 万，乙 1.6 万。归股东 16 万，20 股：甲 4.8 万，乙 3.2 万，发起方 8 万。
+    const result = preview()
+    expect(rows(result)).toEqual([
+      ['land', 's-land', 'cost', yuan(80_000), null],
+      ['inv', 's-a', 'share', yuan(24_000), yuan(48_000)],
+      ['inv', 's-b', 'share', yuan(16_000), yuan(32_000)],
+      ['spon', 's-spon', 'equity', 0, yuan(80_000)]
+    ])
+    const settled = computeCapitalPeriod(plain())
+    expect(result.lines.map((line) => [line.amountCents, line.equityCents, line.basis])).toEqual(
+      settled.lines.map((line) => [line.amountCents, line.equityCents, line.basis])
+    )
+    expect(result).toMatchObject({
+      basisVersionId: 'v-1',
+      unclaimedRoles: [],
+      costStageCents: yuan(80_000),
+      distributedCents: yuan(40_000),
+      blockers: [],
+      capital: {
+        distributableCents: settled.distributableCents,
+        shareCents: settled.shareCents,
+        toEquityCents: settled.toEquityCents
+      }
+    })
+  })
+
+  it('人还没到：成本角色的钱照条款算；分配段各有一行、付的数是 0；合计照认满算', () => {
+    const result = preview({}, [])
+    expect(rows(result)).toEqual([
+      ['land', null, 'cost', yuan(80_000), null],
+      ['inv', null, 'share', 0, null],
+      ['spon', null, 'equity', 0, null]
+    ])
+    expect(result.lines.map((line) => line.basis.endsWith('（还没有人承担）'))).toEqual([true, true, true])
+    expect(result.lines[1]?.basis).toBe(
+      '每一份带 1 份收入分成、1 股；收入分成全部认满时合计分可分配收入的 20%，共 10 份（还没有人承担）'
+    )
+    expect(result.lines[2]?.basis).toBe('每一份带 10 股（还没有人承担）')
+    expect(result).toMatchObject({
+      unclaimedRoles: ['房东', '投资人', '发起方'],
+      costStageCents: yuan(80_000),
+      distributedCents: 0,
+      blockers: [],
+      capital: { distributableCents: yuan(200_000), shareCents: yuan(40_000), toEquityCents: yuan(160_000) }
+    })
+  })
+
+  it('收入分成只认了一部分：各行照已经认掉的算，合计那一栏照认满算', () => {
+    // 只有甲的 6 份：分 2.4 万。归股东 17.6 万，16 股：甲 6.6 万，发起方 11 万。认满时是 4 万和 16 万。
+    const result = preview(
+      {},
+      PLAIN_PARTIES.filter((item) => item.id !== 'p-b')
+    )
+    expect(rows(result)).toEqual([
+      ['land', 's-land', 'cost', yuan(80_000), null],
+      ['inv', 's-a', 'share', yuan(24_000), yuan(66_000)],
+      ['spon', 's-spon', 'equity', 0, yuan(110_000)]
+    ])
+    expect(result.distributedCents).toBe(yuan(24_000))
+    expect(result.capital).toEqual({
+      distributableCents: yuan(200_000),
+      shareCents: yuan(40_000),
+      toEquityCents: yuan(160_000)
+    })
+  })
+
+  it('借款的角色：试算不知道实际到位多少本金，不计本息，并且写明', () => {
+    // 不扣利息：可分配收入 20 万。收入分成 4 万：甲 2.4 万，乙 1.6 万。归股东 16 万，10 股：甲 9.6 万，乙 6.4 万。
+    const result = preview({ classes: THREE_CLASSES, roles: FULL_ROLES }, FULL_PARTIES)
+    expect(rows(result)).toEqual([
+      ['land', 's-land', 'cost', yuan(80_000), null],
+      ['lend', 's-lend', 'debt', 0, null],
+      ['inv', 's-a', 'share', yuan(24_000), yuan(96_000)],
+      ['inv', 's-b', 'share', yuan(16_000), yuan(64_000)]
+    ])
+    expect(result.lines[1]?.basis).toBe(
+      '借款：年利率 12%，分 3 期，按期付息，到期还本；本金以实际到位的借款为准，试算不计本息'
+    )
+    // 出借人还没到时，同一句条款，标明还没有人承担。
+    const empty = preview({ classes: THREE_CLASSES, roles: FULL_ROLES }, [])
+    expect(empty.lines[1]).toMatchObject({
+      claim: 'debt',
+      subjectId: null,
+      amountCents: 0,
+      basis: '借款：年利率 12%，分 3 期，按期付息，到期还本（还没有人承担）'
+    })
+  })
+
+  it('投资权益没填齐：和结算报的是同一张单子；只算成本段，分配段不硬算，合计不给', () => {
+    const roles = [LANDLORD, role('inv', '投资人', { priority: 20 }), PLAIN_ROLES[2] as PeriodRole]
+    const result = preview({ roles })
+    expect(result.blockers).toEqual(periodBlockers(SHARE_ONLY, roles, PLAIN_PARTIES))
+    expect(result.blockers).toHaveLength(1)
+    expect(rows(result)).toEqual([
+      ['land', 's-land', 'cost', yuan(80_000), null],
+      ['inv', 's-a', null, 0, null],
+      ['inv', 's-b', null, 0, null],
+      ['spon', 's-spon', null, 0, null]
+    ])
+    expect(result.lines[1]?.basis).toBe('投资权益还没有填齐，这一项算不了')
+    expect(result).toMatchObject({ costStageCents: yuan(80_000), distributedCents: 0, capital: null })
+  })
+
+  it('持股的角色还没有人承担：结算算不了，试算照样算得出来', () => {
+    const parties = PLAIN_PARTIES.filter((item) => item.roleId === 'land')
+    expect(periodBlockers(SHARE_ONLY, PLAIN_ROLES, parties)).toHaveLength(1)
+    expect(preview({}, parties).blockers).toEqual([])
   })
 })
 

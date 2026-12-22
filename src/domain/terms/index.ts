@@ -46,7 +46,7 @@ export type {
   RepaymentMethod,
   ShareClass
 } from './capital'
-export { capitalHoldings, debtDue, rightsBlockers, rightsLabel } from './rights'
+export { capitalHoldings, debtDue, rightsBlockers, rightsLabel, seatLabel } from './rights'
 export type {
   CapitalClasses,
   CapitalHoldings,
@@ -55,12 +55,15 @@ export type {
   RightsParticipation,
   RoleRights
 } from './rights'
-export { computeCapitalPeriod, periodBlockers, splitDebtPayment } from './period'
+export { computeCapitalPeriod, periodBlockers, previewPeriod, splitDebtPayment } from './period'
 export type {
   PeriodClaim,
   PeriodInput,
   PeriodLine,
   PeriodParticipation,
+  PeriodPreview,
   PeriodResult,
-  PeriodRole
+  PeriodRole,
+  PreviewLine,
+  PreviewParticipation
 } from './period'

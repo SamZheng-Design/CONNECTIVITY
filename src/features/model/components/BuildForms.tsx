@@ -58,7 +58,7 @@ const STAGE_OPTIONS: RadioOption[] = [
   {
     value: SETTLEMENT_STAGES[1],
     label: '分配段',
-    description: '从可分配现金里分。投资人、发起方在这一段。'
+    description: '只按投资权益拿钱：债权、收入分成、股权，加完角色之后在「投资权益」里定。'
   }
 ]
 

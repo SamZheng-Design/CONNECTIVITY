@@ -65,6 +65,10 @@ export function OfferCard(props: OfferCardProps) {
             每份 <Money cents={offer.unitPriceCents} size="sm" /> · 起认 {offer.minUnits} 份 · 截止{' '}
             {offer.closesAt}
           </p>
+          {/* 认一份换到什么：出钱的人最先要看清的一句。 */}
+          <p class="mt-1.5 text-xs leading-relaxed text-ink-soft" data-offer-rights="true">
+            {offer.rights}
+          </p>
         </div>
         <div class="text-right">
           <p class="text-xs text-ink-mute">还剩</p>

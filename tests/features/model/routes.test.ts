@@ -1008,17 +1008,45 @@ describe('从零搭出一门全新的生意：不改一行代码', () => {
     expect(page).toContain('经营账')
     expect(page).toContain('参与账')
 
+    // 四、分配段的角色只按投资权益拿钱：定收入分成的条款，投资人带收入分成，主办方持股。
+    const roleId = async (name: string): Promise<string> =>
+      (
+        await database
+          .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = ?`)
+          .bind(projectId, name)
+          .first<{ id: string }>()
+      )?.id ?? ''
+    const steps: [string, Record<string, string>][] = [
+      ['capital/share', { sharePercent: '80', shareTotalUnits: '1' }],
+      ['roles/rights', { roleId: await roleId('投资人'), shareUnits: '1', equityUnits: '0' }],
+      ['roles/rights', { roleId: await roleId('主办方'), shareUnits: '0', equityUnits: '1' }]
+    ]
+    for (const [suffix, fields] of steps) {
+      expect((await postForm(env, `/p/${projectId}/model/${suffix}`, fields, cookie)).status).toBe(303)
+    }
+
     // 真正要守的那一条：两本账的数对得上。
     const model = await getModel(database, projectId)
     expect(model.account.revenueCents).toBe(6_000_000_000)
     expect(model.account.costCents).toBe(2_400_000_000)
     expect(model.account.distributableCents).toBe(3_600_000_000)
-    // 投资人拿可分配的 80%，主办方分剩下的 20%，合计不多不少（R7）。
+    // 手算：可分配收入 3600 万，收入分成认满时分 80% = 2880 万，剩下 720 万归股东，合计不多不少（R7）。
+    expect(model.participation.blockers).toEqual([])
+    expect(model.participation.capital).toEqual({
+      distributableCents: 3_600_000_000,
+      shareCents: 2_880_000_000,
+      toEquityCents: 720_000_000
+    })
+    // 人还没到：两项各有一行，标着带的是哪一类权益，这一期付的数是 0。
     const investor = model.participation.lines.find((line) => line.roleName === '投资人')
     const host = model.participation.lines.find((line) => line.roleName === '主办方')
-    expect(investor?.amountCents).toBe(2_880_000_000)
-    expect(host?.amountCents).toBe(720_000_000)
-    expect((investor?.amountCents ?? 0) + (host?.amountCents ?? 0)).toBe(model.account.distributableCents)
+    expect(investor).toMatchObject({ claim: 'share', subjectId: null, amountCents: 0 })
+    expect(host).toMatchObject({ claim: 'equity', subjectId: null, amountCents: 0 })
+
+    const after = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
+    expect(after).toContain('data-preview-share')
+    expect(after).toContain('data-preview-equity')
+    expect(after).not.toContain('data-preview-blocked')
   })
 })
 
@@ -1497,16 +1525,21 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
       .first<{ id: string; lends: number; share_units: number; equity_units: number }>()
   }
 
-  it('投资权益那一栏：写明结算还没照它算；没有人持股时说清差什么', async () => {
+  it('投资权益那一栏：写明试算和结算都照它算；权益没填齐时说清差什么，试算的分配段不硬算', async () => {
     const { cookie } = await verifiedPerson()
     const projectId = await concertProject(cookie, '看投资权益')
     const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
     expect(page).toContain('data-block="model/CapitalPanel"')
-    expect(page).toContain('每一期的结算照这里的条款算。')
+    expect(page).toContain('试算、方案、合约和每一期的结算，照的都是这里的条款。')
     expect(page).toContain('data-capital-debt="none"')
     expect(page).toContain('data-capital-share="none"')
-    expect(page).toContain('data-capital-blockers="1"')
+    // 和结算查的是同一张单子：没有人持股，加上分配段的两个角色（投资人、发起方）都不带权益。
+    expect(page).toContain('data-capital-blockers="3"')
     expect(page).toContain('还没有哪个角色持股：项目的资产和剩余利益没有归属。')
+    expect(page).toContain('「投资人」在分配段，但一份不带任何投资权益。')
+    expect(page).toContain('「发起方」在分配段，但一份不带任何投资权益。')
+    expect(page).toContain('data-preview-blocked="true"')
+    expect(page).not.toContain('data-preview-share')
     // 套用来的角色不按模板的收益形式猜权益。
     expect(await rightsOf(projectId, '投资人')).toMatchObject({ lends: 0, share_units: 0, equity_units: 0 })
   })
@@ -1534,6 +1567,18 @@ describe('套用之后能改能删：抄过来就是这个项目自己的（DR-0
     expect(rights.status).toBe(303)
     expect(rights.headers.get('location') ?? '').toContain('rights_set')
     expect(await rightsOf(projectId, '投资人')).toMatchObject({ lends: 0, share_units: 1, equity_units: 2 })
+    // 分配段的另一个角色（发起方）也要带权益，不然它拿不到钱，单子上会一直列着。
+    const sponsor = await rightsOf(projectId, '发起方')
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/roles/rights`,
+          { roleId: sponsor?.id ?? '', shareUnits: '0', equityUnits: '1' },
+          cookie
+        )
+      ).status
+    ).toBe(303)
 
     const page = await (await getPage(env, `/p/${projectId}/model`, cookie)).text()
     expect(page).toContain('data-capital-share="set"')

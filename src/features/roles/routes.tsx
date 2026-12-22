@@ -112,6 +112,7 @@ async function renderRoles(
         subjectKind: record.subjectKind,
         units: record.units,
         amountCents: line.amountCents,
+        equityCents: line.equityCents,
         note: record.note
       })
     }
@@ -120,9 +121,11 @@ async function renderRoles(
       roleName: role.name,
       stage: role.stage,
       reward: role.reward,
+      // 试算给每个角色至少一行，所以第一行必定在（DR-017）。
+      claim: (lines[0] as (typeof lines)[number]).claim,
       // 这一项总共多少：几方分担时是各方之和，没人承担时就是那一行占位的金额。
       totalCents: lines.reduce((sum, line) => sum + line.amountCents, 0),
-      basis: lines[0]?.basis ?? '',
+      basis: (lines[0] as (typeof lines)[number]).basis,
       parties
     }
   })
@@ -141,7 +144,12 @@ async function renderRoles(
   const mine = roles.flatMap((role) =>
     role.parties
       .filter((party) => mySubjectIds.includes(party.subjectId))
-      .map((party) => ({ roleName: role.roleName, amountCents: party.amountCents, units: party.units }))
+      .map((party) => ({
+        roleName: role.roleName,
+        amountCents: party.amountCents,
+        equityCents: party.equityCents,
+        units: party.units
+      }))
   )
 
   // 互评：同一个项目里共事过的人才评得了。只在走到分账之后才有意义，

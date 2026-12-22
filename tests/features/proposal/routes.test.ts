@@ -561,6 +561,78 @@ describe('快照里的内容显示得全', () => {
   })
 })
 
+describe('分配段照三类投资权益写进这一版（DR-061）', () => {
+  /** 加一个分配段的角色，每一份带 equityUnits 股。 */
+  async function addHolder(projectId: string, name: string, equityUnits: number): Promise<string> {
+    await database.batch([
+      insertRoleStatement(database, projectId, {
+        name,
+        category: 'coordination',
+        stage: 'distribution',
+        reward: 'residual',
+        amountCents: null,
+        perMille: null,
+        base: null,
+        weight: 1,
+        priority: 30,
+        contribution: '牵头',
+        benefit: '持股',
+        basis: '持股',
+        origin: 'added',
+        position: 1,
+        lends: false,
+        shareUnits: 0,
+        equityUnits
+      })
+    ])
+    const row = await database
+      .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = ?`)
+      .bind(projectId, name)
+      .first<{ id: string }>()
+    return row?.id ?? ''
+  }
+
+  it('持股的一方：这一期付 0，写明按持股对应多少、留在项目里；合计和结算是同一个算法', async () => {
+    const owner = await verifiedPerson('持股的发起人')
+    const projectId = await newProject(owner, '快照里的股东')
+    await addParameter(projectId, { label: '场地收入', flow: 'revenue', amountCents: yuan(200_000) })
+    await addRole(projectId, { name: '房租', amountCents: yuan(80_000), priority: 10 })
+    const holder = await addHolder(projectId, '发起方', 1)
+    const guest = await invite(projectId, owner, await verifiedPerson('股东老王'))
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/roles/participations`,
+          { roleId: holder, subjectId: guest, units: '1', note: '' },
+          owner
+        )
+      ).status
+    ).toBe(303)
+
+    expect((await publish(projectId, owner)).status).toBe(303)
+    const page = await (await getPage(env, `/p/${projectId}/proposal`, owner)).text()
+    // 手算：收入 20 万 − 房租 8 万 = 12 万。没有债务和收入分成，12 万全归股东，留在项目里。
+    expect(page).toContain('data-snapshot-share="0"')
+    expect(page).toContain(`data-snapshot-equity="${yuan(120_000)}"`)
+    expect(page).toContain('股东老王（持股对应 ¥120,000.00，留在项目里）')
+    expect(page).toContain('持 1 股（共 1 股）：这一期不付，归股东的钱留在项目里')
+  })
+
+  it('投资权益没填齐就发布：这一项写「投资权益待定」，不硬算，也不给合计', async () => {
+    const owner = await verifiedPerson('权益没填的发起人')
+    const projectId = await newProject(owner, '快照里权益待定')
+    await addParameter(projectId, { label: '场地收入', flow: 'revenue', amountCents: yuan(200_000) })
+    await addHolder(projectId, '发起方', 0)
+
+    expect((await publish(projectId, owner)).status).toBe(303)
+    const page = await (await getPage(env, `/p/${projectId}/proposal`, owner)).text()
+    expect(page).toContain('投资权益待定')
+    expect(page).toContain('投资权益还没有填齐，这一项算不了')
+    expect(page).not.toContain('data-snapshot-share')
+  })
+})
+
 describe('待补的参数带着窟窿发布时要让人看见（R10）', () => {
   it('这一版里有待补的参数，确认之前会被提醒', async () => {
     const owner = await verifiedPerson('带窟窿发布的人')

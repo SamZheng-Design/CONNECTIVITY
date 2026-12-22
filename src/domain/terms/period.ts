@@ -2,7 +2,8 @@
  * 一期的分账单：把经营成本和三类投资权益合在一起，算出这一期每一行参与该拿什么
  * （docs/PRE-SETTING.md 第 4.5 节；docs/WORKFLOW.md DR-052 到 DR-060）。
  *
- * 纯计算。不碰数据库、不碰界面。结算（src/features/settlement）核算一期用的就是这一份。
+ * 纯计算。不碰数据库、不碰界面。结算（src/features/settlement）核算一期用的就是这一份；
+ * 项目页·生意的试算、各方、方案快照、合约文本用的也是这一份（previewPeriod）。
  *
  * 一个角色的钱只有一种算法（DR-059）：
  *
@@ -24,7 +25,7 @@ import { splitByWeights } from '../model/split'
 import { REPAYMENT_METHOD_LABELS, settleCapitalPeriod } from './capital'
 import { calculateParticipation } from './participation'
 import type { RoleTerms } from './participation'
-import { capitalHoldings, debtDue, rightsBlockers } from './rights'
+import { capitalHoldings, debtDue, rightsBlockers, seatLabel } from './rights'
 import type { CapitalClasses } from './rights'
 
 /** 一个角色：它的条款，加上一份带着什么投资权益。 */
@@ -135,17 +136,28 @@ function percentOf(perMille: number): string {
   return `${perMille / 10}%`
 }
 
+/** 各行参与在某一类里一共持有多少份。 */
+function unitsOn(
+  roles: readonly PeriodRole[],
+  participations: readonly PeriodParticipation[],
+  pick: (role: PeriodRole) => number
+): number {
+  return participations.reduce((sum, item) => {
+    const role = roles.find((candidate) => candidate.id === item.roleId)
+    return sum + (role === undefined ? 0 : item.units * pick(role))
+  }, 0)
+}
+
 /**
- * 这个项目现在能不能照三类权益算一期。为空就是能算。
+ * 条款和份数说不说得通。**试算和结算都先过这一关。**
  *
- * 在权益结构本身说得通（rightsBlockers）之外，多查四条——都是「算得出来、但会有人该拿没拿到」的情况：
+ * 在权益结构本身说得通（rightsBlockers）之外，多查三条——都是「算得出来、但会有人该拿没拿到」的情况：
  *
  *   成本段的角色又是借款或者带收入分成：一个角色的钱只有一种算法。要两样都有，分成两个角色。
- *   分配段的角色一份什么权益都不带：切换之后它一分钱都拿不到，而且分账单上看不出少了它。
+ *   分配段的角色一份什么权益都不带：它一分钱都拿不到，而且分账单上看不出少了它。
  *   收入分成认掉的份数比总份数多。
- *   持股的角色还没有人承担：本期归股东的结果没有人对应，也没有人确认。
  */
-export function periodBlockers(
+function termsBlockers(
   classes: CapitalClasses,
   roles: readonly PeriodRole[],
   participations: readonly PeriodParticipation[]
@@ -173,21 +185,33 @@ export function periodBlockers(
     }
   }
 
-  const unitsOn = (pick: (role: PeriodRole) => number): number =>
-    participations.reduce((sum, item) => {
-      const role = roles.find((candidate) => candidate.id === item.roleId)
-      return sum + (role === undefined ? 0 : item.units * pick(role))
-    }, 0)
-
   if (classes.share !== null) {
-    const subscribed = unitsOn((role) => role.shareUnits)
+    const subscribed = unitsOn(roles, participations, (role) => role.shareUnits)
     if (subscribed > classes.share.totalUnits) {
       blockers.push(
         `收入分成已经认掉 ${subscribed} 份，比总份数 ${classes.share.totalUnits} 份多。把总份数调大，或者减少各角色带的份数。`
       )
     }
   }
-  if (roles.some((role) => role.equityUnits > 0) && unitsOn((role) => role.equityUnits) === 0) {
+  return blockers
+}
+
+/**
+ * 这个项目现在能不能照三类权益**结算**一期。为空就是能算。
+ *
+ * 比 termsBlockers 多查一条：持股的角色还没有人承担——本期归股东的结果没有人对应，也没有人确认。
+ * 试算不查这一条：人还没到的时候，账照样要算得出来。
+ */
+export function periodBlockers(
+  classes: CapitalClasses,
+  roles: readonly PeriodRole[],
+  participations: readonly PeriodParticipation[]
+): string[] {
+  const blockers = termsBlockers(classes, roles, participations)
+  if (
+    roles.some((role) => role.equityUnits > 0) &&
+    unitsOn(roles, participations, (role) => role.equityUnits) === 0
+  ) {
     blockers.push('持股的角色还没有人承担：本期归股东的结果没有人对应，也没有人确认。')
   }
   return blockers
@@ -206,6 +230,11 @@ export function computeCapitalPeriod(input: PeriodInput): PeriodResult {
   if (broken !== undefined) {
     throw new Error(broken)
   }
+  return settleLines(input)
+}
+
+/** 算的那一段。结算（computeCapitalPeriod）和试算（previewPeriod）走的是同一段。 */
+function settleLines(input: PeriodInput): PeriodResult {
   if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) {
     throw new Error('期数必须是从 1 开始的整数')
   }
@@ -379,6 +408,197 @@ export function computeCapitalPeriod(input: PeriodInput): PeriodResult {
     neededCents: settled.neededCents,
     availableCents: settled.availableCents,
     shortfallCents: settled.shortfallCents
+  }
+}
+
+/** 试算时的一行参与：谁在哪个角色上承担了几份。 */
+export type PreviewParticipation = {
+  roleId: string
+  subjectId: string
+  subjectName: string
+  units: number
+}
+
+/** 试算出来的一行。 */
+export type PreviewLine = {
+  roleId: string
+  roleName: string
+  stage: 'cost' | 'distribution'
+  /** 凭什么拿钱。投资权益没填齐、算不了的那几行为 null。 */
+  claim: PeriodClaim | null
+  /** 还没有人承担的那一行，这两项是 null。 */
+  subjectId: string | null
+  subjectName: string | null
+  /** 这一期付给他多少。只持股的是 0。 */
+  amountCents: number
+  /** 本期归股东的结果里，按他的持股对应多少。不付，留在项目里。不持股的为 null。 */
+  equityCents: number | null
+  basis: string
+}
+
+/** 试算的结果。 */
+export type PeriodPreview = {
+  /** 依据的是哪一版经营账（R4）。 */
+  basisVersionId: string
+  /** 每个角色至少一行：有人承担的一人一行，没有人承担的一行占位。 */
+  lines: PreviewLine[]
+  /** 还没有人承担的角色。 */
+  unclaimedRoles: string[]
+  /** 付给成本段角色的合计，含还没有人承担的。 */
+  costStageCents: number
+  /** 这一期付给分配段各方的合计：已经认掉的那几份收入分成。 */
+  distributedCents: number
+  /** 投资权益还差什么。不为空时分配段各行都算不了，金额是 0。 */
+  blockers: string[]
+  /**
+   * 三类权益的合计，**收入分成按全部认满算**——试算要回答的是「照这份条款，认满之后是什么样」。
+   * 投资权益没填齐时为 null。
+   */
+  capital: {
+    /** 可分配收入：经营结余小于零按零算。 */
+    distributableCents: number
+    /** 收入分成全部认满时合计分出去多少。 */
+    shareCents: number
+    /** 收入分成全部认满时，本期归股东多少。留在项目里，不在这一期付。 */
+    toEquityCents: number
+  } | null
+}
+
+/**
+ * 试算：照计划的收入和成本，一期的账是什么样。
+ *
+ * **算的是结算用的同一段**（settleLines）。项目页·生意、各方、方案快照、合约文本都取这一份，
+ * 所以签约时看到的数和结算时算出来的数出自同一处。
+ *
+ * 和结算只有四处不同，都因为试算时钱还没有动、人也可能还没到齐：
+ *
+ *   没有旧欠，没有期初的钱。
+ *   借款的本金以实际到位的为准，试算时还没有，所以**试算不计本息**——那一行只写条款。
+ *   没有人承担的成本角色，钱照样算出来，标「还没有人承担」；
+ *   没有人承担的分配段角色金额是 0，它值多少要看认掉几份，认满时的合计在 capital 里。
+ *   投资权益没填齐时不报错：成本段照算，分配段各行是 0，差什么写在 blockers 里。
+ *
+ * @param input.versionId 这份经营账的版本号
+ * @param input.participations 谁承担了哪个角色。空数组表示条款已定、人还没到
+ */
+export function previewPeriod(input: {
+  versionId: string
+  revenueCents: number
+  costCents: number
+  classes: CapitalClasses
+  roles: readonly PeriodRole[]
+  participations: readonly PreviewParticipation[]
+}): PeriodPreview {
+  const people: PeriodParticipation[] = input.participations.map((item) => ({
+    ...item,
+    id: `party:${item.roleId}:${item.subjectId}`,
+    loanCents: 0
+  }))
+  const taken = (role: PeriodRole): boolean => people.some((item) => item.roleId === role.id)
+  const blockers = termsBlockers(input.classes, input.roles, people)
+  const usable = blockers.length === 0
+
+  // 没有人承担的成本角色补一个空位：这一项的钱是条款定的，不用等人到。
+  const vacant = input.roles.filter((role) => role.stage === 'cost' && !taken(role))
+  const seats: PeriodParticipation[] = vacant.map((role) => ({
+    id: `vacant:${role.id}`,
+    roleId: role.id,
+    subjectId: '',
+    subjectName: '',
+    units: 1,
+    loanCents: 0
+  }))
+
+  // 权益没填齐时只算成本段，权益一概不看。空位不持股：没有人的位子不该分走股东的数。
+  const roles = input.roles
+    .filter((role) => usable || role.stage === 'cost')
+    .map((role) =>
+      usable && !vacant.includes(role) ? role : { ...role, lends: false, shareUnits: 0, equityUnits: 0 }
+    )
+  const plan = {
+    periodId: input.versionId,
+    sequence: 1,
+    revenueCents: input.revenueCents,
+    costCents: input.costCents,
+    costArrearsCents: 0,
+    debtArrearsCents: 0,
+    accountCents: 0,
+    retainedCents: 0
+  }
+  const result = settleLines({
+    ...plan,
+    classes: usable ? input.classes : { debt: null, share: null },
+    roles,
+    participations: [...seats, ...people.filter((item) => roles.some((role) => role.id === item.roleId))]
+  })
+
+  const lines: PreviewLine[] = []
+  for (const role of input.roles) {
+    const common = { roleId: role.id, roleName: role.name, stage: role.stage }
+    const made = result.lines.filter((line) => line.roleId === role.id)
+    for (const line of made) {
+      const empty = line.participationId === `vacant:${role.id}`
+      lines.push({
+        ...common,
+        claim: line.claim,
+        subjectId: empty ? null : line.subjectId,
+        subjectName: empty ? null : line.subjectName,
+        amountCents: line.amountCents,
+        equityCents: line.equityCents,
+        basis: empty
+          ? `${line.basis}（还没有人承担）`
+          : line.claim === 'debt'
+            ? `${seatLabel(input.classes, role)}；本金以实际到位的借款为准，试算不计本息`
+            : line.basis
+      })
+    }
+    if (made.length > 0) {
+      continue
+    }
+    // 走到这里的只有分配段的角色：还没有人承担，或者投资权益没填齐、这一项算不了。
+    const basis = usable ? seatLabel(input.classes, role) : '投资权益还没有填齐，这一项算不了'
+    const claim: PeriodClaim | null = usable
+      ? role.lends
+        ? 'debt'
+        : role.shareUnits > 0
+          ? 'share'
+          : 'equity'
+      : null
+    const takers = people.filter((item) => item.roleId === role.id)
+    const rows =
+      takers.length === 0
+        ? [{ subjectId: null, subjectName: null, basis: `${basis}（还没有人承担）` }]
+        : takers.map((item) => ({ subjectId: item.subjectId, subjectName: item.subjectName, basis }))
+    for (const row of rows) {
+      lines.push({ ...common, ...row, claim, amountCents: 0, equityCents: null })
+    }
+  }
+
+  // 认满时的合计：同一个算法，把收入分成当作全部认掉。
+  const share = input.classes.share
+  const full = settleCapitalPeriod({
+    ...plan,
+    costCents: result.costCents,
+    debtDueCents: 0,
+    share: share === null ? null : { ...share, holders: [{ id: 'full', units: share.totalUnits }] }
+  })
+
+  return {
+    basisVersionId: input.versionId,
+    lines,
+    unclaimedRoles: input.roles.filter((role) => !taken(role)).map((role) => role.name),
+    costStageCents: result.costStageCents,
+    distributedCents: lines
+      .filter((line) => line.stage === 'distribution')
+      .reduce((sum, line) => sum + line.amountCents, 0),
+    blockers,
+    capital: usable
+      ? {
+          distributableCents: full.distributableCents,
+          shareCents: full.shareCents,
+          toEquityCents: full.toEquityCents
+        }
+      : null
   }
 }
 

@@ -35,6 +35,8 @@ export type PartyRow = {
   units: number
   /** 按份数摊到他头上的钱。各方之和严格等于这一项的总额（R7）。 */
   amountCents: number
+  /** 持股的那一方：归股东的结果里按他的持股对应多少。不付，留在项目里。不持股的为 null。 */
+  equityCents: number | null
   note: string
 }
 
@@ -43,8 +45,10 @@ export type RoleBlock = {
   roleId: string
   roleName: string
   stage: 'cost' | 'distribution'
-  /** 怎么拿钱。决定这一方是「被动签约」还是「要参与协商」。 */
+  /** 成本段的角色怎么拿钱。决定这一方是「被动签约」还是「要参与协商」。 */
   reward: 'fixed' | 'share_of_base' | 'residual'
+  /** 凭什么拿钱：经营成本、债权、收入分成、只持股。分配段的角色看这一项；权益没填齐时为 null。 */
+  claim: 'cost' | 'debt' | 'share' | 'equity' | null
   /** 这一项总共多少钱。 */
   totalCents: number
   /** 这笔钱怎么来的，一句话。 */
@@ -70,10 +74,12 @@ const STAGE_LABELS: Record<RoleBlock['stage'], string> = {
 /**
  * 这个角色的风险等级，决定这一方是被动还是主动。
  *
- * 这不是另建的字段，就是收益形式本身：
- *   固定金额     项目活着就拿，和经营结果无关 → 风险最低，管理人谈定录进来即可
- *   按比例分成   随收入波动                   → 中，会想看账
- *   分剩下的     排在最后，可能拿不到          → 最高，会想调参数做假设
+ * 这不是另建的字段，就是这个角色凭什么拿钱：
+ *   成本段、固定金额   项目活着就拿，和经营结果无关 → 风险最低，管理人谈定录进来即可
+ *   成本段、按比例     随生意波动                   → 中，会想看账
+ *   债权               照条款还本付息，排在收入分成之前
+ *   收入分成           有可分配收入才有，没有就不分
+ *   只持股             排在最后，归他的钱留在项目里  → 最高，会想调参数做假设
  *
  * 所以「主动 / 被动」是**角色的属性，不是人的属性**。
  * 同一个人在房租上被动、在投资上主动，两边各算各的，不打架（R3）。
@@ -91,6 +97,32 @@ const RISK_HINTS: Record<RoleBlock['reward'], { label: string; hint: string }> =
     label: '排在最后',
     hint: '前面的都拿完才轮到，可能拿不到。这一方对参数和假设最敏感，协商也最复杂。'
   }
+}
+
+/** 分配段的角色只按投资权益拿钱（docs/PRE-SETTING.md 第 4.5 节），所以看的是它带着哪一类。 */
+const CLAIM_HINTS: Record<'debt' | 'share' | 'equity', { label: string; hint: string }> = {
+  debt: {
+    label: '债权',
+    hint: '把钱借给项目，照约定的利率和期数还本付息，排在收入分成之前。本金以实际到位的为准。'
+  },
+  share: {
+    label: '收入分成',
+    hint: '按可分配收入的比例分：有就分，没有就不分，不记欠款。拿多少跟着生意走，这一方会想看账。'
+  },
+  equity: {
+    label: '只持股',
+    hint: '排在最后：付完成本、债务和收入分成之后剩下的归股东，留在项目里，分红或清算时再分。这一方对参数和假设最敏感。'
+  }
+}
+
+function riskOf(role: RoleBlock): { label: string; hint: string } {
+  if (role.claim === null) {
+    return {
+      label: '待定',
+      hint: '投资权益还没有填齐，这一项现在算不了。去「生意」那一页的「投资权益」里填。'
+    }
+  }
+  return role.claim === 'cost' ? RISK_HINTS[role.reward] : CLAIM_HINTS[role.claim]
 }
 
 function partyColumns(
@@ -147,7 +179,22 @@ function partyColumns(
         </span>
       )
     },
-    { key: 'amount', header: '分到', align: 'right', cell: (row) => <Money cents={row.amountCents} /> },
+    {
+      key: 'amount',
+      header: '分到',
+      align: 'right',
+      cell: (row) => (
+        <>
+          <Money cents={row.amountCents} />
+          {row.equityCents !== null && (
+            <p class="mt-1 text-xs text-ink-mute" data-party-equity={row.equityCents}>
+              持股对应 <Money cents={row.equityCents} size="sm" muted />
+              ，留在项目里
+            </p>
+          )}
+        </>
+      )
+    },
     {
       key: 'note',
       header: '备注',
@@ -207,7 +254,7 @@ export function RoleParties(props: RolePartiesProps) {
   return (
     <div class="space-y-10" data-block="roles/RoleParties">
       {props.roles.map((role) => {
-        const risk = RISK_HINTS[role.reward]
+        const risk = riskOf(role)
         const assigned = role.parties.reduce((sum, party) => sum + party.amountCents, 0)
         return (
           <section class="border border-line bg-surface" data-role-block={role.roleId}>

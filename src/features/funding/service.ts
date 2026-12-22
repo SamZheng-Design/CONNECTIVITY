@@ -85,6 +85,8 @@ export type OfferView = {
   targetCents: number
   closesAt: string
   status: OfferStatusValue
+  /** 认这个角色的一份，带着什么投资权益、照什么条款。和方案、合约上写的是同一句。 */
+  rights: string
   note: string
   /** 认完了没有。 */
   full: boolean
@@ -136,7 +138,8 @@ function isPastDue(closesAt: string, now: Date): boolean {
 function toOffer(
   row: OfferRow,
   subscriptions: SubscriptionView[],
-  context: { mySubjectIds: string[]; now: Date; canSubscribe: boolean }
+  context: { mySubjectIds: string[]; now: Date; canSubscribe: boolean },
+  rights: string
 ): OfferView {
   const leftUnits = row.total_units - row.taken_units
   const pastDue = isPastDue(row.closes_at, context.now)
@@ -154,6 +157,7 @@ function toOffer(
     targetCents: row.total_units * row.unit_price_cents,
     closesAt: row.closes_at,
     status: row.status,
+    rights,
     note: row.note,
     full: leftUnits <= 0,
     pastDue: row.status === 'open' && pastDue,
@@ -180,7 +184,7 @@ export async function getFunding(
     canSubscribe: boolean
     outsider: boolean
     now: Date
-    capitalRoles: { roleId: string; roleName: string; amountCents: number }[]
+    capitalRoles: { roleId: string; roleName: string; amountCents: number; rights: string }[]
   }
 ): Promise<FundingView> {
   const [offerRows, subscriptionRows] = await Promise.all([
@@ -194,7 +198,9 @@ export async function getFunding(
       subscriptionRows
         .filter((item) => item.offer_id === row.id)
         .map((item) => toSubscription(item, context.mySubjectIds)),
-      context
+      context,
+      // 要约只开给出钱的角色（数据库触发器拦着），所以这个角色必定在清单里（DR-017）。
+      (context.capitalRoles.find((role) => role.roleId === row.role_id) as { rights: string }).rights
     )
   )
 

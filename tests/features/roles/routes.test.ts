@@ -79,6 +79,8 @@ async function addRole(
     stage?: 'cost' | 'distribution'
     reward?: 'fixed' | 'share_of_base' | 'residual'
     priority?: number
+    /** 每一份带几股。分配段的角色只按投资权益拿钱，不带就算不了。 */
+    equityUnits?: number
   }
 ): Promise<string> {
   await database.batch([
@@ -99,7 +101,7 @@ async function addRole(
       position: 0,
       lends: false,
       shareUnits: 0,
-      equityUnits: 0
+      equityUnits: input.equityUnits ?? 0
     })
   ])
   const row = await database
@@ -251,9 +253,51 @@ describe('风险等级决定这一方是被动还是主动', () => {
     expect(page).toContain('签字即可')
   })
 
-  it('分剩下的标成「排在最后」，并写明这一方对参数和假设最敏感', async () => {
+  it('只持股的标成「只持股」，写明排在最后、对参数和假设最敏感', async () => {
     const owner = await verifiedPerson('发起人己')
-    const projectId = await newProject(owner, '分剩下的角色')
+    const projectId = await newProject(owner, '只持股的角色')
+    await addRole(projectId, {
+      name: '投资人',
+      amountCents: 0,
+      stage: 'distribution',
+      reward: 'residual',
+      priority: 20,
+      equityUnits: 1
+    })
+
+    const page = await (await getPage(env, `/p/${projectId}/roles`, owner)).text()
+    expect(page).toContain('只持股')
+    expect(page).toContain('排在最后')
+    expect(page).toContain('这一方对参数和假设最敏感')
+  })
+
+  it('持股的一方：这一期付 0，旁边写明按持股对应多少、留在项目里', async () => {
+    const owner = await verifiedPerson('发起人己三')
+    const projectId = await newProject(owner, '持股对应多少')
+    await addRole(projectId, { name: '房租', amountCents: yuan(80_000) })
+    const roleId = await addRole(projectId, {
+      name: '股东',
+      amountCents: 0,
+      stage: 'distribution',
+      reward: 'residual',
+      priority: 20,
+      equityUnits: 1
+    })
+    const ownerSubject = await database
+      .prepare(`SELECT subject_id AS id FROM project_members WHERE project_id = ? LIMIT 1`)
+      .bind(projectId)
+      .first<{ id: string }>()
+    expect((await assign(projectId, owner, { roleId, subjectId: ownerSubject?.id ?? '' })).status).toBe(303)
+
+    // 手算：这个项目没有录收入，房租 8 万照付，所以归股东的是 −8 万，全记在这一个股东头上。
+    const page = await (await getPage(env, `/p/${projectId}/roles`, owner)).text()
+    expect(page).toContain(`data-party-equity="${yuan(-80_000)}"`)
+    expect(page).toContain('留在项目里，不在这一期付。')
+  })
+
+  it('分配段的角色还没带投资权益：标成「待定」，说清去哪里填，不硬算一个数', async () => {
+    const owner = await verifiedPerson('发起人己二')
+    const projectId = await newProject(owner, '权益待定的角色')
     await addRole(projectId, {
       name: '投资人',
       amountCents: 0,
@@ -263,8 +307,9 @@ describe('风险等级决定这一方是被动还是主动', () => {
     })
 
     const page = await (await getPage(env, `/p/${projectId}/roles`, owner)).text()
-    expect(page).toContain('排在最后')
-    expect(page).toContain('可能拿不到')
+    expect(page).toContain('待定')
+    expect(page).toContain('投资权益还没有填齐，这一项现在算不了。')
+    expect(page).not.toContain('排在最后')
   })
 })
 

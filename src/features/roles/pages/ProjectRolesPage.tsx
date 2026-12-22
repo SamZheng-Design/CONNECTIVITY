@@ -10,6 +10,7 @@
  */
 import { ButtonLink } from '../../../design/ui/Button'
 import { EmptyState } from '../../../design/ui/EmptyState'
+import { formatMoney } from '../../../design/format/money'
 import { Money } from '../../../design/ui/Money'
 import { Notice } from '../../../design/ui/Notice'
 import { RatingForm } from '../../reputation'
@@ -45,7 +46,7 @@ type ProjectRolesPageProps = {
   /** 访问者是不是改得了。看得到不等于改得了（R12 + R13）。 */
   editable: boolean
   /** 这个访问者自己承担的那几行。被动方进来最先要看的就是这个。 */
-  mine: { roleName: string; amountCents: number; units: number }[]
+  mine: { roleName: string; amountCents: number; equityCents: number | null; units: number }[]
   /** 这个项目里我可以评价的人。不含我自己，不含只关注的人。 */
   rateable: RateableView[]
   notice?: NoticeMessage | null
@@ -98,7 +99,11 @@ export function ProjectRolesPage(props: ProjectRolesPageProps) {
               <Stat
                 label={item.roleName}
                 value={<Money cents={item.amountCents} compact />}
-                note={item.units === 1 ? '你独自承担这一项。' : `你占 ${item.units} 份。`}
+                note={`${item.units === 1 ? '你独自承担这一项。' : `你占 ${item.units} 份。`}${
+                  item.equityCents === null
+                    ? ''
+                    : `按持股对应 ${formatMoney(item.equityCents)}，留在项目里，不在这一期付。`
+                }`}
               />
             ))}
           </StatGroup>

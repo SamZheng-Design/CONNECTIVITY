@@ -23,6 +23,7 @@ import { getModelWithParticipations } from '../roles'
 import { getProject, PROJECT_PATHS } from '../projects'
 import type { ProjectView } from '../projects'
 import { stageAllows, stageRefusal } from '../../domain/lifecycle'
+import { seatLabel } from '../../domain/terms'
 import { canPerform } from '../../domain/permissions/actions'
 import type { NoticeMessage } from '../../design/ui/Notice'
 import type { AppEnv } from '../../platform/env'
@@ -91,7 +92,8 @@ async function renderFunding(
     .map((role) => ({
       roleId: role.id,
       roleName: role.name,
-      amountCents: role.amountCents ?? 0
+      amountCents: role.amountCents ?? 0,
+      rights: seatLabel({ debt: model.capital.debt, share: model.capital.share }, role)
     }))
 
   const view = await getFunding(context.env.DB, projectId, {

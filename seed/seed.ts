@@ -205,7 +205,7 @@ function tennisRoles(rent: number, staff: number): RoleSpec[] {
     {
       name: '投资人',
       category: 'capital',
-      // 收益形式这一栏给试算用，和下面的收入分成是同一个比例、同一个基数；结算只看投资权益。
+      // 分配段的角色，收益形式这一栏不参与计算：试算和结算都只看投资权益。
       reward: 'revenue_share',
       stage: 'distribution',
       priority: 40,

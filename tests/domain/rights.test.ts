@@ -17,6 +17,7 @@ import {
   debtDue,
   declareDividend,
   rightsBlockers,
+  seatLabel,
   settleCapitalPeriod
 } from '../../src/domain/terms'
 import type { CapitalClasses, DebtTerms, RightsParticipation, RoleRights } from '../../src/domain/terms'
@@ -183,6 +184,29 @@ describe('债权：同一份条款，各人按自己的本金算', () => {
 
   it('没有债权人就没有应还的', () => {
     expect(debtDue(DEBT, [], 1)).toEqual([])
+  })
+})
+
+describe('一个角色的一份带着什么、照什么条款：各处说的是同一句', () => {
+  const classes: CapitalClasses = { debt: DEBT, share: { perMille: 100, totalUnits: 10 } }
+
+  it('借款：写出利率、期数、还法；条款还没定时只说它是借款', () => {
+    const lender = { lends: true, shareUnits: 0, equityUnits: 0 }
+    expect(seatLabel(classes, lender)).toBe('借款：年利率 8%，分 3 期，按期付息，到期还本')
+    expect(seatLabel(NO_CLASSES, lender)).toBe('借款：照债权的条款还本付息')
+  })
+
+  it('带收入分成：写出认满时合计分多少、共几份；条款还没定时只说带着什么', () => {
+    const both = { lends: false, shareUnits: 1, equityUnits: 2 }
+    expect(seatLabel(classes, both)).toBe(
+      '每一份带 1 份收入分成、2 股；收入分成全部认满时合计分可分配收入的 10%，共 10 份'
+    )
+    expect(seatLabel(NO_CLASSES, both)).toBe('每一份带 1 份收入分成、2 股')
+  })
+
+  it('只持股、什么都不带', () => {
+    expect(seatLabel(classes, { lends: false, shareUnits: 0, equityUnits: 3 })).toBe('每一份带 3 股')
+    expect(seatLabel(classes, { lends: false, shareUnits: 0, equityUnits: 0 })).toBe('不带投资权益')
   })
 })
 

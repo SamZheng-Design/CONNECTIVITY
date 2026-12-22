@@ -405,7 +405,7 @@ describe('两本账分开（核心规则 R4）', () => {
     expect(model.participation.basisVersionId).toBe('v-123')
   })
 
-  it('成本段的角色先结，分配段从可分配现金里分', async () => {
+  it('成本段的角色先结；分配段只按投资权益拿钱，剩下的归股东、留在项目里', async () => {
     const projectId = await newProject('两段结算')
     await database.batch([
       insertParameterStatement(database, projectId, {
@@ -464,23 +464,31 @@ describe('两本账分开（核心规则 R4）', () => {
         weight: 1,
         priority: 20,
         contribution: '经营',
-        benefit: '分剩下的',
-        basis: '剩余',
+        benefit: '持股',
+        basis: '持股',
         origin: 'added',
         position: 1,
         lends: false,
         shareUnits: 0,
-        equityUnits: 0
+        equityUnits: 1
       })
     ])
 
+    // 手算：收入 10 万 − 房租 3 万 = 7 万。没有债务、没有收入分成，7 万全归股东；股东这一期不付。
     const model = await getModel(database, projectId)
     expect(model.account.distributableCents).toBe(yuan(70_000))
     const landlord = model.participation.lines.find((line) => line.roleName === '房东')
     const operator = model.participation.lines.find((line) => line.roleName === '经营方')
-    expect(landlord?.stage).toBe('cost')
-    expect(operator?.stage).toBe('distribution')
-    expect(operator?.amountCents).toBe(yuan(70_000))
+    expect(landlord).toMatchObject({ stage: 'cost', claim: 'cost', amountCents: yuan(30_000) })
+    expect(operator).toMatchObject({ stage: 'distribution', claim: 'equity', amountCents: 0 })
+    expect(model.participation.blockers).toEqual([])
+    expect(model.participation.costStageCents).toBe(yuan(30_000))
+    expect(model.participation.distributedCents).toBe(0)
+    expect(model.participation.capital).toEqual({
+      distributableCents: yuan(70_000),
+      shareCents: 0,
+      toEquityCents: yuan(70_000)
+    })
   })
 
   it('条款定好了、人还没到：角色先于人存在', async () => {
@@ -961,7 +969,22 @@ describe('三类投资权益：角色的一份带什么，项目的两组条款�
     const { projectId } = await projectWithRole('新角色不带权益')
     const model = await getModel(database, projectId)
     expect(model.roles[0]).toMatchObject({ lends: false, shareUnits: 0, equityUnits: 0 })
-    expect(model.capital).toEqual({ debt: null, share: null, blockers: [NO_EQUITY] })
+    // 和结算查的是同一张单子：没有人持股，加上这个分配段的角色什么权益都不带。
+    expect(model.capital).toEqual({
+      debt: null,
+      share: null,
+      blockers: [
+        NO_EQUITY,
+        '「投资人」在分配段，但一份不带任何投资权益。分配段的角色只按债权、收入分成、股权拿钱，现在这样它拿不到钱。'
+      ]
+    })
+    // 权益没填齐时试算不硬算：分配段的数是 0，合计不给。
+    expect(model.participation.capital).toBeNull()
+    expect(model.participation.lines.find((line) => line.roleName === '投资人')).toMatchObject({
+      claim: null,
+      amountCents: 0,
+      basis: '投资权益还没有填齐，这一项算不了（还没有人承担）'
+    })
   })
 
   it('一份投资同时带收入分成和股权：既是股东，又有一份收入分成（DR-055）', async () => {

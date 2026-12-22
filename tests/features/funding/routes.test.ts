@@ -219,6 +219,25 @@ describe('开一份要约：条件由发起方定（R13）', () => {
     expect(page).toContain('data-left-units="10"')
   })
 
+  it('认一份换到什么，写在要约上：和「生意」那一页定的权益、条款是同一句', async () => {
+    const { projectId, owner, roleId } = await readyProject('要约写明权益')
+    // 还没给这个角色定权益时照实写，不替发起方猜。
+    const before = await (await getPage(env, `/p/${projectId}/funding`, owner)).text()
+    expect(before).toContain('data-offer-rights="true"')
+    expect(before).toContain('不带投资权益')
+
+    const steps: [string, Record<string, string>][] = [
+      ['capital/share', { sharePercent: '20', shareTotalUnits: '10' }],
+      ['roles/rights', { roleId, shareUnits: '1', equityUnits: '1' }]
+    ]
+    for (const [suffix, fields] of steps) {
+      expect((await postForm(env, `/p/${projectId}/model/${suffix}`, fields, owner)).status).toBe(303)
+    }
+    const after = await (await getPage(env, `/p/${projectId}/funding`, owner)).text()
+    expect(after).toContain('每一份带 1 份收入分成、1 股；收入分成全部认满时合计分可分配收入的 20%，共 10 份')
+    expect(after).not.toContain('不带投资权益')
+  })
+
   it('只有发起方能开：成员提交被挡回来', async () => {
     const { projectId, roleId } = await readyProject('成员开不了')
     const other = await verifiedPerson('普通成员')

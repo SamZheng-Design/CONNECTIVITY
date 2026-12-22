@@ -12,7 +12,7 @@
  * 混在一起的那一刻，「这门生意行不行」和「我能拿多少」就分不清了。
  *
  * 再往下是「投资权益」：债权和收入分成的条款、每个角色的一份带着什么。
- * 每一期的结算照这一栏算；这一页的试算还没有跟上——页面上写明了这一点。
+ * 上面的试算、方案、合约和每一期的结算，照的都是这一栏。
  *
  * 改得了的人（发起方）在三张表上都看得到「改」和「删除」：
  * 套用来的模型不是定死的，抄过来之后就是这个项目自己的（DR-049）。
@@ -200,7 +200,7 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
                 <Stat
                   label="可分配现金"
                   value={<Money cents={account.distributableCents} compact />}
-                  note="再扣掉一次性投入。真正拿去分的是这个数。"
+                  note="再扣掉一次性投入：这门生意的现金净额。各方怎么分，看下面那一本账。"
                 />
               </StatGroup>
 
@@ -260,17 +260,32 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
                 rows={shareRows}
                 emptyText="还没有角色，所以还没有分账。"
                 footer={{
-                  role: <span class="text-ink">合计分出</span>,
+                  role: <span class="text-ink">这一期合计付出</span>,
                   amount: (
                     <Money cents={view.participation.costStageCents + view.participation.distributedCents} />
                   )
                 }}
               />
 
-              {view.participation.retainedCents !== 0 && (
-                <p class="mt-3 text-xs leading-relaxed text-ink-mute">
-                  还剩 <Money cents={view.participation.retainedCents} size="sm" muted />{' '}
-                  没有分出去：分配段没有人分剩下的。
+              {/* 分配段只按投资权益拿钱，和每一期的结算是同一段算法。这里写的是认满之后的样子。 */}
+              {view.participation.capital !== null && (
+                <p
+                  class="mt-3 text-xs leading-relaxed text-ink-mute"
+                  data-preview-share={view.participation.capital.shareCents}
+                  data-preview-equity={view.participation.capital.toEquityCents}
+                >
+                  照这份经营账，可分配收入是{' '}
+                  <Money cents={view.participation.capital.distributableCents} size="sm" muted />
+                  。收入分成全部认满时合计分出{' '}
+                  <Money cents={view.participation.capital.shareCents} size="sm" muted />
+                  ；剩下的 <Money cents={view.participation.capital.toEquityCents} size="sm" muted />{' '}
+                  归股东，留在项目里，不在这一期付。借款的本息以实际到位的本金为准，这里不计。
+                  每一期结算用的是同一个算法，只是换成当期实际的收入和成本。
+                </p>
+              )}
+              {view.participation.capital === null && view.roles.length > 0 && (
+                <p class="mt-3 text-xs leading-relaxed text-ink-mute" data-preview-blocked="true">
+                  投资权益还没有填齐，分配段的各项现在算不了。差什么写在下面「投资权益」里。
                 </p>
               )}
 

@@ -35,7 +35,7 @@ const NOTICES = {
   rights_set: {
     tone: 'success',
     title: '这个角色带的投资权益改好了。',
-    text: '下一次核算的那一期起照它算。已经核算过的各期不变。'
+    text: '试算马上跟着变；结算从下一次核算的那一期起照它算，已经核算过的各期不变。'
   },
   debt_terms_set: {
     tone: 'success',

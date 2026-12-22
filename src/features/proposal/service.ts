@@ -66,17 +66,33 @@ export type ProposalSnapshot = {
     roleName: string
     stageLabel: string
     rewardLabel: string
-    /** 这一项总共多少钱。 */
+    /**
+     * 这一项的钱怎么来的，一句话：成本段是它的条款，分配段是它带的投资权益和那一类的条款。
+     * 和每一期结算时分账单上写的是同一句。
+     */
+    basis: string
+    /** 这一项这一期总共付多少钱。只持股的是 0：归股东的钱留在项目里。 */
     totalCents: number
     /** 分担它的各方。没有人承担时为空数组。 */
-    parties: { subjectId: string; subjectName: string; units: number; amountCents: number }[]
+    parties: {
+      subjectId: string
+      subjectName: string
+      units: number
+      amountCents: number
+      /** 持股的那一方：归股东的结果里按他的持股对应多少。不付。不持股的为 null。 */
+      equityCents: number | null
+    }[]
   }[]
+  /** 三类投资权益认满之后的合计：可分配收入、收入分成合计、归股东多少。投资权益没填齐时为 null。 */
+  capital: { distributableCents: number; shareCents: number; toEquityCents: number } | null
   /** 有没有「待补」的参数。有的话这一版是带着窟窿发布的，要让确认的人看见。 */
   hasPending: boolean
 }
 
 const STAGE_LABELS = { cost: '成本段', distribution: '分配段' } as const
 const REWARD_LABELS = { fixed: '固定金额', share_of_base: '按基数分成', residual: '分剩下的' } as const
+/** 分配段的角色只按投资权益拿钱（docs/PRE-SETTING.md 第 4.5 节），「怎么拿」写的是它带着哪一类。 */
+const CLAIM_LABELS = { debt: '债权', share: '收入分成', equity: '股权' } as const
 
 /** 把项目现在的样子整理成一份快照。发布那一刻调一次，之后这份内容就冻住了。 */
 export async function buildSnapshot(database: D1Database, projectId: string): Promise<ProposalSnapshot> {
@@ -104,11 +120,19 @@ export async function buildSnapshot(database: D1Database, projectId: string): Pr
     })),
     lines: model.roles.map((role) => {
       const rows = model.participation.lines.filter((line) => line.roleId === role.id)
+      // 试算给每个角色至少一行，所以第一行必定在（DR-017）。
+      const first = rows[0] as (typeof rows)[number]
       return {
         roleId: role.id,
         roleName: role.name,
         stageLabel: STAGE_LABELS[role.stage],
-        rewardLabel: REWARD_LABELS[role.reward],
+        rewardLabel:
+          first.claim === null
+            ? '投资权益待定'
+            : first.claim === 'cost'
+              ? REWARD_LABELS[role.reward]
+              : CLAIM_LABELS[first.claim],
+        basis: first.basis,
         totalCents: rows.reduce((sum, line) => sum + line.amountCents, 0),
         parties: rows.flatMap((line) => {
           // subjectId 为空的那一行是「还没有人承担」的占位，不是一方。
@@ -128,12 +152,14 @@ export async function buildSnapshot(database: D1Database, projectId: string): Pr
                   subjectId: record.subjectId,
                   subjectName: record.subjectName,
                   units: record.units,
-                  amountCents: line.amountCents
+                  amountCents: line.amountCents,
+                  equityCents: line.equityCents
                 }
               ]
         })
       }
     }),
+    capital: model.participation.capital,
     hasPending: model.hasPending
   }
 }
