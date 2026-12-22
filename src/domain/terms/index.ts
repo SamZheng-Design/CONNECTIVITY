@@ -55,3 +55,12 @@ export type {
   RightsParticipation,
   RoleRights
 } from './rights'
+export { computeCapitalPeriod, periodBlockers, splitDebtPayment } from './period'
+export type {
+  PeriodClaim,
+  PeriodInput,
+  PeriodLine,
+  PeriodParticipation,
+  PeriodResult,
+  PeriodRole
+} from './period'

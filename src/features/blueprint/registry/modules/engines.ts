@@ -73,10 +73,19 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       },
       {
         path: 'src/domain/terms/rights.ts',
-        role: '一个角色的一份带着哪几种权益（可以合并持有）；由此算出三类里各自谁持有多少。尚未接进数据'
+        role: '一个角色的一份带着哪几种权益（可以合并持有）；由此算出三类里各自谁持有多少。尚未接进结算'
+      },
+      {
+        path: 'src/domain/terms/period.ts',
+        role: '切换之后一期的分账单：成本段照旧，分配段只按三类权益拿钱，每个股东一行待确认的数。尚未接进结算'
       }
     ],
-    tests: ['tests/domain/terms.test.ts', 'tests/domain/capital.test.ts', 'tests/domain/rights.test.ts'],
+    tests: [
+      'tests/domain/terms.test.ts',
+      'tests/domain/capital.test.ts',
+      'tests/domain/rights.test.ts',
+      'tests/domain/period.test.ts'
+    ],
     simulated: []
   }),
   defineModule({

@@ -1,0 +1,417 @@
+/**
+ * 一期的分账单：把经营成本和三类投资权益合在一起，算出这一期每一行参与该拿什么
+ * （docs/PRE-SETTING.md 第 4.5 节；docs/WORKFLOW.md DR-052 到 DR-060）。
+ *
+ * 纯计算。不碰数据库、不碰界面。**现在还没有接进结算**——结算用的仍是 participation.ts 的旧算法。
+ * 这一份先把「切换之后一期怎么算」算对、测对，接进去是下一步的事。
+ *
+ * 一个角色的钱只有一种算法（DR-059）：
+ *
+ *   成本段的角色      照自己的条款拿经营成本：固定金额，或者按业务量提成。和以前一样。
+ *   分配段、是借款的  照债权的条款收本息。
+ *   分配段、带收入分成的  按可分配收入的比例分。
+ *   分配段、只持股的  这一期不付：归股东的钱留在项目里，等分红。
+ *
+ * 分配段的角色原来的「固定金额」「按基数分成」「分剩下的」在这里一概不看。
+ *
+ * 持股可以叠在任何一种上面（运营团队拿管理费、同时以劳务入股；投资人既有收入分成又是股东）。
+ * 每个股东在这一期都有一个数：本期归股东的结果里，按他的持股对应多少。这个数不付，
+ * 但要他本人确认（DR-060）——收入、成本一变，他的留存就跟着变。
+ *
+ * **一行参与在一期里最多一行**（R3）：持股对应的数写在他本来就有的那一行上；
+ * 只持股的，单独一行、应付为 0。债权人的还款计划走完之后不再出行。
+ */
+import { splitByWeights } from '../model/split'
+import { REPAYMENT_METHOD_LABELS, settleCapitalPeriod } from './capital'
+import { calculateParticipation } from './participation'
+import type { RoleTerms } from './participation'
+import { capitalHoldings, debtDue, rightsBlockers } from './rights'
+import type { CapitalClasses } from './rights'
+
+/** 一个角色：它的条款，加上一份带着什么投资权益。 */
+export type PeriodRole = RoleTerms & {
+  lends: boolean
+  shareUnits: number
+  equityUnits: number
+}
+
+/** 一行参与：谁在哪个角色上承担了几份。 */
+export type PeriodParticipation = {
+  id: string
+  roleId: string
+  subjectId: string
+  subjectName: string
+  units: number
+  /** 这一行参与借给项目、已经到位的钱。台账上性质是「借款」的那一部分；不是借款的为 0。 */
+  loanCents: number
+}
+
+/**
+ * 这一行凭什么拿钱。
+ *   cost    经营成本
+ *   debt    债权的本息
+ *   share   收入分成
+ *   equity  只持股：这一期不付
+ */
+export type PeriodClaim = 'cost' | 'debt' | 'share' | 'equity'
+
+/** 分账单上的一行。 */
+export type PeriodLine = {
+  participationId: string
+  roleId: string
+  roleName: string
+  subjectId: string
+  subjectName: string
+  stage: 'cost' | 'distribution'
+  claim: PeriodClaim
+  /** 这一期应付给他多少。只持股的是 0。 */
+  amountCents: number
+  /** 债权那一行里，本金是多少；其余是利息。别的行是 0。 */
+  principalCents: number
+  /**
+   * 本期归股东的结果里，按他的持股对应多少。亏的那一期是负数。不持股的为 null。
+   * **这个数不付**：它留在项目里。
+   */
+  equityCents: number | null
+  /** 这一行的钱怎么来的，一句话写给人看。不带金额——金额由页面照上面几个数显示。 */
+  basis: string
+  /** 付款顺位。数字小的先付；同一顺位的几行相同。 */
+  position: number
+}
+
+/** 算一期要用到的数。金额都是整数分。 */
+export type PeriodInput = {
+  /** 这一期的编号。成本段的角色按经营数据提成时，记下依据的是哪一期（R4）。 */
+  periodId: string
+  /** 第几期，从 1 开始。债权照它对上还款计划的那一期。 */
+  sequence: number
+  revenueCents: number
+  /** 录进来的经营成本合计：付给成本段角色的，加付给项目外的。 */
+  costCents: number
+  /** 以前各期欠着没付的经营费用。 */
+  costArrearsCents: number
+  /** 以前各期没还上的本息。 */
+  debtArrearsCents: number
+  /** 期初项目账上一共有多少钱。 */
+  accountCents: number
+  /** 期初的留存：经营那一本账的余额。亏了是负数。 */
+  retainedCents: number
+  classes: CapitalClasses
+  roles: readonly PeriodRole[]
+  participations: readonly PeriodParticipation[]
+}
+
+/** 一期算出来的结果。 */
+export type PeriodResult = {
+  lines: PeriodLine[]
+  /** 付给成本段角色的合计。 */
+  costStageCents: number
+  /** 经营成本里付给项目外的那一部分。录的成本没超过成本段角色拿的钱时是 0。 */
+  expenseCents: number
+  /** 这一期的全部经营成本 = 上面两项之和。 */
+  costCents: number
+  /** 经营结余 = 营业收入 − 经营成本。可以是负数。 */
+  surplusCents: number
+  /** 本期照还款计划应还的本息，全体债权人合计。 */
+  debtDueCents: number
+  /** 排在收入分成之前要付的：旧欠的费用、没还上的债务、本期应还的债务。 */
+  seniorCents: number
+  /** 可分配收入。小于零按零算。 */
+  distributableCents: number
+  /** 收入分成合计。 */
+  shareCents: number
+  /** 本期归股东的结果。亏了是负数。等于各行 equityCents 之和。 */
+  toEquityCents: number
+  /** 期末的留存，照「该付的都付了」算。 */
+  retainedAfterCents: number
+  /** 这一期必须付的：经营成本、旧欠、债务。 */
+  neededCents: number
+  /** 能拿来付的：期初账上的钱，加这一期的收入。 */
+  availableCents: number
+  /** 整个账户都不够付时差多少。够付时是 0。 */
+  shortfallCents: number
+}
+
+function percentOf(perMille: number): string {
+  return `${perMille / 10}%`
+}
+
+/**
+ * 这个项目现在能不能照三类权益算一期。为空就是能算。
+ *
+ * 在权益结构本身说得通（rightsBlockers）之外，多查四条——都是「算得出来、但会有人该拿没拿到」的情况：
+ *
+ *   成本段的角色又是借款或者带收入分成：一个角色的钱只有一种算法。要两样都有，分成两个角色。
+ *   分配段的角色一份什么权益都不带：切换之后它一分钱都拿不到，而且分账单上看不出少了它。
+ *   收入分成认掉的份数比总份数多。
+ *   持股的角色还没有人承担：本期归股东的结果没有人对应，也没有人确认。
+ */
+export function periodBlockers(
+  classes: CapitalClasses,
+  roles: readonly PeriodRole[],
+  participations: readonly PeriodParticipation[]
+): string[] {
+  const blockers = rightsBlockers(
+    classes,
+    roles.map((role) => ({
+      roleId: role.id,
+      roleName: role.name,
+      lends: role.lends,
+      shareUnits: role.shareUnits,
+      equityUnits: role.equityUnits
+    }))
+  )
+  for (const role of roles) {
+    if (role.stage === 'cost' && (role.lends || role.shareUnits > 0)) {
+      blockers.push(
+        `「${role.name}」在成本段，拿的是经营成本，不能同时是借款或者带收入分成。要两样都有，分成两个角色。`
+      )
+    }
+    if (role.stage === 'distribution' && !role.lends && role.shareUnits === 0 && role.equityUnits === 0) {
+      blockers.push(
+        `「${role.name}」在分配段，但一份不带任何投资权益。分配段的角色只按债权、收入分成、股权拿钱，现在这样它拿不到钱。`
+      )
+    }
+  }
+
+  const unitsOn = (pick: (role: PeriodRole) => number): number =>
+    participations.reduce((sum, item) => {
+      const role = roles.find((candidate) => candidate.id === item.roleId)
+      return sum + (role === undefined ? 0 : item.units * pick(role))
+    }, 0)
+
+  if (classes.share !== null) {
+    const subscribed = unitsOn((role) => role.shareUnits)
+    if (subscribed > classes.share.totalUnits) {
+      blockers.push(
+        `收入分成已经认掉 ${subscribed} 份，比总份数 ${classes.share.totalUnits} 份多。把总份数调大，或者减少各角色带的份数。`
+      )
+    }
+  }
+  if (roles.some((role) => role.equityUnits > 0) && unitsOn((role) => role.equityUnits) === 0) {
+    blockers.push('持股的角色还没有人承担：本期归股东的结果没有人对应，也没有人确认。')
+  }
+  return blockers
+}
+
+/**
+ * 算一期的分账单。
+ *
+ * 说不通时直接报错，不算出一份少了人的单子（见 periodBlockers）。调用的人应当先查 periodBlockers，
+ * 把原因说给发起方听。
+ *
+ * 顺位：成本段的角色照各自设的先后；然后是债权；然后是收入分成；只持股的排最后（它这一期不付）。
+ */
+export function computeCapitalPeriod(input: PeriodInput): PeriodResult {
+  const [broken] = periodBlockers(input.classes, input.roles, input.participations)
+  if (broken !== undefined) {
+    throw new Error(broken)
+  }
+  if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) {
+    throw new Error('期数必须是从 1 开始的整数')
+  }
+
+  // 一、成本段：照各自的条款算，和切换之前是同一个引擎。
+  // 成本段的角色极少按「可分配现金」提成；真有的话，基数照旧口径：经营结余减去先补的旧欠。
+  const costRoles = input.roles.filter((role) => role.stage === 'cost')
+  const costAccount = calculateParticipation({
+    basis: {
+      versionId: input.periodId,
+      revenueCents: input.revenueCents,
+      profitCents: input.revenueCents - input.costCents,
+      distributableCents:
+        input.revenueCents - input.costCents - input.costArrearsCents - input.debtArrearsCents
+    },
+    roles: costRoles,
+    participations: input.participations
+      .filter((item) => costRoles.some((role) => role.id === item.roleId))
+      .map((item) => ({
+        roleId: item.roleId,
+        subjectId: item.subjectId,
+        subjectName: item.subjectName,
+        units: item.units
+      }))
+  })
+  // 没有人承担的成本角色不出现在分账单上：那笔钱留在项目账户里，不凭空派给谁。
+  const costLines = costAccount.lines.filter((line) => line.subjectId !== null)
+  const costStageCents = costLines.reduce((sum, line) => sum + line.amountCents, 0)
+  const expenseCents = Math.max(0, input.costCents - costStageCents)
+  const costCents = costStageCents + expenseCents
+
+  // 二、三类权益各自谁持有多少。
+  const holdings = capitalHoldings(
+    input.classes,
+    input.roles.map((role) => ({
+      roleId: role.id,
+      roleName: role.name,
+      lends: role.lends,
+      shareUnits: role.shareUnits,
+      equityUnits: role.equityUnits
+    })),
+    input.participations.map((item) => ({
+      id: item.id,
+      roleId: item.roleId,
+      units: item.units,
+      paidCents: item.loanCents
+    }))
+  )
+  const debt = input.classes.debt
+  const dueLines = debt === null ? [] : debtDue(debt, holdings.lenders, input.sequence)
+  const debtDueCents = dueLines.reduce((sum, line) => sum + line.interestCents + line.principalCents, 0)
+
+  // 三、成本 → 债权 → 收入分成 → 股东。
+  const settled = settleCapitalPeriod({
+    revenueCents: input.revenueCents,
+    costCents,
+    costArrearsCents: input.costArrearsCents,
+    debtDueCents,
+    debtArrearsCents: input.debtArrearsCents,
+    accountCents: input.accountCents,
+    retainedCents: input.retainedCents,
+    share: holdings.share
+  })
+  const equityTotal = holdings.equity.reduce((sum, holder) => sum + holder.units, 0)
+  const equityShares = splitByWeights(
+    settled.toEquityCents,
+    holdings.equity.map((holder) => holder.units)
+  )
+
+  // 四、拼成分账单。一行参与一行。
+  const costOrder = [...new Set(costLines.map((line) => line.roleId))]
+  const afterCost = costOrder.length
+  const ordered = [...input.roles].sort(
+    (left, right) =>
+      (left.stage === 'cost' ? 0 : 1) - (right.stage === 'cost' ? 0 : 1) ||
+      left.priority - right.priority ||
+      left.id.localeCompare(right.id)
+  )
+  const lines: PeriodLine[] = []
+  for (const role of ordered) {
+    for (const item of input.participations.filter((candidate) => candidate.roleId === role.id)) {
+      const equityIndex = holdings.equity.findIndex((holder) => holder.id === item.id)
+      // 持股的那几行在 equityShares 里一一对应，所以取得到（DR-017）。
+      const equityCents = equityIndex === -1 ? null : (equityShares[equityIndex] as number)
+      const equityText =
+        equityIndex === -1 ? '' : `持 ${item.units * role.equityUnits} 股（共 ${equityTotal} 股）`
+      const also = equityText === '' ? '' : `；另${equityText}`
+      const common = {
+        participationId: item.id,
+        roleId: role.id,
+        roleName: role.name,
+        subjectId: item.subjectId,
+        subjectName: item.subjectName,
+        stage: role.stage,
+        equityCents
+      }
+
+      if (role.stage === 'cost') {
+        // 这一行是用同一份参与算出来的，所以必定找得到（DR-017）。
+        const cost = costLines.find(
+          (line) => line.roleId === role.id && line.subjectId === item.subjectId
+        ) as (typeof costLines)[number]
+        lines.push({
+          ...common,
+          claim: 'cost',
+          amountCents: cost.amountCents,
+          principalCents: 0,
+          basis: `${cost.basis}${also}`,
+          position: costOrder.indexOf(role.id) + 1
+        })
+      } else if (role.lends) {
+        // 借款的角色必有债权条款（periodBlockers 查过），所以取得到（DR-017）。
+        const terms = debt as NonNullable<typeof debt>
+        // 还款计划走完之后，这位债权人在这一期没有要确认的事，不出这一行——
+        // 出一行零元的让他确认，他不点，别人这一期就都拿不到钱。还欠着没还上的，走欠款那一边。
+        if (input.sequence > terms.periods) {
+          continue
+        }
+        // 每个债权人都在还款名单里，所以取得到（DR-017）。
+        const due = dueLines.find((line) => line.id === item.id) as (typeof dueLines)[number]
+        lines.push({
+          ...common,
+          claim: 'debt',
+          amountCents: due.interestCents + due.principalCents,
+          principalCents: due.principalCents,
+          basis: `债权：年利率 ${terms.annualRateBp / 100}%，第 ${input.sequence} 期（共 ${terms.periods} 期），${REPAYMENT_METHOD_LABELS[terms.method]}`,
+          position: afterCost + 1
+        })
+      } else if (role.shareUnits > 0) {
+        // 带收入分成的角色必有收入分成条款、必在分成名单里，所以两项都取得到（DR-017）。
+        const share = input.classes.share as NonNullable<CapitalClasses['share']>
+        const line = settled.shareLines.find(
+          (candidate) => candidate.id === item.id
+        ) as (typeof settled.shareLines)[number]
+        lines.push({
+          ...common,
+          claim: 'share',
+          amountCents: line.amountCents,
+          principalCents: 0,
+          basis: `收入分成：全部认满时合计分可分配收入的 ${percentOf(share.perMille)}，持 ${item.units * role.shareUnits} 份（共 ${share.totalUnits} 份）${also}`,
+          position: afterCost + 2
+        })
+      } else {
+        lines.push({
+          ...common,
+          claim: 'equity',
+          amountCents: 0,
+          principalCents: 0,
+          basis: `${equityText}：这一期不付，归股东的钱留在项目里`,
+          position: afterCost + 3
+        })
+      }
+    }
+  }
+
+  return {
+    lines,
+    costStageCents,
+    expenseCents,
+    costCents,
+    surplusCents: settled.surplusCents,
+    debtDueCents,
+    seniorCents: settled.seniorCents,
+    distributableCents: settled.distributableCents,
+    shareCents: settled.shareCents,
+    toEquityCents: settled.toEquityCents,
+    retainedAfterCents: settled.retainedAfterCents,
+    neededCents: settled.neededCents,
+    availableCents: settled.availableCents,
+    shortfallCents: settled.shortfallCents
+  }
+}
+
+/**
+ * 一笔付给债权人的钱里，利息和本金各是多少：**先还利息，再还本金**。
+ *
+ * 一期应还的本息没有一次付足时（各方谈定这一期先付一部分、其余以后补），
+ * 每一次付的钱都照这个顺序落到利息和本金上。台账上这两种钱分开记——
+ * 还欠债权人多少本金，是清算时要用的数。
+ *
+ * @param input.interestCents 这一期应还的利息
+ * @param input.principalCents 这一期应还的本金
+ * @param input.paidBeforeCents 这一期的本息之前已经付了多少
+ * @param input.payCents 这一次付多少
+ */
+export function splitDebtPayment(input: {
+  interestCents: number
+  principalCents: number
+  paidBeforeCents: number
+  payCents: number
+}): { interestCents: number; principalCents: number } {
+  for (const [name, value] of [
+    ['应还的利息', input.interestCents],
+    ['应还的本金', input.principalCents],
+    ['已经付的', input.paidBeforeCents],
+    ['这一次付的', input.payCents]
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error(`${name}必须是不小于零的整数分`)
+    }
+  }
+  if (input.paidBeforeCents + input.payCents > input.interestCents + input.principalCents) {
+    throw new Error('付的钱不能比这一期应还的本息多')
+  }
+  const interestLeft = Math.max(0, input.interestCents - input.paidBeforeCents)
+  const interestCents = Math.min(input.payCents, interestLeft)
+  return { interestCents, principalCents: input.payCents - interestCents }
+}
