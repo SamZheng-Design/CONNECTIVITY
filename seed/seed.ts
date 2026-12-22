@@ -138,7 +138,12 @@ type RoleSpec = {
   percent?: string
   base?: 'revenue' | 'profit' | 'distributable'
   weight?: number
+  /** 一份带几份收入分成、带几股（docs/PRE-SETTING.md 第 4.5 节）。不给就是不带。 */
+  shareUnits?: number
+  equityUnits?: number
 }
+/** 收入分成的条款：全部认满时合计分可分配收入的百分之几、一共多少份。 */
+type ShareSpec = { percent: string; totalUnits: number }
 type TemplateSpec = {
   summary: string
   note: string
@@ -146,10 +151,23 @@ type TemplateSpec = {
   quantity: { key: string; label: string; unit: string; value: number }
   parameters: ParameterSpec[]
   roles: RoleSpec[]
+  /** 没有收入分成这一类时不给。 */
+  share?: ShareSpec
 }
 
-/** 网球馆的四个默认角色。三种店型结构相同，只是数不同。 */
-function tennisRoles(rent: number, staff: number, percent: string): RoleSpec[] {
+/**
+ * 网球模板默认的收入分成：合计分可分配收入的 30%，按 100 份算。
+ * 这是一个假设的数，不是从哪一家店反推出来的；项目里照线下谈定的改。
+ */
+const TENNIS_SHARE: ShareSpec = { percent: '30', totalUnits: 100 }
+
+/**
+ * 网球馆的四个默认角色。三种店型结构相同，只是数不同。
+ *
+ * 场地方、运营团队、发起方拿的是费用（成本段）；股东只有投资人，
+ * 按出资比例持股，并带同样比例的收入分成（docs/WORKFLOW.md DR-057）。
+ */
+function tennisRoles(rent: number, staff: number): RoleSpec[] {
   return [
     {
       name: '场地方',
@@ -174,32 +192,43 @@ function tennisRoles(rent: number, staff: number, percent: string): RoleSpec[] {
       benefit: '每月按包干金额结算'
     },
     {
-      name: '投资人',
-      category: 'capital',
-      reward: 'revenue_share',
-      stage: 'distribution',
-      priority: 30,
-      percent,
-      base: 'revenue',
-      basis: '回本前按营业收入的固定比例分成',
-      contribution: '出资，用于建店投入',
-      benefit: '按月按比例取得分成'
-    },
-    {
       name: '发起方',
       category: 'coordination',
-      reward: 'equity',
+      reward: 'fixed',
+      stage: 'cost',
+      priority: 30,
+      amount: 10_000,
+      basis: '每月固定管理费，已含在成本里（假设）',
+      contribution: '牵头组局，负责对各方的沟通和每月的账',
+      benefit: '每月收取固定管理费'
+    },
+    {
+      name: '投资人',
+      category: 'capital',
+      // 收益形式这一栏给试算用，和下面的收入分成是同一个比例、同一个基数；结算只看投资权益。
+      reward: 'revenue_share',
       stage: 'distribution',
       priority: 40,
-      weight: 1,
-      basis: '付完各方之后剩下的归发起方',
-      contribution: '牵头组局，对项目结果负责',
-      benefit: '取得剩余收益'
+      percent: TENNIS_SHARE.percent,
+      base: 'distributable',
+      shareUnits: 1,
+      equityUnits: 1,
+      basis: '按可分配收入的固定比例分成；按出资比例持股，归股东的钱留在项目里',
+      contribution: '出资，用于建店投入',
+      benefit: '按月取得收入分成，并按出资比例持股'
     }
   ]
 }
 
-/** 演唱会的五个默认角色。 */
+/** 演唱会的收入分成只有一份：项目方不出钱的那 20% 提成。 */
+const CONCERT_SHARE: ShareSpec = { percent: '20', totalUnits: 1 }
+
+/**
+ * 演唱会的五个默认角色。
+ *
+ * 艺人和场馆拿的是费用；「项目方提成」是不出钱的收入分成；
+ * 投资人和项目方跟投是股东，按出的钱持股（docs/WORKFLOW.md DR-056）。
+ */
 function concertRoles(artist: number, artistBasis: string, venue: number): RoleSpec[] {
   return [
     {
@@ -232,9 +261,10 @@ function concertRoles(artist: number, artistBasis: string, venue: number): RoleS
       priority: 30,
       percent: '20',
       base: 'distributable',
-      basis: '可分配现金的 20% 先归项目方',
+      shareUnits: 1,
+      basis: '可分配收入的 20% 归项目方，不出钱',
       contribution: '主办、制作与全程执行',
-      benefit: '取得可分配现金的提成'
+      benefit: '取得可分配收入的提成'
     },
     {
       name: '投资人',
@@ -243,9 +273,10 @@ function concertRoles(artist: number, artistBasis: string, venue: number): RoleS
       stage: 'distribution',
       priority: 40,
       weight: 80,
-      basis: '提成之后剩下的按出资占比分，投资人占 80%',
+      equityUnits: 1,
+      basis: '提成之后剩下的归股东，按出的钱持股；留在项目里，分红或清算时再分',
       contribution: '出资，用于演出前的垫付',
-      benefit: '按出资占比分剩余收益'
+      benefit: '按持股比例拥有剩余收益'
     },
     {
       name: '项目方跟投',
@@ -254,9 +285,10 @@ function concertRoles(artist: number, artistBasis: string, venue: number): RoleS
       stage: 'distribution',
       priority: 40,
       weight: 20,
-      basis: '提成之后剩下的按出资占比分，项目方占 20%',
+      equityUnits: 1,
+      basis: '提成之后剩下的归股东，按出的钱持股；留在项目里，分红或清算时再分',
       contribution: '项目方自己出的那部分钱',
-      benefit: '按出资占比分剩余收益'
+      benefit: '按持股比例拥有剩余收益'
     }
   ]
 }
@@ -280,7 +312,8 @@ function takeover(rent: number, rentSource: Source, summary: string): TemplateSp
       ['其他日常支出', 'cost', 30_000, '元 / 月', 'assumption'],
       ['建店投入（一次性，不计入月度账）', 'info', 428_100, '元', 'assumption']
     ],
-    roles: tennisRoles(rent, 215_000, '4.9')
+    roles: tennisRoles(rent, 215_000),
+    share: TENNIS_SHARE
   }
 }
 
@@ -297,7 +330,8 @@ const TN2: TemplateSpec = {
     ['营销及其他', 'cost', 45_000, '元 / 月', 'assumption'],
     ['建店投入（一次性，不计入月度账）', 'info', 785_200, '元', 'assumption']
   ],
-  roles: tennisRoles(110_000, 205_000, '7.5')
+  roles: tennisRoles(110_000, 205_000),
+  share: TENNIS_SHARE
 }
 
 const TN3: TemplateSpec = {
@@ -314,7 +348,8 @@ const TN3: TemplateSpec = {
     ['气膜保险与年检', 'cost', null, '元 / 月', 'todo'],
     ['建店投入（一次性，不计入月度账）', 'info', 1_544_000, '元', 'assumption']
   ],
-  roles: tennisRoles(60_000, 170_000, '19.5')
+  roles: tennisRoles(60_000, 170_000),
+  share: TENNIS_SHARE
 }
 
 const CT1: TemplateSpec = {
@@ -332,7 +367,8 @@ const CT1: TemplateSpec = {
     ['税费（估）', 'cost', 9_147_000, '元', 'assumption'],
     ['演出前要垫的钱（不计入账）', 'info', 72_663_000, '元', 'assumption']
   ],
-  roles: concertRoles(30_000_000, '固定秀费，已含在成本里', 12_000_000)
+  roles: concertRoles(30_000_000, '固定秀费，已含在成本里', 12_000_000),
+  share: CONCERT_SHARE
 }
 
 const CT2: TemplateSpec = {
@@ -350,7 +386,8 @@ const CT2: TemplateSpec = {
     ['税费（估）', 'cost', 8_453_000, '元', 'assumption'],
     ['演出前要垫的钱（不计入账）', 'info', 46_308_000, '元', 'assumption']
   ],
-  roles: concertRoles(34_625_000, '保底秀费加票房分成，按标准假设折算，已含在成本里', 12_000_000)
+  roles: concertRoles(34_625_000, '保底秀费加票房分成，按标准假设折算，已含在成本里', 12_000_000),
+  share: CONCERT_SHARE
 }
 
 /** 一个店型：已发布的各版按顺序排；draft 是还没发布的下一版。 */
@@ -447,7 +484,8 @@ type PeriodSpec = {
   /** 只有这几方已经确认。不给就是全部确认。 */
   agreed?: string[]
   /**
-   * 这一期钱不够付，各方谈定的办法：别人照付，这个角色先少拿，差额记成欠款以后补。
+   * 这一期各方谈定的实付办法：别人照付，这个角色先少拿，差额记成欠款以后补。
+   * 少拿多少：这一期的收入不够付成本的那一截。
    * 给的是角色名和「各方是怎么谈定的」那句话。
    */
   plan?: { defer: string; note: string }
@@ -473,6 +511,8 @@ type OwnModel = {
     amount?: number
     priority: number
     basis: string
+    /** 一份带几股。不给就是不持股。 */
+    equityUnits?: number
   }[]
 }
 
@@ -491,6 +531,11 @@ type ProjectSpec = {
   parameters?: [string, number][]
   /** 角色名 → 新的数（固定金额填元，分成填百分比，分剩下的填权重）。 */
   roles?: [string, string][]
+  /**
+   * 照线下谈定的结果改收入分成的条款：合计百分之几、一共多少份（开放认购时等于要约的份数）。
+   * 不给就沿用模板的。
+   */
+  share?: [string, number]
   /** 谁承担哪个角色：角色名、身份。 */
   parties?: [string, string][]
   offer?: OfferSpec
@@ -512,7 +557,7 @@ const PROJECTS: ProjectSpec[] = [
     name: '建邺澄湾室内网球馆',
     summary: '接手一家经营三年的室内网球馆，翻新面层和灯光后继续经营。4 片场地。',
     background:
-      '原经营方退出，场地和会员基础都在。这次合作把场地方、运营团队和投资人放到同一张账上：租金和人工先付，投资人回本前按营业收入分成，剩下的归发起方。',
+      '原经营方退出，场地和会员基础都在。这次合作把场地方、运营团队和投资人放到同一张账上：租金、人工和发起方的管理费先付；投资人按出资比例持股，并按可分配收入分成；剩下的归股东，留在项目里。',
     owner: 'chengwan',
     sbu: 'TN1',
     target: 'operating',
@@ -526,8 +571,9 @@ const PROJECTS: ProjectSpec[] = [
     ],
     roles: [
       ['运营团队', '195000'],
-      ['投资人', '7.5']
+      ['投资人', '26.2']
     ],
+    share: ['26.2', 44],
     parties: [
       ['场地方', 'binhe'],
       ['运营团队', 'ye'],
@@ -537,7 +583,7 @@ const PROJECTS: ProjectSpec[] = [
       role: '投资人',
       unitPrice: 10_000,
       units: 44,
-      note: '用于翻新面层、灯光和更衣室。回本前按营业收入的 7.5% 分成。',
+      note: '用于翻新面层、灯光和更衣室。按出资比例持股，并按可分配收入分成，认满合计 26.2%（假设）。',
       subscribers: [
         ['qin', 14],
         ['qishan', 30]
@@ -566,7 +612,7 @@ const PROJECTS: ProjectSpec[] = [
     key: 'B',
     name: '滨江汀岚室内网球中心',
     summary: '租下江边一处闲置的室内空间，从零建一家 4 片场地的网球中心。',
-    background: '发起方自己带运营团队。建店投入由两位投资人出，回本前按营业收入分成。',
+    background: '发起方自己带运营团队。建店投入由两位投资人出，按出资比例持股，并按可分配收入分成。',
     owner: 'tinglan',
     sbu: 'TN2',
     target: 'operating',
@@ -579,8 +625,9 @@ const PROJECTS: ProjectSpec[] = [
     ],
     roles: [
       ['运营团队', '180000'],
-      ['投资人', '9.3']
+      ['投资人', '28.8']
     ],
+    share: ['28.8', 95],
     parties: [
       ['场地方', 'yunqi'],
       ['运营团队', 'tinglan'],
@@ -604,7 +651,7 @@ const PROJECTS: ProjectSpec[] = [
         end: 'settled',
         plan: {
           defer: '运营团队',
-          note: '8 月只营业了半个月，收入不够付全部成本。各方商量后同意：场地租金照付，运营团队这一期先少拿，差额记成欠款，下一期有利润时先补。（演示数据）'
+          note: '8 月只营业了半个月，收入不够付这一期的成本。各方商量后同意：场地租金照付，运营团队这一期先少拿，差额记成欠款，下一期先补。（演示数据）'
         }
       },
       { label: '2026 年 9 月', revenue: 512_000, cost: 371_000, end: 'settled' },
@@ -634,10 +681,8 @@ const PROJECTS: ProjectSpec[] = [
       ['气膜保险与年检', 4_000],
       ['建店投入（一次性，不计入月度账）', 1_599_700]
     ],
-    roles: [
-      ['运营团队', '162000'],
-      ['投资人', '20.1']
-    ],
+    roles: [['运营团队', '162000']],
+    share: ['30', 160],
     parties: [
       ['场地方', 'binhe'],
       ['运营团队', 'tinglan'],
@@ -647,7 +692,7 @@ const PROJECTS: ProjectSpec[] = [
       role: '投资人',
       unitPrice: 10_000,
       units: 160,
-      note: '用于气膜、地基、面层和配套。回本前按营业收入的 20.1% 分成。',
+      note: '用于气膜、地基、面层和配套。按出资比例持股，并按可分配收入分成，认满合计 30%（假设）。',
       subscribers: [
         ['qishan', 50],
         ['qin', 12]
@@ -658,12 +703,13 @@ const PROJECTS: ProjectSpec[] = [
   {
     key: 'D',
     name: 'Kessa Lune 成都站',
-    summary: '两场体育场演唱会，固定秀费。已经演完并结清。',
+    summary: '两场体育场演唱会，固定秀费。已经演完，这一期已经结算。',
     background:
-      '艺人拿固定秀费，票房的好坏由项目方和投资人承担。两场演完之后一次结清：先付艺人和场馆，项目方拿提成，剩下的按出资占比分。',
+      '艺人拿固定秀费，票房的好坏由项目方和投资人承担。两场演完之后结算：先付艺人和场馆，项目方拿可分配收入的 20%，剩下的归股东（投资人和项目方跟投），留在项目里，等分红或清算。',
     owner: 'yaoshi',
     sbu: 'CT1',
-    target: 'closed',
+    // 停在运营，不是结束：归股东的钱还在项目账上，清算还没有做，现在说「结束」不是实情。
+    target: 'operating',
     parameters: [
       ['净票房收入', 90_062_000],
       ['净赞助和补贴', 13_411_000],
@@ -773,6 +819,7 @@ const PROJECTS: ProjectSpec[] = [
     sbu: 'TN3',
     target: 'funded',
     parameters: [['气膜保险与年检', 4_500]],
+    share: ['30', 150],
     parties: [
       ['场地方', 'yunqi'],
       ['运营团队', 'ye'],
@@ -853,7 +900,8 @@ const PROJECTS: ProjectSpec[] = [
           stage: 'distribution',
           reward: 'residual',
           priority: 40,
-          basis: '付完各方之后剩下的归发起方'
+          basis: '付完各方之后剩下的归发起方：发起方持股',
+          equityUnits: 1
         }
       ]
     },
@@ -886,7 +934,7 @@ const POSTS: [string, PostKind, string, string, string?, string?][] = [
     'chengwan',
     'demand',
     '河西星澜网球馆找投资人',
-    '改造投入 40 多万，回本前按营业收入分成。条款写在项目里。',
+    '改造投入 40 多万，投资人按出资比例持股，并按可分配收入分成。条款写在项目里。',
     'F',
     '投资人'
   ],
@@ -894,7 +942,7 @@ const POSTS: [string, PostKind, string, string, string?, string?][] = [
     'langqiao',
     'demand',
     '青浦朗桥气膜网球中心还差 98 份',
-    '每份 1 万，回本前按营业收入的 20.1% 分成。认购在项目的募资页。',
+    '每份 1 万，按出资比例持股，并按可分配收入分成。认购在项目的募资页。',
     'C',
     '投资人'
   ],
@@ -958,7 +1006,13 @@ const POSTS: [string, PostKind, string, string, string?, string?][] = [
     '营业收入 57.9 万，各方已确认，这一期已经分完。',
     'A'
   ],
-  ['yaoshi', 'update', 'Kessa Lune 成都站已结清', '两场演完，各方确认之后一次结清，项目结束。', 'D'],
+  [
+    'yaoshi',
+    'update',
+    'Kessa Lune 成都站已结算',
+    '两场演完，各方确认之后这一期已经结算。归股东的钱留在项目里，等清算。',
+    'D'
+  ],
   ['langqiao', 'update', '松江九峰气膜网球公园：合约全部签完', '场地已交付，投资人的钱正在到位。', 'H']
 ]
 
@@ -1261,6 +1315,12 @@ async function fillDraft(sbuId: string, spec: TemplateSpec): Promise<string> {
       position: String(position)
     })
   }
+  if (spec.share !== undefined) {
+    await submit(staffCookie, `${TEMPLATES}/${versionId}/capital/share`, {
+      sharePercent: spec.share.percent,
+      shareTotalUnits: String(spec.share.totalUnits)
+    })
+  }
   for (const [position, role] of spec.roles.entries()) {
     await submit(staffCookie, `${TEMPLATES}/${versionId}/roles`, {
       name: role.name,
@@ -1272,6 +1332,8 @@ async function fillDraft(sbuId: string, spec: TemplateSpec): Promise<string> {
       percent: role.percent ?? '',
       base: role.base ?? '',
       weight: role.weight === undefined ? '' : String(role.weight),
+      shareUnits: String(role.shareUnits ?? 0),
+      equityUnits: String(role.equityUnits ?? 0),
       basis: role.basis,
       contribution: role.contribution,
       benefit: role.benefit,
@@ -1391,6 +1453,13 @@ async function buildModel(spec: ProjectSpec, projectId: string): Promise<void> {
         contribution: '',
         benefit: ''
       })
+      if (role.equityUnits !== undefined) {
+        await act(spec.owner, `${model}/roles/rights`, {
+          roleId: roleOf(projectId, role.name).id,
+          shareUnits: '0',
+          equityUnits: String(role.equityUnits)
+        })
+      }
     }
   }
   if (spec.quantity !== undefined) {
@@ -1411,6 +1480,12 @@ async function buildModel(spec: ProjectSpec, projectId: string): Promise<void> {
   for (const [name, value] of spec.roles ?? []) {
     const role = roleOf(projectId, name)
     await act(spec.owner, `${model}/roles/set`, { roleId: role.id, reward: role.reward, value })
+  }
+  if (spec.share !== undefined) {
+    await act(spec.owner, `${model}/capital/share`, {
+      sharePercent: spec.share[0],
+      shareTotalUnits: String(spec.share[1])
+    })
   }
 }
 
@@ -1504,7 +1579,8 @@ async function runPeriod(spec: ProjectSpec, projectId: string, period: PeriodSpe
   })
   await act(spec.owner, `${base}/compute`, { periodId })
   if (period.plan !== undefined) {
-    // 钱不够付：把「线下谈定」的办法录成实付方案。差多少照库里的数算，不在这里另写一个数。
+    // 把「线下谈定」的办法录成实付方案：这一期的收入不够付成本的那一截，由约好的那个角色先少拿。
+    // 差多少照库里的数算，不在这里另写一个数。
     const lines = rows(
       'SELECT id, role_name, stage, amount_cents FROM payout_lines WHERE period_id = ?',
       periodId
@@ -1825,6 +1901,37 @@ function verify(): void {
         .length
     ],
     ['记过的欠款', count('SELECT COUNT(*) FROM payout_debts'), 1],
+    [
+      '没有任何角色持股的项目',
+      count(
+        `SELECT COUNT(*) FROM projects AS p
+          WHERE NOT EXISTS (SELECT 1 FROM project_roles WHERE project_id = p.id AND equity_units > 0)`
+      ),
+      0
+    ],
+    [
+      '核算过、却没有照三类权益算的结算期',
+      count(
+        `SELECT COUNT(*) FROM settlement_periods
+          WHERE status <> 'collecting' AND (distributable_cents IS NULL OR to_equity_cents IS NULL)`
+      ),
+      0
+    ],
+    [
+      '各股东的数加起来和「本期归股东」对不上的结算期',
+      count(
+        `SELECT COUNT(*) FROM settlement_periods AS d
+          WHERE d.status <> 'collecting'
+            AND d.to_equity_cents <>
+                (SELECT COALESCE(SUM(equity_cents), 0) FROM payout_lines WHERE period_id = d.id)`
+      ),
+      0
+    ],
+    [
+      '台账上还有按旧办法记成「分配」的付款',
+      count(`SELECT COUNT(*) FROM ledger_entries WHERE nature = 'distribution'`),
+      0
+    ],
     [
       '还没补完的欠款（下一期有利润，应当已经补上）',
       count(`SELECT COUNT(*) FROM payout_debts WHERE status = 'open'`),
