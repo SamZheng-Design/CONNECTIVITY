@@ -417,6 +417,8 @@ export type PreviewParticipation = {
   subjectId: string
   subjectName: string
   units: number
+  /** 这一方认购了多少钱。借款的角色，试算拿它当本金。没有认购的是 0。 */
+  pledgedCents: number
 }
 
 /** 试算出来的一行。 */
@@ -473,7 +475,8 @@ export type PeriodPreview = {
  * 和结算只有四处不同，都因为试算时钱还没有动、人也可能还没到齐：
  *
  *   没有旧欠，没有期初的钱。
- *   借款的本金以实际到位的为准，试算时还没有，所以**试算不计本息**——那一行只写条款。
+ *   借款的本金，结算时是实际到位的钱；试算时钱还没到，**照这一方认购的金额算**（pledgedCents），
+ *   算的是还款计划的第 1 期。还没有认购金额的出借人，本金是 0，本息也是 0。
  *   没有人承担的成本角色，钱照样算出来，标「还没有人承担」；
  *   没有人承担的分配段角色金额是 0，它值多少要看认掉几份，认满时的合计在 capital 里。
  *   投资权益没填齐时不报错：成本段照算，分配段各行是 0，差什么写在 blockers 里。
@@ -490,9 +493,12 @@ export function previewPeriod(input: {
   participations: readonly PreviewParticipation[]
 }): PeriodPreview {
   const people: PeriodParticipation[] = input.participations.map((item) => ({
-    ...item,
+    roleId: item.roleId,
+    subjectId: item.subjectId,
+    subjectName: item.subjectName,
+    units: item.units,
     id: `party:${item.roleId}:${item.subjectId}`,
-    loanCents: 0
+    loanCents: item.pledgedCents
   }))
   const taken = (role: PeriodRole): boolean => people.some((item) => item.roleId === role.id)
   const blockers = termsBlockers(input.classes, input.roles, people)
@@ -548,7 +554,7 @@ export function previewPeriod(input: {
         basis: empty
           ? `${line.basis}（还没有人承担）`
           : line.claim === 'debt'
-            ? `${seatLabel(input.classes, role)}；本金以实际到位的借款为准，试算不计本息`
+            ? `${line.basis}。本金照认购的金额算，结算时以实际到位的为准；以后各期照还款计划`
             : line.basis
       })
     }
@@ -574,12 +580,12 @@ export function previewPeriod(input: {
     }
   }
 
-  // 认满时的合计：同一个算法，把收入分成当作全部认掉。
+  // 认满时的合计：同一个算法，把收入分成当作全部认掉。借款的本息照已经认购的本金算。
   const share = input.classes.share
   const full = settleCapitalPeriod({
     ...plan,
     costCents: result.costCents,
-    debtDueCents: 0,
+    debtDueCents: result.debtDueCents,
     share: share === null ? null : { ...share, holders: [{ id: 'full', units: share.totalUnits }] }
   })
 

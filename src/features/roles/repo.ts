@@ -5,6 +5,7 @@
  * 不负责：业务判断和整批提交（见 service.ts）；算账本身（见 src/domain/terms）。
  *
  * 角色那张表归 model 功能读写，这里只在查询里顺带读它的名称和条款，不写。
+ * 认购那张表归 funding 功能读写，这里只顺带读「这一行参与认购了多少钱」，不写。
  */
 import { newId } from '../../platform/crypto'
 
@@ -32,17 +33,21 @@ export type ParticipationRow = {
   role_stage: RoleStageValue
   subject_name: string
   subject_kind: SubjectKindValue
+  /** 这一行参与认购了多少钱（一行参与最多一笔认购）。不是认购来的是 0。 */
+  pledged_cents: number
 }
 
 const SELECT_COLUMNS = `p.id AS id, p.project_id AS project_id, p.role_id AS role_id,
               p.subject_id AS subject_id, p.units AS units, p.note AS note,
               p.created_at AS created_at,
               r.name AS role_name, r.stage AS role_stage,
-              s.name AS subject_name, s.kind AS subject_kind`
+              s.name AS subject_name, s.kind AS subject_kind,
+              COALESCE(f.amount_cents, 0) AS pledged_cents`
 
 const SELECT_FROM = `FROM project_participations AS p
          JOIN project_roles AS r ON r.id = p.role_id
-         JOIN subjects AS s ON s.id = p.subject_id`
+         JOIN subjects AS s ON s.id = p.subject_id
+         LEFT JOIN funding_subscriptions AS f ON f.participation_id = p.id`
 
 /**
  * 一个项目里的全部参与。

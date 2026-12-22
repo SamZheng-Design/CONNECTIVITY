@@ -129,7 +129,10 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
     dependsOn: ['projects', 'model', 'domain-terms'],
     files: [
       { path: 'src/features/roles/index.ts', role: '对外出口' },
-      { path: 'src/features/roles/repo.ts', role: 'project_participations 一张表的读写语句' },
+      {
+        path: 'src/features/roles/repo.ts',
+        role: 'project_participations 一张表的读写语句；顺带读这一行参与认购了多少钱（试算借款本息时当本金）'
+      },
       {
         path: 'src/features/roles/service.ts',
         role: '记下和改动「谁承担了哪个角色」；一人兼多角色分开算（R3）'

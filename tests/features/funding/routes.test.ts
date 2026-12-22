@@ -238,6 +238,55 @@ describe('开一份要约：条件由发起方定（R13）', () => {
     expect(after).not.toContain('不带投资权益')
   })
 
+  it('借款的角色：年利率是填的；有人认购之后，试算照认购的金额算出这一期的利息（DR-062）', async () => {
+    const { projectId, owner, roleId, offerId } = await readyProject('借款算利息')
+    // 项目至少要有一个持股的角色，权益结构才说得通。
+    await database.batch([
+      insertRoleStatement(database, projectId, {
+        name: '发起方',
+        category: 'coordination',
+        stage: 'distribution',
+        reward: 'residual',
+        amountCents: null,
+        perMille: null,
+        base: null,
+        weight: 1,
+        priority: 30,
+        contribution: '牵头',
+        benefit: '持股',
+        basis: '持股',
+        origin: 'added',
+        position: 1,
+        lends: false,
+        shareUnits: 0,
+        equityUnits: 1
+      })
+    ])
+    const steps: [string, Record<string, string>][] = [
+      ['capital/debt', { debtRate: '12', debtPeriodsPerYear: '12', debtPeriods: '3', debtMethod: 'bullet' }],
+      ['roles/rights', { roleId, lends: 'on', shareUnits: '0', equityUnits: '0' }]
+    ]
+    for (const [suffix, fields] of steps) {
+      expect((await postForm(env, `/p/${projectId}/model/${suffix}`, fields, owner)).status).toBe(303)
+    }
+    // 要约上写明认一份换到什么：这是借款，照什么条款还。
+    const offer = await (await getPage(env, `/p/${projectId}/funding`, owner)).text()
+    expect(offer).toContain('借款：年利率 12%，分 3 期，按期付息，到期还本')
+
+    // 还没有人认购：本金是 0，利息也是 0。
+    const lender = await verifiedPerson('出借的人')
+    expect((await subscribe(projectId, lender.cookie, offerId, '3')).status).toBe(303)
+
+    // 手算：认 3 份 × 1 万 = 本金 3 万；年利率 12%、一年 12 期，第 1 期利息 = 3 万 × 12% ÷ 12 = 300 元。
+    const roles = await (await getPage(env, `/p/${projectId}/roles`, owner)).text()
+    expect(roles).toContain(`data-money="${yuan(300)}"`)
+    expect(roles).toContain('债权：年利率 12%，第 1 期（共 3 期），按期付息，到期还本。本金照认购的金额算')
+
+    // 「生意」那一页只照条款算、不看谁认了多少：照实说本息还没有扣。
+    const model = await (await getPage(env, `/p/${projectId}/model`, owner)).text()
+    expect(model).toContain('所以借款的本息还没有扣')
+  })
+
   it('只有发起方能开：成员提交被挡回来', async () => {
     const { projectId, roleId } = await readyProject('成员开不了')
     const other = await verifiedPerson('普通成员')

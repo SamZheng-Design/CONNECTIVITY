@@ -602,11 +602,13 @@ describe('试算和结算是同一段算法（DR-061）', () => {
       costCents: yuan(100_000),
       classes: SHARE_ONLY,
       roles: PLAIN_ROLES,
-      participations: parties.map(({ roleId, subjectId, subjectName, units }) => ({
+      // 试算时钱还没到：认购的金额就是到时候要打进来的本金。
+      participations: parties.map(({ roleId, subjectId, subjectName, units, loanCents }) => ({
         roleId,
         subjectId,
         subjectName,
-        units
+        units,
+        pledgedCents: loanCents
       })),
       ...fields
     })
@@ -690,19 +692,53 @@ describe('试算和结算是同一段算法（DR-061）', () => {
     })
   })
 
-  it('借款的角色：试算不知道实际到位多少本金，不计本息，并且写明', () => {
-    // 不扣利息：可分配收入 20 万。收入分成 4 万：甲 2.4 万，乙 1.6 万。归股东 16 万，10 股：甲 9.6 万，乙 6.4 万。
+  it('借款的角色：本金照认购的金额算，利息照填的年利率算，数和结算第 1 期一分不差', () => {
+    // 认购 100 万，年利率 12%、按月：第 1 期利息 1 万。经营结余 20 万 − 1 万 = 可分配收入 19 万。
+    // 收入分成 3.8 万：甲 2.28 万，乙 1.52 万。归股东 15.2 万，10 股：甲 9.12 万，乙 6.08 万。
     const result = preview({ classes: THREE_CLASSES, roles: FULL_ROLES }, FULL_PARTIES)
     expect(rows(result)).toEqual([
       ['land', 's-land', 'cost', yuan(80_000), null],
-      ['lend', 's-lend', 'debt', 0, null],
-      ['inv', 's-a', 'share', yuan(24_000), yuan(96_000)],
-      ['inv', 's-b', 'share', yuan(16_000), yuan(64_000)]
+      ['lend', 's-lend', 'debt', yuan(10_000), null],
+      ['inv', 's-a', 'share', yuan(22_800), yuan(91_200)],
+      ['inv', 's-b', 'share', yuan(15_200), yuan(60_800)]
     ])
-    expect(result.lines[1]?.basis).toBe(
-      '借款：年利率 12%，分 3 期，按期付息，到期还本；本金以实际到位的借款为准，试算不计本息'
+    const settled = computeCapitalPeriod(full())
+    expect(result.lines.map((line) => [line.amountCents, line.equityCents])).toEqual(
+      settled.lines.map((line) => [line.amountCents, line.equityCents])
     )
-    // 出借人还没到时，同一句条款，标明还没有人承担。
+    expect(result.lines[1]?.basis).toBe(
+      '债权：年利率 12%，第 1 期（共 3 期），按期付息，到期还本。本金照认购的金额算，结算时以实际到位的为准；以后各期照还款计划'
+    )
+    expect(result.distributedCents).toBe(yuan(48_000))
+    expect(result.capital).toEqual({
+      distributableCents: yuan(190_000),
+      shareCents: yuan(38_000),
+      toEquityCents: yuan(152_000)
+    })
+  })
+
+  it('年利率填 0：借款那一行这一期是 0，可分配收入一分不少', () => {
+    const interestFree: CapitalClasses = {
+      debt: { annualRateBp: 0, periodsPerYear: 12, periods: 3, method: 'bullet' },
+      share: THREE_CLASSES.share
+    }
+    const result = preview({ classes: interestFree, roles: FULL_ROLES }, FULL_PARTIES)
+    expect(rows(result)[1]).toEqual(['lend', 's-lend', 'debt', 0, null])
+    expect(result.capital).toEqual({
+      distributableCents: yuan(200_000),
+      shareCents: yuan(40_000),
+      toEquityCents: yuan(160_000)
+    })
+  })
+
+  it('出借人还没认购、或者还没到：本金是 0，本息也是 0，写的还是同一句条款', () => {
+    const unpaid = preview(
+      { classes: THREE_CLASSES, roles: FULL_ROLES },
+      FULL_PARTIES.map((item) => ({ ...item, loanCents: 0 }))
+    )
+    expect(rows(unpaid)[1]).toEqual(['lend', 's-lend', 'debt', 0, null])
+    expect(unpaid.capital?.distributableCents).toBe(yuan(200_000))
+
     const empty = preview({ classes: THREE_CLASSES, roles: FULL_ROLES }, [])
     expect(empty.lines[1]).toMatchObject({
       claim: 'debt',

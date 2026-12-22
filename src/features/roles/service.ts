@@ -52,6 +52,8 @@ export type ParticipationView = {
   subjectName: string
   subjectKind: SubjectKindValue
   units: number
+  /** 这一行参与认购了多少钱。不是认购来的（发起方直接指派的）是 0。 */
+  pledgedCents: number
   note: string
   createdAt: string
 }
@@ -67,6 +69,7 @@ function toView(row: ParticipationRow): ParticipationView {
     subjectName: row.subject_name,
     subjectKind: row.subject_kind,
     units: row.units,
+    pledgedCents: row.pledged_cents,
     note: row.note,
     createdAt: row.created_at
   }
@@ -100,7 +103,9 @@ export async function getModelWithParticipations(
       roleId: item.roleId,
       subjectId: item.subjectId,
       subjectName: item.subjectName,
-      units: item.units
+      units: item.units,
+      // 借款的角色，试算拿认购的金额当本金；结算时用实际到位的钱。
+      pledgedCents: item.pledgedCents
     }))
   })
   return { model, participations }

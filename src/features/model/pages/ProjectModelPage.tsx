@@ -279,7 +279,9 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
                   。收入分成全部认满时合计分出{' '}
                   <Money cents={view.participation.capital.shareCents} size="sm" muted />
                   ；剩下的 <Money cents={view.participation.capital.toEquityCents} size="sm" muted />{' '}
-                  归股东，留在项目里，不在这一期付。借款的本息以实际到位的本金为准，这里不计。
+                  归股东，留在项目里，不在这一期付。
+                  {view.capital.debt !== null &&
+                    '这一页只照条款算，不看谁认了多少，所以借款的本息还没有扣；有人认购之后，「各方」和「方案」里照认购的金额和下面定的年利率算。'}
                   每一期结算用的是同一个算法，只是换成当期实际的收入和成本。
                 </p>
               )}
