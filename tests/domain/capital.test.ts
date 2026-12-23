@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest'
 import {
   debtSchedule,
   declareDividend,
+  liquidate,
   isRepaymentMethod,
   REPAYMENT_METHOD_LABELS,
   REPAYMENT_METHODS,
@@ -464,5 +465,108 @@ describe('靠算式本身成立的几条性质：换两千组数逐条核对', (
     // 两种情形都确实走到了，上面的断言不是空转。
     expect(shortfalls).toBeGreaterThan(50)
     expect(dividends).toBeGreaterThan(50)
+  })
+})
+
+describe('清算：先补欠款，再还借款的本金，剩下的按持股分（DR-063）', () => {
+  const HOLDERS: Holding[] = [
+    { id: 'a', units: 6 },
+    { id: 'b', units: 4 }
+  ]
+  const LENDERS = [
+    { id: 'x', principalCents: wan(30) },
+    { id: 'y', principalCents: wan(10) }
+  ]
+
+  it('钱够：欠款补完、本金还清，剩下的按持股分，三部分加起来等于账上的钱', () => {
+    // 账上 100 万。欠款 5 万；本金 40 万；剩 55 万，10 股：甲 33 万，乙 22 万。
+    const result = liquidate({ cashCents: wan(100), arrearsCents: wan(5), lenders: LENDERS, equity: HOLDERS })
+    expect(result).toEqual({
+      arrearsPaidCents: wan(5),
+      principalLines: [
+        { id: 'x', amountCents: wan(30) },
+        { id: 'y', amountCents: wan(10) }
+      ],
+      equityLines: [
+        { id: 'a', amountCents: wan(33) },
+        { id: 'b', amountCents: wan(22) }
+      ],
+      unpaidCents: 0
+    })
+  })
+
+  it('本金还不完：债权人按各自没收回的本金比例分，股东是 0', () => {
+    // 账上 25 万。欠款 5 万先补；剩 20 万还 40 万的本金，3:1：15 万和 5 万。还差 20 万。
+    const result = liquidate({ cashCents: wan(25), arrearsCents: wan(5), lenders: LENDERS, equity: HOLDERS })
+    expect(result.arrearsPaidCents).toBe(wan(5))
+    expect(result.principalLines.map((line) => line.amountCents)).toEqual([wan(15), wan(5)])
+    expect(result.equityLines.map((line) => line.amountCents)).toEqual([0, 0])
+    expect(result.unpaidCents).toBe(wan(20))
+  })
+
+  it('连欠款都补不完：债权人和股东都是 0', () => {
+    const result = liquidate({ cashCents: wan(3), arrearsCents: wan(5), lenders: LENDERS, equity: HOLDERS })
+    expect(result.arrearsPaidCents).toBe(wan(3))
+    expect(result.principalLines.map((line) => line.amountCents)).toEqual([0, 0])
+    expect(result.equityLines.map((line) => line.amountCents)).toEqual([0, 0])
+    expect(result.unpaidCents).toBe(wan(42))
+  })
+
+  it('没有借款、没有欠款：账上的钱全部按持股分；分不尽的那一分也有去处', () => {
+    const result = liquidate({
+      cashCents: 100,
+      arrearsCents: 0,
+      lenders: [],
+      equity: [
+        { id: 'a', units: 1 },
+        { id: 'b', units: 1 },
+        { id: 'c', units: 1 }
+      ]
+    })
+    expect(result.principalLines).toEqual([])
+    expect(result.equityLines.reduce((sum, line) => sum + line.amountCents, 0)).toBe(100)
+    expect(result.unpaidCents).toBe(0)
+  })
+
+  it('随便什么数：三部分加起来严格等于账上的钱', () => {
+    let seed = 20261222
+    const next = (max: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed % max
+    }
+    for (let round = 0; round < 500; round += 1) {
+      const cashCents = next(5_000_000)
+      const result = liquidate({
+        cashCents,
+        arrearsCents: next(1_000_000),
+        lenders: [
+          { id: 'x', principalCents: next(2_000_000) },
+          { id: 'y', principalCents: next(2_000_000) }
+        ],
+        equity: [
+          { id: 'a', units: 1 + next(9) },
+          { id: 'b', units: 1 + next(9) }
+        ]
+      })
+      const out =
+        result.arrearsPaidCents +
+        result.principalLines.reduce((sum, line) => sum + line.amountCents, 0) +
+        result.equityLines.reduce((sum, line) => sum + line.amountCents, 0)
+      expect(out).toBe(cashCents)
+    }
+  })
+
+  it('说不通的数：报错', () => {
+    expect(() => liquidate({ cashCents: -1, arrearsCents: 0, lenders: [], equity: HOLDERS })).toThrow()
+    expect(() => liquidate({ cashCents: 1, arrearsCents: -1, lenders: [], equity: HOLDERS })).toThrow()
+    expect(() =>
+      liquidate({
+        cashCents: 1,
+        arrearsCents: 0,
+        lenders: [{ id: 'x', principalCents: 0.5 }],
+        equity: HOLDERS
+      })
+    ).toThrow()
+    expect(() => liquidate({ cashCents: 1, arrearsCents: 0, lenders: [], equity: [] })).toThrow(/没有股东/)
   })
 })

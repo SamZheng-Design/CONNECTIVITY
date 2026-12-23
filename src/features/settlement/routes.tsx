@@ -32,7 +32,7 @@ import { requireAction } from '../../platform/gate'
 import { operationOf, viewerOf, visitOf } from '../../platform/http'
 import { appendNotice, NOTICE_PARAMETER } from '../../platform/notices'
 import type { Viewer } from '../../platform/viewer'
-import { SETTLEMENT_FAILURES, resolveSettlementNotice } from './notices'
+import { RESOLUTION_FAILURES, SETTLEMENT_FAILURES, resolveSettlementNotice } from './notices'
 import { ProjectSettlementPage } from './pages/ProjectSettlementPage'
 import {
   parseNumber,
@@ -54,6 +54,13 @@ import {
   waiveDebt
 } from './service'
 import type { PlanLine, SettlementBasis } from './service'
+import {
+  executeResolution,
+  getResolutions,
+  proposeResolution,
+  respondToResolution,
+  withdrawResolution
+} from './resolutions.service'
 
 export const settlementRoutes = new Hono<AppEnv>()
 
@@ -77,7 +84,11 @@ function pathsOf(projectId: string) {
     reopen: PROJECT_PATHS.reopenPeriod(projectId),
     settle: PROJECT_PATHS.settlePeriod(projectId),
     plan: PROJECT_PATHS.planPeriod(projectId),
-    waiveDebt: PROJECT_PATHS.waiveDebt(projectId)
+    waiveDebt: PROJECT_PATHS.waiveDebt(projectId),
+    proposeResolution: PROJECT_PATHS.proposeResolution(projectId),
+    respondResolution: PROJECT_PATHS.respondResolution(projectId),
+    withdrawResolution: PROJECT_PATHS.withdrawResolution(projectId),
+    executeResolution: PROJECT_PATHS.executeResolution(projectId)
   }
 }
 
@@ -101,6 +112,12 @@ async function renderSettlement(
     // 开期、录数、核算、执行和「改这门生意怎么算」同一条权限（R13）。
     canManage: project.actions.includes('publish_proposal')
   })
+  const resolutions = await getResolutions(context.env.DB, projectId, {
+    mySubjectIds: viewer.subjects.map((subject) => subject.id),
+    // 分红和清算也只在「运营」阶段办；结束之后只剩下看。
+    canManage:
+      project.actions.includes('publish_proposal') && stageAllows(project.project.stage, 'settlement')
+  })
 
   const page = (
     <ProjectSettlementPage
@@ -113,6 +130,7 @@ async function renderSettlement(
       }}
       paths={pathsOf(projectId)}
       view={view}
+      resolutions={resolutions}
       notice={options.notice}
     />
   )
@@ -165,6 +183,38 @@ function readInteger(value: string): number | null {
 function readYuanAsCents(value: string): number | null {
   const yuan = readInteger(value)
   return yuan === null ? null : Math.round(yuan * 100)
+}
+
+/**
+ * 角色条款和参与，从「生意」「各方」两边取。核算一期、分红、清算用的都是这一套，
+ * 和当初签约时是同一份——不另存一份，也就不会漂移。
+ */
+async function basisOf(context: Context<AppEnv>, projectId: string): Promise<SettlementBasis> {
+  const { model, participations } = await getModelWithParticipations(context.env.DB, projectId)
+  return {
+    classes: { debt: model.capital.debt, share: model.capital.share },
+    roles: model.roles.map((role) => ({
+      id: role.id,
+      name: role.name,
+      stage: role.stage,
+      reward: role.reward,
+      amountCents: role.amountCents ?? undefined,
+      perMille: role.perMille ?? undefined,
+      base: role.base ?? undefined,
+      weight: role.weight ?? undefined,
+      priority: role.priority,
+      lends: role.lends,
+      shareUnits: role.shareUnits,
+      equityUnits: role.equityUnits
+    })),
+    participations: participations.map((item) => ({
+      id: item.id,
+      roleId: item.roleId,
+      subjectId: item.subjectId,
+      subjectName: item.subjectName,
+      units: item.units
+    }))
+  }
 }
 
 /** 填错了：把那一项的原话端出去，而不是一句「格式错误」。 */
@@ -308,33 +358,7 @@ settlementRoutes.post(PROJECT_PATHS.computePeriod(':projectId'), async (context)
     })
   }
 
-  // 角色条款和参与从「生意」「各方」两边取。核算用的就是这一套条款，
-  // 和当初签约时是同一份——不另存一份，也就不会漂移。
-  const { model, participations } = await getModelWithParticipations(context.env.DB, projectId)
-  const basis: SettlementBasis = {
-    classes: { debt: model.capital.debt, share: model.capital.share },
-    roles: model.roles.map((role) => ({
-      id: role.id,
-      name: role.name,
-      stage: role.stage,
-      reward: role.reward,
-      amountCents: role.amountCents ?? undefined,
-      perMille: role.perMille ?? undefined,
-      base: role.base ?? undefined,
-      weight: role.weight ?? undefined,
-      priority: role.priority,
-      lends: role.lends,
-      shareUnits: role.shareUnits,
-      equityUnits: role.equityUnits
-    })),
-    participations: participations.map((item) => ({
-      id: item.id,
-      roleId: item.roleId,
-      subjectId: item.subjectId,
-      subjectName: item.subjectName,
-      units: item.units
-    }))
-  }
+  const basis = await basisOf(context, projectId)
 
   const result = await computePeriod(
     context.env.DB,
@@ -572,3 +596,174 @@ settlementRoutes.post(PROJECT_PATHS.waiveDebt(':projectId'), async (context) => 
   }
   return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'waived'), SEE_OTHER)
 })
+
+// ---------------------------------------------------------------- 分红和清算
+
+/** 提出、撤回、执行都是发起方的事，开头一样：认人、判阶段、判权限。 */
+async function openForResolution(
+  context: Context<AppEnv>
+): Promise<{ ok: true; viewer: Viewer; project: ProjectView } | { ok: false; response: Response }> {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened
+  }
+  // 先看阶段：项目结束之后发起方也只剩下看，这时说“项目在结束阶段”比说“你做不了”实在。
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return {
+      ok: false,
+      response: await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+    }
+  }
+  if (notOwner(opened.project)) {
+    return {
+      ok: false,
+      response: await renderSettlement(context, opened.project, {
+        notice: RESOLUTION_FAILURES.not_allowed,
+        status: UNPROCESSABLE
+      })
+    }
+  }
+  return opened
+}
+
+/** 一次决议没办成时给人看的话。带数的那几种把数填进去。 */
+function resolutionFailure(
+  result: Exclude<Awaited<ReturnType<typeof proposeResolution>>, { status: 'done' }>
+): NoticeMessage {
+  if (result.status === 'not_ready') {
+    return { ...RESOLUTION_FAILURES.not_ready, text: result.text }
+  }
+  if (result.status === 'over_retained') {
+    return {
+      ...RESOLUTION_FAILURES.over_retained,
+      title: `现在最多能分红 ${formatMoney(result.availableCents)}，这一次没有提出。`
+    }
+  }
+  return RESOLUTION_FAILURES[result.status]
+}
+
+settlementRoutes.post(PROJECT_PATHS.proposeResolution(':projectId'), async (context) => {
+  const opened = await openForResolution(context)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const projectId = opened.project.project.id
+  const form = await readForm(context)
+  const kind = form('kind') === 'liquidation' ? 'liquidation' : 'dividend'
+  const note = parseField(payoutNoteSchema, form('note'))
+  if (!note.ok) {
+    return await badInput(context, opened.project, '说明太长了。', note.message)
+  }
+  // 清算分的是账上全部的钱，不用填金额。
+  const amount =
+    kind === 'liquidation'
+      ? ({ ok: true, value: 0 } as const)
+      : parseNumber(periodAmountSchema, readYuanAsCents(form('amountYuan')))
+  if (!amount.ok || (kind === 'dividend' && amount.value === 0)) {
+    return await badInput(
+      context,
+      opened.project,
+      '分红的金额没填对。',
+      amount.ok ? '分红要大于零。' : amount.message
+    )
+  }
+
+  const result = await proposeResolution(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    { kind, amountCents: amount.value, note: note.value },
+    await basisOf(context, projectId),
+    operationOf(context)
+  )
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: resolutionFailure(result),
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(appendNotice(PROJECT_PATHS.settlement(projectId), 'resolution_proposed'), SEE_OTHER)
+})
+
+settlementRoutes.post(PROJECT_PATHS.respondResolution(':projectId'), async (context) => {
+  const { projectId } = context.req.param() as { projectId: string }
+  const opened = await openForWrite(context, projectId)
+  if (!opened.ok) {
+    return opened.response
+  }
+  // 钱要打到你名下，就得有一个核过身份的收款账户。和确认分账同一个级别。
+  const blocked = requireAction(context, 'payout.receive', PROJECT_PATHS.settlement(projectId))
+  if (blocked !== null) {
+    return blocked
+  }
+  const refused = wrongStage(opened.project)
+  if (refused !== null) {
+    return await renderSettlement(context, opened.project, { notice: refused, status: UNPROCESSABLE })
+  }
+  const form = await readForm(context)
+  const lineId = parseField(idSchema, form('lineId'))
+  const note = parseField(payoutNoteSchema, form('note'))
+  if (!lineId.ok) {
+    return await renderSettlement(context, opened.project, {
+      notice: RESOLUTION_FAILURES.not_found,
+      status: UNPROCESSABLE
+    })
+  }
+  if (!note.ok) {
+    return await badInput(context, opened.project, '说明太长了。', note.message)
+  }
+  const agree = form('agree') === 'yes'
+  const result = await respondToResolution(
+    context.env.DB,
+    opened.viewer,
+    projectId,
+    { lineId: lineId.value, agree, note: note.value },
+    operationOf(context)
+  )
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: resolutionFailure(result),
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(
+    appendNotice(PROJECT_PATHS.settlement(projectId), agree ? 'resolution_confirmed' : 'resolution_rejected'),
+    SEE_OTHER
+  )
+})
+
+/** 撤回和执行只差一个动作，其余完全一样，所以共用一段。 */
+async function closeResolution(context: Context<AppEnv>, action: 'withdraw' | 'execute'): Promise<Response> {
+  const opened = await openForResolution(context)
+  if (!opened.ok) {
+    return opened.response
+  }
+  const projectId = opened.project.project.id
+  const run = action === 'withdraw' ? withdrawResolution : executeResolution
+  const result = await run(context.env.DB, opened.viewer, projectId, operationOf(context))
+  if (result.status !== 'done') {
+    return await renderSettlement(context, opened.project, {
+      notice: resolutionFailure(result),
+      status: UNPROCESSABLE
+    })
+  }
+  return context.redirect(
+    appendNotice(
+      PROJECT_PATHS.settlement(projectId),
+      action === 'withdraw' ? 'resolution_withdrawn' : 'resolution_done'
+    ),
+    SEE_OTHER
+  )
+}
+
+settlementRoutes.post(
+  PROJECT_PATHS.withdrawResolution(':projectId'),
+  async (context) => await closeResolution(context, 'withdraw')
+)
+
+settlementRoutes.post(
+  PROJECT_PATHS.executeResolution(':projectId'),
+  async (context) => await closeResolution(context, 'execute')
+)

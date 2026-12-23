@@ -123,6 +123,14 @@ export const PROJECT_PATHS = {
   settlePeriod: (projectId: string): string => `/p/${projectId}/settlement/settle`,
   /** 钱不够付时，录一份各方谈定的实付方案（提交表单）。 */
   planPeriod: (projectId: string): string => `/p/${projectId}/settlement/plan`,
+  /** 提出一次分红或者清算（提交表单）。 */
+  proposeResolution: (projectId: string): string => `/p/${projectId}/settlement/resolutions`,
+  /** 股东对分红或清算里自己那一行表态（提交表单）。 */
+  respondResolution: (projectId: string): string => `/p/${projectId}/settlement/resolutions/respond`,
+  /** 发起方撤回还没执行的分红或清算（提交表单）。 */
+  withdrawResolution: (projectId: string): string => `/p/${projectId}/settlement/resolutions/withdraw`,
+  /** 全体股东确认之后，执行分红或清算（提交表单）。 */
+  executeResolution: (projectId: string): string => `/p/${projectId}/settlement/resolutions/execute`,
   /** 放弃别人欠自己的一笔款（提交表单）。 */
   waiveDebt: (projectId: string): string => `/p/${projectId}/settlement/debts/waive`,
   /** 把一方指派到一个角色上（提交表单）。 */

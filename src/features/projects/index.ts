@@ -15,6 +15,7 @@
 export { ProjectCard, ProjectCardGrid } from './components/ProjectCard'
 export { PROJECT_PATHS } from './paths'
 export {
+  advanceStatement as projectAdvanceStatement,
   insertEventStatement as projectEventStatement,
   setTemplateStatement as projectTemplateStatement
 } from './repo'

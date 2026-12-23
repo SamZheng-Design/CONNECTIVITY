@@ -30,6 +30,7 @@ export {
   debtSchedule,
   declareDividend,
   isRepaymentMethod,
+  liquidate,
   REPAYMENT_METHOD_LABELS,
   REPAYMENT_METHODS,
   settleCapitalPeriod
@@ -43,6 +44,8 @@ export type {
   DividendResult,
   Holding,
   Installment,
+  LiquidationInput,
+  LiquidationResult,
   RepaymentMethod,
   ShareClass
 } from './capital'

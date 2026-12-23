@@ -259,7 +259,8 @@ describe('进入每个阶段要满足什么（第 4.1 节，DR-050）', () => {
     unverifiedContributionCount: 0,
     settledPeriodCount: 2,
     unsettledPeriodCount: 0,
-    openDebtCount: 0
+    openDebtCount: 0,
+    balanceCents: 0
   }
   /** 一无所有的项目。 */
   const EMPTY: StageFacts = {
@@ -277,7 +278,8 @@ describe('进入每个阶段要满足什么（第 4.1 节，DR-050）', () => {
     unverifiedContributionCount: 0,
     settledPeriodCount: 0,
     unsettledPeriodCount: 0,
-    openDebtCount: 0
+    openDebtCount: 0,
+    balanceCents: 0
   }
   const FORWARD: [ProjectStage, ProjectStage][] = [
     ['forming', 'confirming'],
@@ -379,6 +381,10 @@ describe('进入每个阶段要满足什么（第 4.1 节，DR-050）', () => {
     // 记了欠款、还没补完、本人也没放弃：项目不能就这么结束（DR-051）。
     expect(entryBlockers('operating', 'closed', { ...READY, openDebtCount: 2 }).join('')).toContain(
       '还有 2 笔欠款没有补付'
+    )
+    // 账上还有钱：先清算，不能直接结束（DR-063）。
+    expect(entryBlockers('operating', 'closed', { ...READY, balanceCents: 1 }).join('')).toContain(
+      '项目账上还有钱没有分掉'
     )
   })
 

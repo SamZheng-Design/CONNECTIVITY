@@ -42,6 +42,31 @@ export const SETTLEMENT_NOTICES = {
     title: '这笔欠款你放弃了。',
     text: '它就此了结，改不回来。项目动态里留了一条记录。'
   },
+  resolution_proposed: {
+    tone: 'success',
+    title: '已经提出，等全体股东确认。',
+    text: '每个股东都收到了提醒。全部同意之后，由你来执行。'
+  },
+  resolution_confirmed: {
+    tone: 'success',
+    title: '你已经同意。',
+    text: '等其余股东确认。全部同意之后由发起方执行。'
+  },
+  resolution_rejected: {
+    tone: 'info',
+    title: '你不同意，这一次作废了。',
+    text: '分红和清算要全体股东同意。谈定之后由发起方改了数再提。'
+  },
+  resolution_withdrawn: {
+    tone: 'info',
+    title: '已经撤回。',
+    text: '改好之后可以再提。'
+  },
+  resolution_done: {
+    tone: 'success',
+    title: '钱已经分出去了。',
+    text: '每一笔都记在下面的台账上。'
+  },
   settled: {
     tone: 'success',
     title: '这一期分完了。',
@@ -75,6 +100,11 @@ export const SETTLEMENT_FAILURES = {
     tone: 'warning',
     title: '上一期还没结算完。',
     text: '同一时间只开一期：两期同时等着确认的话，各方分不清自己在确认哪一期。先把上一期走完。'
+  },
+  resolution_open: {
+    tone: 'warning',
+    title: '有一次分红或清算还等着股东确认。',
+    text: '先把它办完或者撤回，再开新的一期：不然分红看的那个数会跟着变。'
   },
   nothing_to_compute: {
     tone: 'warning',
@@ -129,3 +159,52 @@ export function resolveSettlementNotice(key: string | undefined): NoticeMessage 
   }
   return key in SETTLEMENT_NOTICES ? SETTLEMENT_NOTICES[key as keyof typeof SETTLEMENT_NOTICES] : null
 }
+
+/** 分红和清算没办成时，写给用户的那句话。 */
+export const RESOLUTION_FAILURES = {
+  not_found: {
+    tone: 'error',
+    title: '没找到等着确认的那一次分红或清算。',
+    text: '可能已经执行、作废或者撤回了。刷新一下再看。'
+  },
+  not_allowed: {
+    tone: 'error',
+    title: '这件事你做不了。',
+    text: '提出、撤回、执行由发起方来做；同不同意只有股东本人说了算（R13）。'
+  },
+  period_open: {
+    tone: 'warning',
+    title: '有一期结算还没分完。',
+    text: '先把这一期走完，再提分红或清算：这一期归股东多少还没定下来。'
+  },
+  resolution_exists: {
+    tone: 'warning',
+    title: '已经有一次分红或清算等着股东确认。',
+    text: '同一时间只办一次。先把它办完或者撤回。'
+  },
+  not_ready: {
+    tone: 'warning',
+    title: '现在还分不了。',
+    text: '投资权益还没有填齐。'
+  },
+  over_retained: {
+    tone: 'warning',
+    title: '想分的比能分的多，这一次没有提出。',
+    text: '分红只能从以前各期留给股东的钱里出，不动各方投进来的钱。'
+  },
+  nothing_to_distribute: {
+    tone: 'info',
+    title: '项目账上没有钱，没什么可清算的。',
+    text: '可以直接在项目页上把项目推进到“结束”。'
+  },
+  not_all_confirmed: {
+    tone: 'warning',
+    title: '还有股东没有确认。',
+    text: '分红和清算要全体股东同意（DR-058）。等他们本人确认，谁也不能替别人点头。'
+  },
+  stale: {
+    tone: 'warning',
+    title: '提出之后账上的数变了，照原来的数分不了。',
+    text: '撤回这一次，再提一次：各行会照现在的账重新算。'
+  }
+} as const satisfies Record<string, NoticeMessage>

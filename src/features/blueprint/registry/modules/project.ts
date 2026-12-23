@@ -405,10 +405,14 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       '有人提异议时，提醒分账单上的其他各方和发起方',
       '开期、录数、核算、表态、退回、分配只在「运营」阶段办（DR-050）',
       '收入、利润、可分配现金分开显示（R9）',
-      '支出计划、提前结束的清算（还没做）'
+      '分红：留在项目里归股东的钱（留存）不自动分。发起方提出一个数，每个股东本人确认，全部同意后发起方执行，按持股分；有一人不同意这一次作废，发起方也可以撤回（DR-057、DR-058、DR-063）',
+      '清算：发起方提出、全体股东确认后执行。账上的钱先补欠款，再还借款的本金，剩下的按持股分给股东；钱不够还本金时出借人按没收回的本金比例分，股东是 0。分完项目自动进入「结束」（DR-063）',
+      '分红和清算是同一套流程、同两张表，同一时间只能有一次在等确认；等确认期间不能开新的一期，有一期没分完也不能提',
+      '项目账上还有钱时不能直接推进到「结束」，要先清算',
+      '支出计划（还没做）'
     ],
     pages: [{ path: '/p/:projectId/settlement', name: '项目页 · 结算', access: '成员' }],
-    dataObjects: ['结算期', '分账明细', '欠款', '台账流水'],
+    dataObjects: ['结算期', '分账明细', '欠款', '台账流水', '股东决议（分红、清算）', '决议明细'],
     rules: ['R2', 'R3', 'R7', 'R8', 'R9', 'R12', 'R13'],
     dependsOn: ['projects', 'ledger', 'roles', 'model', 'providers', 'domain-terms'],
     files: [
@@ -425,6 +429,14 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
         path: 'src/features/settlement/service.ts',
         role: '开期、录数、按合约核算、确认与异议、退回重算、录实付方案、执行分配并记台账、欠款的补付与放弃'
       },
+      {
+        path: 'src/features/settlement/resolutions.repo.ts',
+        role: 'equity_resolutions、equity_resolution_lines 两张表的读写语句：一次分红或清算，和它名下每个人的那一行'
+      },
+      {
+        path: 'src/features/settlement/resolutions.service.ts',
+        role: '分红和清算：算留存、提出、股东确认或不同意、撤回、执行并记台账；清算完把项目推进到结束'
+      },
       { path: 'src/features/settlement/notices.ts', role: '办完一件事之后显示的那句话' },
       { path: 'src/features/settlement/routes.tsx', role: '项目页 · 结算的网址' },
       {
@@ -434,6 +446,10 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       {
         path: 'src/features/settlement/components/PayoutTable.tsx',
         role: '一期的分账单：谁该拿多少、凭什么、第几顺位付、认没认'
+      },
+      {
+        path: 'src/features/settlement/components/ResolutionPanel.tsx',
+        role: '分红和清算那一栏：留存多少、正在等确认的那一次、提出的表单、以前的记录'
       }
     ],
     tests: ['tests/features/settlement/routes.test.ts'],

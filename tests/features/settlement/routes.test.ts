@@ -230,6 +230,90 @@ async function reopen(projectId: string, cookie: string, periodId: string): Prom
   return await postForm(env, `/p/${projectId}/settlement/reopen`, { periodId }, cookie)
 }
 
+/** 提出一次分红（填金额）或者清算（不填）。 */
+async function propose(
+  projectId: string,
+  cookie: string | undefined,
+  kind: 'dividend' | 'liquidation',
+  amountYuan = '',
+  note = ''
+): Promise<Response> {
+  return await postForm(env, `/p/${projectId}/settlement/resolutions`, { kind, amountYuan, note }, cookie)
+}
+
+/** 股东对分红或清算里自己那一行表态。 */
+async function respondLine(
+  projectId: string,
+  cookie: string,
+  lineId: string,
+  agree: boolean,
+  note = ''
+): Promise<Response> {
+  return await postForm(
+    env,
+    `/p/${projectId}/settlement/resolutions/respond`,
+    { lineId, agree: agree ? 'yes' : 'no', note },
+    cookie
+  )
+}
+
+async function withdrawResolution(projectId: string, cookie: string): Promise<Response> {
+  return await postForm(env, `/p/${projectId}/settlement/resolutions/withdraw`, {}, cookie)
+}
+
+async function executeResolution(projectId: string, cookie: string): Promise<Response> {
+  return await postForm(env, `/p/${projectId}/settlement/resolutions/execute`, {}, cookie)
+}
+
+type ResolutionLine = { id: string; claim: string; units: number; amount_cents: number; status: string }
+/** 等着确认的那一次里，某个人的各行。 */
+async function openLinesOf(projectId: string, subjectId: string): Promise<ResolutionLine[]> {
+  const result = await database
+    .prepare(
+      `SELECT l.id, l.claim, l.units, l.amount_cents, l.status
+         FROM equity_resolution_lines AS l
+         JOIN equity_resolutions AS r ON r.id = l.resolution_id
+        WHERE l.project_id = ? AND l.subject_id = ? AND r.status = 'proposed'
+        ORDER BY l.claim`
+    )
+    .bind(projectId, subjectId)
+    .all<ResolutionLine>()
+  return result.results
+}
+
+type Resolution = { kind: string; amount_cents: number; status: string; void_reason: string }
+/** 这个项目的全部决议，早的在前。 */
+async function resolutionsOf(projectId: string): Promise<Resolution[]> {
+  const result = await database
+    .prepare(
+      `SELECT kind, amount_cents, status, void_reason FROM equity_resolutions
+        WHERE project_id = ? ORDER BY created_at, rowid`
+    )
+    .bind(projectId)
+    .all<Resolution>()
+  return result.results
+}
+
+/** 不属于哪一期的付款（分红、清算）：性质和金额，按性质排。 */
+async function resolutionEntries(projectId: string): Promise<[string, number][]> {
+  const result = await database
+    .prepare(
+      `SELECT nature, amount_cents FROM ledger_entries
+        WHERE project_id = ? AND period_id IS NULL AND kind = 'payout' ORDER BY nature`
+    )
+    .bind(projectId)
+    .all<{ nature: string; amount_cents: number }>()
+  return result.results.map((row) => [row.nature, row.amount_cents])
+}
+
+async function stageOf(projectId: string): Promise<string> {
+  const row = await database
+    .prepare(`SELECT stage FROM projects WHERE id = ?`)
+    .bind(projectId)
+    .first<{ stage: string }>()
+  return String(row?.stage)
+}
+
 /** 当前这一期的编号。 */
 async function currentPeriod(projectId: string): Promise<string> {
   const row = await database
@@ -1393,6 +1477,351 @@ describe('分配段只按三类投资权益拿钱（DR-059、DR-060）', () => {
     expect(after).toContain(`data-operating="${yuan(298_500)}"`)
     expect(after).toContain('data-owed="0"')
   })
+
+  // ---------------------------------------------------------------- 分红和清算（DR-058、DR-063）
+
+  /**
+   * 走完第一期：收入 30 万、成本 10 万，本息 5.1 万。
+   * 分完之后账上 24.9 万；各方投进来的是那 10 万借款；留存 = 24.9 万 − 10 万 = 14.9 万。
+   * 出借人还有 5 万本金没收回。
+   */
+  async function settledCapital(name: string): Promise<Capital> {
+    const ready = await capitalProject(name)
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    await confirmThree(ready, ready.periodId)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    return ready
+  }
+
+  async function pageOf(projectId: string, cookie: string): Promise<string> {
+    return await (await getPage(env, `/p/${projectId}/settlement`, cookie)).text()
+  }
+
+  it('分红：只能从留存里出；发起方提出、股东本人确认、发起方执行；台账记「分红」', async () => {
+    const ready = await capitalProject('分红走一遍')
+    // 有一期还开着：这一期归股东多少还没定，提不了。
+    const tooEarly = await propose(ready.projectId, ready.owner.cookie, 'dividend', '1000')
+    expect(tooEarly.status).toBe(422)
+    expect(await tooEarly.text()).toContain('有一期结算还没分完。')
+    expect(await pageOf(ready.projectId, ready.owner.cookie)).toContain('data-resolution-blocked="period"')
+
+    expect(
+      (await record(ready.projectId, ready.owner.cookie, ready.periodId, '300000', '100000')).status
+    ).toBe(303)
+    expect((await compute(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    await confirmThree(ready, ready.periodId)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+
+    const before = await pageOf(ready.projectId, ready.owner.cookie)
+    expect(before).toContain(`data-retained="${yuan(149_000)}"`)
+    expect(before).toContain(`data-dividendable="${yuan(149_000)}"`)
+    expect(before).toContain('data-resolution-forms="true"')
+    // 不是发起方的人看不到提出的表单；还没分过红时说清楚会发生什么。
+    const holderBefore = await pageOf(ready.projectId, ready.holder.cookie)
+    expect(holderBefore).not.toContain('data-resolution-forms')
+    expect(holderBefore).toContain('还没有分过红。')
+
+    // 填错的、越权的、分多了的，都拦住并说清原因。
+    for (const amount of ['', '0', '一万']) {
+      const wrong = await propose(ready.projectId, ready.owner.cookie, 'dividend', amount)
+      expect(wrong.status).toBe(422)
+      expect(await wrong.text()).toContain('分红的金额没填对。')
+    }
+    const long = await propose(ready.projectId, ready.owner.cookie, 'dividend', '1000', '字'.repeat(501))
+    expect(long.status).toBe(422)
+    expect(await long.text()).toContain('说明太长了。')
+    const byHolder = await propose(ready.projectId, ready.holder.cookie, 'dividend', '1000')
+    expect(byHolder.status).toBe(422)
+    expect(await byHolder.text()).toContain('这件事你做不了。')
+    expect((await propose(ready.projectId, undefined, 'dividend', '1000')).headers.get('location')).toContain(
+      '/login'
+    )
+    const over = await propose(ready.projectId, ready.owner.cookie, 'dividend', '200000')
+    expect(over.status).toBe(422)
+    expect(await over.text()).toContain('现在最多能分红 ¥149,000.00，这一次没有提出。')
+    expect(await resolutionsOf(ready.projectId)).toEqual([])
+    // 还没有提出过：撤回和执行都找不到东西。
+    for (const response of [
+      await withdrawResolution(ready.projectId, ready.owner.cookie),
+      await executeResolution(ready.projectId, ready.owner.cookie)
+    ]) {
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('没找到等着确认的那一次分红或清算。')
+    }
+
+    // 提出 10 万。只有一个股东，10 万全是他的；这个数提出之后就定了。
+    const proposed = await propose(ready.projectId, ready.owner.cookie, 'dividend', '100000', '年中分一次')
+    expect(proposed.status).toBe(303)
+    expect(proposed.headers.get('location')).toContain('resolution_proposed')
+    const [line] = await openLinesOf(ready.projectId, ready.holder.subjectId)
+    expect(line).toMatchObject({ claim: 'equity', units: 1, amount_cents: yuan(100_000), status: 'pending' })
+    const lineId = String(line?.id)
+    // 出借人不是股东，这一次没有他的行。
+    expect(await openLinesOf(ready.projectId, ready.lender.subjectId)).toEqual([])
+    const noticeOf = async () =>
+      await database
+        .prepare(
+          `SELECT title, done_at FROM notifications
+            WHERE project_id = ? AND subject_id = ? AND kind = 'payout.to_confirm'`
+        )
+        .bind(ready.projectId, ready.holder.subjectId)
+        .first<{ title: string; done_at: string | null }>()
+    expect(await noticeOf()).toEqual({ title: '这一次分红等你确认', done_at: null })
+
+    // 同一时间只有一件事在等确认。
+    const second = await propose(ready.projectId, ready.owner.cookie, 'dividend', '1000')
+    expect(second.status).toBe(422)
+    expect(await second.text()).toContain('已经有一次分红或清算等着股东确认。')
+    const newPeriod = await openPeriod(ready.projectId, ready.owner.cookie, '第二期')
+    expect(newPeriod.status).toBe(422)
+    expect(await newPeriod.text()).toContain('有一次分红或清算还等着股东确认。')
+
+    // 股东没点头之前执行不了；发起方不能替股东点头。
+    const early = await executeResolution(ready.projectId, ready.owner.cookie)
+    expect(early.status).toBe(422)
+    expect(await early.text()).toContain('还有股东没有确认。')
+    const byOwner = await respondLine(ready.projectId, ready.owner.cookie, lineId, true)
+    expect(byOwner.status).toBe(422)
+    expect(await byOwner.text()).toContain('这件事你做不了。')
+    for (const wrong of ['不是编号', '00000000-0000-4000-8000-000000000009']) {
+      const missing = await respondLine(ready.projectId, ready.holder.cookie, wrong, true)
+      expect(missing.status).toBe(422)
+      expect(await missing.text()).toContain('没找到等着确认的那一次分红或清算。')
+    }
+    const longNote = await respondLine(ready.projectId, ready.holder.cookie, lineId, true, '字'.repeat(501))
+    expect(longNote.status).toBe(422)
+    const waiting = await pageOf(ready.projectId, ready.owner.cookie)
+    expect(waiting).toContain('data-resolution-waiting="1"')
+    expect(waiting).toContain(`data-resolution-amount="${yuan(100_000)}"`)
+    // 股东自己那一行有表态的入口，发起方那边没有。
+    expect(await pageOf(ready.projectId, ready.holder.cookie)).toContain('我同意')
+    expect(waiting).not.toContain('我同意')
+
+    const agreed = await respondLine(ready.projectId, ready.holder.cookie, lineId, true)
+    expect(agreed.status).toBe(303)
+    expect(agreed.headers.get('location')).toContain('resolution_confirmed')
+    expect((await noticeOf())?.done_at).not.toBeNull()
+    expect(await pageOf(ready.projectId, ready.owner.cookie)).toContain('执行分红')
+
+    const done = await executeResolution(ready.projectId, ready.owner.cookie)
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location')).toContain('resolution_done')
+    expect(await resolutionEntries(ready.projectId)).toEqual([['dividend', yuan(100_000)]])
+    expect(await resolutionsOf(ready.projectId)).toEqual([
+      { kind: 'dividend', amount_cents: yuan(100_000), status: 'done', void_reason: '' }
+    ])
+    // 账上少了 10 万，留存也少了 10 万；各方投进来的 10 万借款没有动。项目照常运营。
+    const after = await pageOf(ready.projectId, ready.owner.cookie)
+    expect(after).toContain(`data-balance="${yuan(149_000)}"`)
+    expect(after).toContain(`data-invested="${yuan(100_000)}"`)
+    expect(after).toContain(`data-retained="${yuan(49_000)}"`)
+    expect(after).toContain('data-resolution-past="1"')
+    expect(after).toContain('已分完')
+    expect(await stageOf(ready.projectId)).toBe('operating')
+
+    // 记下的就定了：金额改不了，付过的行改不了，了结的决议改不了，都删不掉。
+    await expect(
+      database
+        .prepare(`UPDATE equity_resolution_lines SET status = 'pending' WHERE id = ?`)
+        .bind(lineId)
+        .run()
+    ).rejects.toThrow(/final once paid or rejected/)
+    await expect(
+      database
+        .prepare(`UPDATE equity_resolutions SET note = '改' WHERE project_id = ?`)
+        .bind(ready.projectId)
+        .run()
+    ).rejects.toThrow(/closed resolution cannot be changed/)
+    await expect(
+      database.prepare(`DELETE FROM equity_resolutions WHERE project_id = ?`).bind(ready.projectId).run()
+    ).rejects.toThrow(/cannot be deleted/)
+    await expect(
+      database.prepare(`DELETE FROM equity_resolution_lines WHERE id = ?`).bind(lineId).run()
+    ).rejects.toThrow(/cannot be deleted/)
+  })
+
+  it('有一个股东不同意，这一次作废；发起方也可以撤回；作废之后可以再提', async () => {
+    const ready = await settledCapital('分红作废和撤回')
+    expect((await propose(ready.projectId, ready.owner.cookie, 'dividend', '50000')).status).toBe(303)
+    const [first] = await openLinesOf(ready.projectId, ready.holder.subjectId)
+    // 提出之后各行的数改不了：要改就撤回重提。
+    await expect(
+      database
+        .prepare(`UPDATE equity_resolution_lines SET amount_cents = 1 WHERE id = ?`)
+        .bind(String(first?.id))
+        .run()
+    ).rejects.toThrow(/fixed once proposed/)
+    await expect(
+      database
+        .prepare(`UPDATE equity_resolutions SET amount_cents = 1 WHERE project_id = ?`)
+        .bind(ready.projectId)
+        .run()
+    ).rejects.toThrow(/amount is fixed once proposed/)
+
+    const rejected = await respondLine(
+      ready.projectId,
+      ready.holder.cookie,
+      String(first?.id),
+      false,
+      '先留着扩店'
+    )
+    expect(rejected.status).toBe(303)
+    expect(rejected.headers.get('location')).toContain('resolution_rejected')
+    expect(await resolutionsOf(ready.projectId)).toEqual([
+      { kind: 'dividend', amount_cents: yuan(50_000), status: 'void', void_reason: '只持股的人 不同意' }
+    ])
+    // 作废了就不能再表态，也执行不了；一分钱都没有出去。
+    const late = await respondLine(ready.projectId, ready.holder.cookie, String(first?.id), true)
+    expect(late.status).toBe(422)
+    expect((await executeResolution(ready.projectId, ready.owner.cookie)).status).toBe(422)
+    expect(await resolutionEntries(ready.projectId)).toEqual([])
+
+    // 改了数再提；这一次发起方自己撤回。
+    expect((await propose(ready.projectId, ready.owner.cookie, 'dividend', '20000')).status).toBe(303)
+    const byHolder = await withdrawResolution(ready.projectId, ready.holder.cookie)
+    expect(byHolder.status).toBe(422)
+    const withdrawn = await withdrawResolution(ready.projectId, ready.owner.cookie)
+    expect(withdrawn.status).toBe(303)
+    expect(withdrawn.headers.get('location')).toContain('resolution_withdrawn')
+    expect((await resolutionsOf(ready.projectId)).map((row) => [row.status, row.void_reason])).toEqual([
+      ['void', '只持股的人 不同意'],
+      ['void', '发起方撤回']
+    ])
+    const page = await pageOf(ready.projectId, ready.holder.cookie)
+    expect(page).toContain('data-resolution-past="2"')
+    expect(page).toContain('先留着扩店')
+    // 留存一分没动；撤回之后可以照常开下一期。
+    expect(page).toContain(`data-retained="${yuan(149_000)}"`)
+    expect((await openPeriod(ready.projectId, ready.owner.cookie, '第二期')).status).toBe(303)
+  })
+
+  it('权益说不通时提不了分红和清算，并说清差什么', async () => {
+    const ready = await settledCapital('权益说不通提不了')
+    // 直接改库，相当于发起方事后把股东这个角色的股数清掉了。
+    await database
+      .prepare(`UPDATE project_roles SET equity_units = 0 WHERE project_id = ? AND name = '股东'`)
+      .bind(ready.projectId)
+      .run()
+    for (const kind of ['dividend', 'liquidation'] as const) {
+      const response = await propose(ready.projectId, ready.owner.cookie, kind, '1000')
+      expect(response.status).toBe(422)
+      const page = await response.text()
+      expect(page).toContain('现在还分不了。')
+      expect(page).toContain('还没有哪个角色持股')
+    }
+    expect(await resolutionsOf(ready.projectId)).toEqual([])
+  })
+
+  it('清算：先还借款的本金，剩下的按持股分；分完项目自动结束，账上是 0', async () => {
+    const ready = await settledCapital('清算走一遍')
+    // 账上还有 24.9 万：不能直接结束，要先清算。
+    const direct = await postForm(
+      env,
+      `/p/${ready.projectId}/advance`,
+      { stage: 'closed' },
+      ready.owner.cookie
+    )
+    expect(direct.status).toBe(422)
+    expect(await direct.text()).toContain('项目账上还有钱没有分掉')
+
+    // 账上 24.9 万。出借人还有 5 万本金没收回；剩下 19.9 万归唯一的股东。
+    const proposed = await propose(ready.projectId, ready.owner.cookie, 'liquidation')
+    expect(proposed.status).toBe(303)
+    expect(await resolutionsOf(ready.projectId)).toEqual([
+      { kind: 'liquidation', amount_cents: yuan(249_000), status: 'proposed', void_reason: '' }
+    ])
+    // 收回本金的那一行不用确认，建出来就是已确认；也没有表态的入口。
+    const [principal] = await openLinesOf(ready.projectId, ready.lender.subjectId)
+    expect(principal).toMatchObject({ claim: 'principal', amount_cents: yuan(50_000), status: 'confirmed' })
+    const byLender = await respondLine(ready.projectId, ready.lender.cookie, String(principal?.id), false)
+    expect(byLender.status).toBe(422)
+    const lenderPage = await pageOf(ready.projectId, ready.lender.cookie)
+    expect(lenderPage).toContain('收回借款本金')
+    expect(lenderPage).not.toContain('我同意')
+    const [equity] = await openLinesOf(ready.projectId, ready.holder.subjectId)
+    expect(equity).toMatchObject({
+      claim: 'equity',
+      units: 1,
+      amount_cents: yuan(199_000),
+      status: 'pending'
+    })
+    // 两行加起来正好是账上的钱（R7）。
+    expect(yuan(50_000) + yuan(199_000)).toBe(yuan(249_000))
+
+    expect((await respondLine(ready.projectId, ready.holder.cookie, String(equity?.id), true)).status).toBe(
+      303
+    )
+    expect(await pageOf(ready.projectId, ready.owner.cookie)).toContain('执行清算，项目结束')
+    const done = await executeResolution(ready.projectId, ready.owner.cookie)
+    expect(done.status).toBe(303)
+
+    expect(await resolutionEntries(ready.projectId)).toEqual([
+      ['dividend', yuan(199_000)],
+      ['principal', yuan(50_000)]
+    ])
+    expect(await stageOf(ready.projectId)).toBe('closed')
+    const events = await database
+      .prepare(`SELECT summary FROM project_events WHERE project_id = ? AND summary LIKE '%清算%'`)
+      .bind(ready.projectId)
+      .all<{ summary: string }>()
+    expect(events.results.map((row) => row.summary).sort()).toEqual(
+      [
+        '三类权益的发起人 提出清算，等全体股东确认',
+        '只持股的人 同意这一次清算',
+        '清算完成',
+        '清算完成，项目进入“结束”'
+      ].sort()
+    )
+
+    // 结束之后只剩下看：记录都在，没有再提的入口，提交了也办不了。
+    const after = await pageOf(ready.projectId, ready.owner.cookie)
+    expect(after).toContain('data-balance="0"')
+    expect(after).toContain('data-resolution-past="1"')
+    expect(after).not.toContain('data-resolution-forms')
+    const again = await propose(ready.projectId, ready.owner.cookie, 'liquidation')
+    expect(again.status).toBe(422)
+    expect(await again.text()).toContain('项目现在在「结束」阶段')
+    for (const response of [
+      await withdrawResolution(ready.projectId, ready.owner.cookie),
+      await executeResolution(ready.projectId, ready.owner.cookie),
+      await respondLine(ready.projectId, ready.holder.cookie, String(equity?.id), true)
+    ]) {
+      expect(response.status).toBe(422)
+    }
+  })
+
+  it('数据库自己也守着：同一个项目只有一次没了结的决议，各行不能挂到别的项目名下', async () => {
+    const ready = await settledCapital('决议的约束')
+    expect((await propose(ready.projectId, ready.owner.cookie, 'dividend', '10000')).status).toBe(303)
+    await expect(
+      database
+        .prepare(
+          `INSERT INTO equity_resolutions
+             (id, project_id, kind, amount_cents, status, created_at, created_by_account_id)
+           SELECT 'second-' || project_id, project_id, 'dividend', 1, 'proposed', created_at, created_by_account_id
+             FROM equity_resolutions WHERE project_id = ?`
+        )
+        .bind(ready.projectId)
+        .run()
+    ).rejects.toThrow(/UNIQUE/)
+    await expect(
+      database
+        .prepare(
+          `INSERT INTO equity_resolution_lines
+             (id, resolution_id, project_id, participation_id, subject_id, role_name, claim, units,
+              amount_cents, status)
+           SELECT 'stray-' || l.id, l.resolution_id,
+                  (SELECT id FROM projects WHERE id <> l.project_id LIMIT 1),
+                  l.participation_id, l.subject_id, l.role_name, 'principal', 0, 0, 'confirmed'
+             FROM equity_resolution_lines AS l WHERE l.project_id = ?`
+        )
+        .bind(ready.projectId)
+        .run()
+    ).rejects.toThrow(/same project as its resolution/)
+  })
 })
 
 describe('我的权益', () => {
@@ -1969,6 +2398,110 @@ describe('钱不够付时：提醒各方，照各方谈定的方案付（DR-051�
     expect(
       (await postForm(env, `/p/${ready.projectId}/advance`, { stage: 'closed' }, ready.owner.cookie)).status
     ).toBe(303)
+  })
+
+  /** 房东这一期一分不拿，8 万全记欠款：分完之后账上留着这一期收的 5 万，欠房东 8 万。 */
+  async function owingProject(name: string): Promise<Short> {
+    const ready = await shortPeriod(name)
+    expect(
+      (
+        await plan(ready, [
+          [ready.landlordPayout, '0', 'deferred'],
+          [ready.investorPayout, '0', 'deferred']
+        ])
+      ).status
+    ).toBe(303)
+    await confirmBoth(ready, ready.periodId)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    return ready
+  }
+
+  it('清算时钱不够：先补欠款，补多少算多少；股东是 0 也要本人确认；分完项目结束', async () => {
+    const ready = await owingProject('清算时先补欠款')
+    // 留存 = 账上 5 万 − 投进来的 0 − 欠着的 8 万 = −3 万：没有可分红的。
+    const page = await settlementPage(ready.projectId, ready.owner.cookie)
+    expect(page).toContain(`data-retained="${yuan(-30_000)}"`)
+    expect(page).toContain('data-dividendable="0"')
+    expect(page).toContain('是负数：以前各期亏的还没有补回来')
+    const dividend = await propose(ready.projectId, ready.owner.cookie, 'dividend', '1')
+    expect(dividend.status).toBe(422)
+    expect(await dividend.text()).toContain('现在最多能分红 ¥0.00')
+
+    // 清算：账上 5 万全部拿去补房东的欠款，还差 3 万；股东分到 0。
+    expect((await propose(ready.projectId, ready.owner.cookie, 'liquidation')).status).toBe(303)
+    const [line] = await openLinesOf(ready.projectId, ready.investor.subjectId)
+    expect(line).toMatchObject({ claim: 'equity', amount_cents: 0, status: 'pending' })
+    const proposed = await settlementPage(ready.projectId, ready.investor.cookie)
+    expect(proposed).toContain(`data-resolution-arrears="${yuan(50_000)}"`)
+    expect(proposed).toContain(`data-resolution-amount="${yuan(50_000)}"`)
+    expect((await respondLine(ready.projectId, ready.investor.cookie, String(line?.id), true)).status).toBe(
+      303
+    )
+    expect((await executeResolution(ready.projectId, ready.owner.cookie)).status).toBe(303)
+
+    // 补的是房东的租金，台账上记成经营成本；股东那一行没有钱出去，留着「已确认」。
+    expect(await resolutionEntries(ready.projectId)).toEqual([['cost', yuan(50_000)]])
+    expect(await debtOf(ready.projectId)).toMatchObject({ paid_cents: yuan(50_000), status: 'open' })
+    const paidLine = await database
+      .prepare(`SELECT status FROM equity_resolution_lines WHERE id = ?`)
+      .bind(String(line?.id))
+      .first<{ status: string }>()
+    expect(paidLine?.status).toBe('confirmed')
+    expect(await stageOf(ready.projectId)).toBe('closed')
+    // 没补上的 3 万留在记录上，查得到。
+    const after = await settlementPage(ready.projectId, ready.landlord.cookie)
+    expect(after).toContain('data-balance="0"')
+    expect(after).toContain(`data-owed="${yuan(30_000)}"`)
+  })
+
+  it('提出清算之后账变了（有人放弃了欠款）：照旧数分不了，撤回重提之后照新的账算', async () => {
+    const ready = await owingProject('清算提出之后账变了')
+    expect((await propose(ready.projectId, ready.owner.cookie, 'liquidation')).status).toBe(303)
+    const [first] = await openLinesOf(ready.projectId, ready.investor.subjectId)
+    expect((await respondLine(ready.projectId, ready.investor.cookie, String(first?.id), true)).status).toBe(
+      303
+    )
+    // 房东说这 8 万不要了。
+    const debt = await debtOf(ready.projectId)
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${ready.projectId}/settlement/debts/waive`,
+          { debtId: String(debt?.id) },
+          ready.landlord.cookie
+        )
+      ).status
+    ).toBe(303)
+
+    const stale = await executeResolution(ready.projectId, ready.owner.cookie)
+    expect(stale.status).toBe(422)
+    expect(await stale.text()).toContain('提出之后账上的数变了，照原来的数分不了。')
+    expect(await resolutionEntries(ready.projectId)).toEqual([])
+    expect(await stageOf(ready.projectId)).toBe('operating')
+
+    // 撤回重提：没有欠款了，账上的 5 万全归股东。
+    expect((await withdrawResolution(ready.projectId, ready.owner.cookie)).status).toBe(303)
+    expect((await propose(ready.projectId, ready.owner.cookie, 'liquidation')).status).toBe(303)
+    const [second] = await openLinesOf(ready.projectId, ready.investor.subjectId)
+    expect(second).toMatchObject({ claim: 'equity', amount_cents: yuan(50_000) })
+    expect((await respondLine(ready.projectId, ready.investor.cookie, String(second?.id), true)).status).toBe(
+      303
+    )
+    expect((await executeResolution(ready.projectId, ready.owner.cookie)).status).toBe(303)
+    expect(await resolutionEntries(ready.projectId)).toEqual([['dividend', yuan(50_000)]])
+    expect(await stageOf(ready.projectId)).toBe('closed')
+  })
+
+  it('账上没有钱：没什么可清算的，照实说', async () => {
+    const ready = await shortPeriod('账上没钱不用清算')
+    expect((await deferPlan(ready)).status).toBe(303)
+    await confirmBoth(ready, ready.periodId)
+    expect((await settle(ready.projectId, ready.owner.cookie, ready.periodId)).status).toBe(303)
+    // 收的 5 万都付给房东了，账上是 0。
+    const response = await propose(ready.projectId, ready.owner.cookie, 'liquidation')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('项目账上没有钱，没什么可清算的。')
   })
 
   it('欠款可以分几期补；只有本人能放弃；了结之后改不动', async () => {

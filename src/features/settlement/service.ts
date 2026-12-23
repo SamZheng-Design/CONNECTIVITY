@@ -65,6 +65,7 @@ import {
   updateFiguresStatement,
   waiveDebtStatement
 } from './repo'
+import { findOpenResolution } from './resolutions.repo'
 import type {
   DebtRow,
   DebtStatusValue,
@@ -87,6 +88,8 @@ export type SettlementWriteResult =
   | { status: 'not_collecting' }
   | { status: 'not_confirming' }
   | { status: 'already_open' }
+  /** 有一次分红或清算还等着股东确认：这时候开新的一期，分红看的那个数就变了。 */
+  | { status: 'resolution_open' }
   | { status: 'nothing_to_compute' }
   | { status: 'not_ready'; text: string }
   | { status: 'has_disputes' }
@@ -232,7 +235,7 @@ export type SettlementView = {
 }
 
 /** 台账上的余额：进的减出的。 */
-function balanceOf(entries: EntryRow[]): number {
+export function balanceOf(entries: EntryRow[]): number {
   return entries.reduce(
     (sum, entry) => sum + (entry.direction === 'in' ? entry.amount_cents : -entry.amount_cents),
     0
@@ -243,14 +246,14 @@ function balanceOf(entries: EntryRow[]): number {
  * 投入款这一本：出资到位的合计（docs/PRE-SETTING.md 第 1 节，项目账户分两本台账）。
  * 余额减去它，就是经营收款那一本。那一本是负数时，说明各方约定动用过投入款。
  */
-function investedOf(entries: EntryRow[]): number {
+export function investedOf(entries: EntryRow[]): number {
   return entries
     .filter((entry) => entry.kind === 'contribution')
     .reduce((sum, entry) => sum + entry.amount_cents, 0)
 }
 
 /** 现在一共还欠多少：还开着的欠款，各自减去已经补的。 */
-function owedOf(debts: DebtRow[]): number {
+export function owedOf(debts: DebtRow[]): number {
   return debts
     .filter((debt) => debt.status === 'open')
     .reduce((sum, debt) => sum + debt.amount_cents - debt.paid_cents, 0)
@@ -322,6 +325,74 @@ function entryParts(
     { nature: 'principal', cents: part.principalCents }
   ]
   return parts.filter((item) => item.cents > 0)
+}
+
+/**
+ * 拿一笔钱补欠款：早欠的先补，补到这笔钱用完为止。每一笔都走支付机构、记台账。
+ *
+ * 结算一期（补以前的欠款）和清算（把还欠着的先补上）用的是这同一段。
+ * 补的是哪一种钱，看这笔欠款出自的那一行分账；那一行当期付过的、以前补过的，都算已经付了。
+ *
+ * @param input.budgetCents 能拿来补的钱
+ * @param input.accountRef 给支付机构看的出款说明
+ * @param input.periodId 这一次补付记在哪一期名下。清算不属于哪一期，给 null
+ */
+export async function debtRepayStatements(
+  database: D1Database,
+  input: {
+    projectId: string
+    debts: readonly DebtRow[]
+    budgetCents: number
+    accountRef: string
+    periodId: string | null
+    summaryOf: (debt: DebtRow) => string
+    accountId: string
+    at: string
+  }
+): Promise<D1PreparedStatement[]> {
+  const provider = getPaymentProvider()
+  const statements: D1PreparedStatement[] = []
+  let left = input.budgetCents
+  for (const debt of input.debts) {
+    if (debt.status !== 'open' || left <= 0) {
+      continue
+    }
+    const amountCents = Math.min(left, debt.amount_cents - debt.paid_cents)
+    left -= amountCents
+    const receipt = await provider.collect({
+      contributionId: debt.id,
+      accountExternalId: input.accountRef,
+      payerSubjectId: debt.subject_id,
+      payerName: debt.subject_name,
+      amountCents
+    })
+    statements.push(repayDebtStatement(database, { debtId: debt.id, amountCents, at: input.at }))
+    const line = {
+      claim: debt.claim,
+      stage: debt.stage,
+      amountCents: debt.line_amount_cents,
+      principalCents: debt.principal_cents
+    }
+    for (const part of entryParts(line, debt.line_paid_cents + debt.paid_cents, amountCents)) {
+      statements.push(
+        insertEntryStatement(database, {
+          id: newId(),
+          projectId: input.projectId,
+          direction: 'out',
+          kind: 'payout',
+          nature: part.nature,
+          amountCents: part.cents,
+          summary: input.summaryOf(debt),
+          periodId: input.periodId,
+          subjectId: debt.subject_id,
+          externalId: receipt.externalId,
+          occurredAt: input.at,
+          accountId: input.accountId
+        })
+      )
+    }
+  }
+  return statements
 }
 
 /** 一行分账这一期实付多少：有方案照方案，没有就是应得的全额。 */
@@ -594,6 +665,9 @@ export async function openPeriod(
   const existing = await listPeriods(database, projectId)
   if (existing.some((row) => row.status !== 'settled')) {
     return { status: 'already_open' }
+  }
+  if ((await findOpenResolution(database, projectId)) !== null) {
+    return { status: 'resolution_open' }
   }
 
   const sequence = await nextSequence(database, projectId)
@@ -1335,47 +1409,19 @@ export async function settlePeriod(
   }
 
   // 补以前的欠款：早欠的先补，补到这一期留出来的那笔钱用完为止。
-  let repayLeft = funds.repayCents
-  for (const debt of debts) {
-    if (debt.status !== 'open' || repayLeft <= 0) {
-      continue
-    }
-    const amountCents = Math.min(repayLeft, debt.amount_cents - debt.paid_cents)
-    repayLeft -= amountCents
-    const receipt = await provider.collect({
-      contributionId: debt.id,
-      accountExternalId: `period:${row.id}`,
-      payerSubjectId: debt.subject_id,
-      payerName: debt.subject_name,
-      amountCents
-    })
-    statements.push(repayDebtStatement(database, { debtId: debt.id, amountCents, at }))
-    // 补的是哪一种钱，看这笔欠款出自的那一行分账；那一行当期付过的、以前补过的，都算已经付了。
-    const line = {
-      claim: debt.claim,
-      stage: debt.stage,
-      amountCents: debt.line_amount_cents,
-      principalCents: debt.principal_cents
-    }
-    for (const part of entryParts(line, debt.line_paid_cents + debt.paid_cents, amountCents)) {
-      statements.push(
-        insertEntryStatement(database, {
-          id: newId(),
-          projectId,
-          direction: 'out',
-          kind: 'payout',
-          nature: part.nature,
-          amountCents: part.cents,
-          summary: `第 ${row.sequence} 期补付 ${debt.subject_name}（${debt.role_name}）第 ${debt.period_sequence} 期的欠款`,
-          periodId: row.id,
-          subjectId: debt.subject_id,
-          externalId: receipt.externalId,
-          occurredAt: at,
-          accountId: actor.accountId
-        })
-      )
-    }
-  }
+  statements.push(
+    ...(await debtRepayStatements(database, {
+      projectId,
+      debts,
+      budgetCents: funds.repayCents,
+      accountRef: `period:${row.id}`,
+      periodId: row.id,
+      summaryOf: (debt) =>
+        `第 ${row.sequence} 期补付 ${debt.subject_name}（${debt.role_name}）第 ${debt.period_sequence} 期的欠款`,
+      accountId: actor.accountId,
+      at
+    }))
+  )
 
   // 成本里付给项目外的那一部分也是真金白银出去的，记一笔。
   // 不记的话台账上的余额每结一期就虚高一截，「账上够不够付」也就无从查起。

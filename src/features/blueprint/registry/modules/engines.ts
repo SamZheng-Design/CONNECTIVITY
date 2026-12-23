@@ -69,7 +69,7 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       },
       {
         path: 'src/domain/terms/capital.ts',
-        role: '三类投资权益：债权的还款计划；一期里收入分成和股东各拿多少、够不够付'
+        role: '三类投资权益：债权的还款计划；一期里收入分成和股东各拿多少、够不够付；清算时先补欠款、再还本金、剩下的按持股分'
       },
       {
         path: 'src/domain/terms/rights.ts',

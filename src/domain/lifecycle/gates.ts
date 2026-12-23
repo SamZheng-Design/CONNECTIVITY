@@ -48,6 +48,8 @@ export type StageFacts = {
   unsettledPeriodCount: number
   /** 还欠着的款有几笔：记了欠款，还没补完，本人也没放弃。 */
   openDebtCount: number
+  /** 项目账上现在的钱，整数分。 */
+  balanceCents: number
 }
 
 /** 从 from 到 to 是不是往前走。 */
@@ -133,6 +135,12 @@ export function entryBlockers(from: ProjectStage, to: ProjectStage, facts: Stage
     }
     if (facts.openDebtCount > 0) {
       blockers.push(`还有 ${facts.openDebtCount} 笔欠款没有补付，本人也没有放弃。`)
+    }
+    // 账上的钱有主：借款要还，剩下的归股东。不分掉就结束，这些钱就没有了去处。
+    if (facts.balanceCents > 0) {
+      blockers.push(
+        '项目账上还有钱没有分掉。在「结算」那一页提出清算：先还借款的本金，剩下的按持股分给股东，分完项目自动结束。'
+      )
     }
   }
   return blockers

@@ -35,6 +35,8 @@ import { Textarea } from '../../../design/ui/Textarea'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { PayoutTable } from '../components/PayoutTable'
+import { ResolutionPanel } from '../components/ResolutionPanel'
+import type { ResolutionsView } from '../resolutions.service'
 import type { PeriodView, SettlementView } from '../service'
 
 type ProjectSettlementPageProps = {
@@ -56,8 +58,14 @@ type ProjectSettlementPageProps = {
     settle: string
     plan: string
     waiveDebt: string
+    proposeResolution: string
+    respondResolution: string
+    withdrawResolution: string
+    executeResolution: string
   }
   view: SettlementView
+  /** 「股东的钱」那一栏：留存、分红、清算。 */
+  resolutions: ResolutionsView
   notice?: NoticeMessage | null
 }
 
@@ -468,6 +476,17 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
           )}
         </Section>
       )}
+
+      <ResolutionPanel
+        view={props.resolutions}
+        periodOpen={current !== null}
+        paths={{
+          propose: props.paths.proposeResolution,
+          respond: props.paths.respondResolution,
+          withdraw: props.paths.withdrawResolution,
+          execute: props.paths.executeResolution
+        }}
+      />
 
       {/* 已经结算完的那些期：留着可查。 */}
       {view.periods.filter((period) => period.status === 'settled').length > 0 && (

@@ -337,3 +337,64 @@ export function declareDividend(input: DividendInput): DividendResult {
     retainedAfterCents: input.retainedCents - input.amountCents
   }
 }
+
+/** 清算要用到的数。 */
+export type LiquidationInput = {
+  /** 项目账上现在的钱。 */
+  cashCents: number
+  /** 还欠着各方没付的款（以前各期约好以后补的），合计。 */
+  arrearsCents: number
+  /** 每个债权人还没收回的本金。 */
+  lenders: readonly { id: string; principalCents: number }[]
+  /** 股东各持多少份。 */
+  equity: readonly Holding[]
+}
+
+/** 清算的结果。 */
+export type LiquidationResult = {
+  /** 拿多少钱补欠款。 */
+  arrearsPaidCents: number
+  /** 还给每个债权人多少本金。 */
+  principalLines: ClassLine[]
+  /** 每个股东分到多少。 */
+  equityLines: ClassLine[]
+  /** 钱不够时，欠款和本金合起来还有多少没付上。够付时是 0。 */
+  unpaidCents: number
+}
+
+/**
+ * 项目结束时把账上的钱分掉（DR-061 的最简清算，顺序见 DR-063）：
+ * 先补欠着各方的款，再还借款的本金，剩下的按持股分给股东。
+ *
+ * 钱不够时排在前面的先拿：欠款没补完，债权人和股东都是 0；
+ * 本金还不完，债权人按各自没收回的本金比例分，股东是 0。
+ * 三部分加起来严格等于账上的钱（R7）：分完之后账上是 0。
+ */
+export function liquidate(input: LiquidationInput): LiquidationResult {
+  requireCents('账上的钱', input.cashCents)
+  requireCents('欠着没付的款', input.arrearsCents)
+  for (const lender of input.lenders) {
+    requireCents('没收回的本金', lender.principalCents)
+  }
+  if (input.equity.length === 0) {
+    throw new Error('还没有股东，剩下的钱没有人可分')
+  }
+  const arrearsPaidCents = Math.min(input.cashCents, input.arrearsCents)
+  const afterArrears = input.cashCents - arrearsPaidCents
+  const principalCents = input.lenders.reduce((sum, lender) => sum + lender.principalCents, 0)
+  const repayCents = Math.min(afterArrears, principalCents)
+  const repays = splitByWeights(
+    repayCents,
+    input.lenders.map((lender) => lender.principalCents)
+  )
+  return {
+    arrearsPaidCents,
+    // splitByWeights 的结果和传进去的权重一一对应，所以这一项必定在（DR-017）。
+    principalLines: input.lenders.map((lender, index) => ({
+      id: lender.id,
+      amountCents: repays[index] as number
+    })),
+    equityLines: spread(afterArrears - repayCents, input.equity),
+    unpaidCents: input.arrearsCents - arrearsPaidCents + principalCents - repayCents
+  }
+}
