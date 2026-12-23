@@ -189,6 +189,10 @@ function PlanForm(props: { period: PeriodView; action: string; short: boolean })
 export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
   const view = props.view
   const current = view.current
+  // 清算执行过：投入款也分还给了各方，账户概要里那句说明要照实说。
+  const liquidated = props.resolutions.past.some(
+    (resolution) => resolution.kind === 'liquidation' && resolution.status === 'done'
+  )
   const mine = view.periods.flatMap((period) => period.mine)
 
   return (
@@ -269,7 +273,13 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
             <Stat
               label="其中经营收款结余"
               value={<Money cents={view.operatingCents} size="lg" />}
-              note={view.operatingCents < 0 ? '是负数：经营亏掉了一部分投入款' : '各期经营留在项目里的钱'}
+              note={
+                view.operatingCents >= 0
+                  ? '各期经营留在项目里的钱'
+                  : liquidated
+                    ? '是负数：清算时投入款也分还给了各方'
+                    : '是负数：经营亏掉了一部分投入款'
+              }
             />
             {view.owedCents > 0 && (
               <Stat

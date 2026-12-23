@@ -1779,6 +1779,9 @@ describe('分配段只按三类投资权益拿钱（DR-059、DR-060）', () => {
     // 结束之后只剩下看：记录都在，没有再提的入口，提交了也办不了。
     const after = await pageOf(ready.projectId, ready.owner.cookie)
     expect(after).toContain('data-balance="0"')
+    // 投入款也分还了，所以经营收款那一本是负数；页面照实说是清算分掉的，不说成经营亏的。
+    expect(after).toContain('是负数：清算时投入款也分还给了各方')
+    expect(after).not.toContain('经营亏掉了一部分投入款')
     expect(after).toContain('data-resolution-past="1"')
     expect(after).not.toContain('data-resolution-forms')
     const again = await propose(ready.projectId, ready.owner.cookie, 'liquidation')

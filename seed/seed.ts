@@ -703,13 +703,13 @@ const PROJECTS: ProjectSpec[] = [
   {
     key: 'D',
     name: 'Kessa Lune 成都站',
-    summary: '两场体育场演唱会，固定秀费。已经演完，这一期已经结算。',
+    summary: '两场体育场演唱会，固定秀费。已经演完、结算、清算，项目已经结束。',
     background:
-      '艺人拿固定秀费，票房的好坏由项目方和投资人承担。两场演完之后结算：先付艺人和场馆，项目方拿可分配收入的 20%，剩下的归股东（投资人和项目方跟投），留在项目里，等分红或清算。',
+      '艺人拿固定秀费，票房的好坏由项目方和投资人承担。两场演完之后结算：先付艺人和场馆，项目方拿可分配收入的 20%，剩下的归股东（投资人和项目方跟投）。结算之后全体股东确认清算，账上的钱按持股分完，项目结束。',
     owner: 'yaoshi',
     sbu: 'CT1',
-    // 停在运营，不是结束：归股东的钱还在项目账上，清算还没有做，现在说「结束」不是实情。
-    target: 'operating',
+    // 走到结束：结算完之后发起方提出清算，每个股东确认，执行完项目自动结束。
+    target: 'closed',
     parameters: [
       ['净票房收入', 90_062_000],
       ['净赞助和补贴', 13_411_000],
@@ -1009,8 +1009,8 @@ const POSTS: [string, PostKind, string, string, string?, string?][] = [
   [
     'yaoshi',
     'update',
-    'Kessa Lune 成都站已结算',
-    '两场演完，各方确认之后这一期已经结算。归股东的钱留在项目里，等清算。',
+    'Kessa Lune 成都站已清算',
+    '两场演完，这一期已经结算；全体股东确认之后做了清算，账上的钱按持股分完，项目结束。',
     'D'
   ],
   ['langqiao', 'update', '松江九峰气膜网球公园：合约全部签完', '场地已交付，投资人的钱正在到位。', 'H']
@@ -1760,10 +1760,33 @@ async function runProject(spec: ProjectSpec): Promise<void> {
     })
   }
   if (reaches('closed')) {
-    await advance(spec, projectId, 'closed')
+    await liquidateProject(spec, projectId)
     return
   }
   await addOnlookers(spec, projectId)
+}
+
+/**
+ * 项目结束前的清算：发起方提出，每个股东本人确认，发起方执行。
+ * 账上还有钱时项目不能直接推进到结束，执行完清算项目自己进入结束。
+ */
+async function liquidateProject(spec: ProjectSpec, projectId: string): Promise<void> {
+  const base = `/p/${projectId}/settlement/resolutions`
+  await act(spec.owner, base, { kind: 'liquidation', note: '' })
+  const pending = rows(
+    `SELECT l.id, l.subject_id FROM equity_resolution_lines AS l
+       JOIN equity_resolutions AS r ON r.id = l.resolution_id
+      WHERE r.project_id = ? AND r.status = 'proposed' AND l.status = 'pending'`,
+    projectId
+  )
+  for (const line of pending) {
+    await act(keyOf(line['subject_id']), `${base}/respond`, {
+      lineId: String(line['id']),
+      agree: 'yes',
+      note: ''
+    })
+  }
+  await act(spec.owner, `${base}/execute`, {})
 }
 
 async function seedPosts(): Promise<void> {
@@ -1866,6 +1889,20 @@ function verify(): void {
       PROJECTS.flatMap((project) => project.periods ?? []).filter((period) => period.end === 'settled').length
     ],
     [
+      '执行完的清算（应等于结束的项目数）',
+      count(`SELECT COUNT(*) FROM equity_resolutions WHERE kind = 'liquidation' AND status = 'done'`),
+      PROJECTS.filter((project) => project.target === 'closed').length
+    ],
+    [
+      '结束的项目里账上还有钱的',
+      count(
+        `SELECT COUNT(*) FROM projects AS p WHERE p.stage = 'closed'
+            AND (SELECT COALESCE(SUM(CASE e.direction WHEN 'in' THEN e.amount_cents ELSE -e.amount_cents END), 0)
+                   FROM ledger_entries AS e WHERE e.project_id = p.id) <> 0`
+      ),
+      0
+    ],
+    [
       '结算期',
       count('SELECT COUNT(*) FROM settlement_periods'),
       PROJECTS.flatMap((project) => project.periods ?? []).length
@@ -1885,10 +1922,12 @@ function verify(): void {
       )
     ],
     [
-      '经营收款结余为负的项目',
+      // 清算会把投入款也分还给各方，所以结束的项目不算在内。
+      '经营收款结余为负的项目（不算已经清算结束的）',
       count(
         `SELECT COUNT(*) FROM (
            SELECT project_id FROM ledger_entries WHERE kind <> 'contribution'
+              AND project_id NOT IN (SELECT id FROM projects WHERE stage = 'closed')
             GROUP BY project_id
            HAVING SUM(CASE direction WHEN 'in' THEN amount_cents ELSE -amount_cents END) < 0)`
       ),
