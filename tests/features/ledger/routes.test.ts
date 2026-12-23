@@ -19,7 +19,7 @@
  *   六、**余额是算出来的。** 已核验的那几笔加总，不单独存一个数。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { insertRoleStatement } from '../../../src/features/model/repo'
+import { insertRoleStatement, setDebtTermsStatement } from '../../../src/features/model/repo'
 import { sampleIdNumber } from '../../../src/features/verification/samples'
 import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
@@ -135,8 +135,20 @@ async function addRole(
       // 这个角色出的钱是不是借给项目的。台账照它记钱的性质（迁移 0026）。
       lends: input.lends ?? false,
       shareUnits: 0,
-      equityUnits: 0
-    })
+      // 权益没填齐的项目发不了方案：不是借款的角色都持 1 股。
+      equityUnits: input.lends === true ? 0 : 1
+    }),
+    // 借款的角色要有债权的条款。年利率 0：这一份测的是钱的性质，不是利息。
+    ...(input.lends === true
+      ? [
+          setDebtTermsStatement(
+            database,
+            projectId,
+            { annualRateBp: 0, periodsPerYear: 12, periods: 12, method: 'bullet' },
+            new Date().toISOString()
+          )
+        ]
+      : [])
   ])
   const row = await database
     .prepare(`SELECT id FROM project_roles WHERE project_id = ? AND name = ?`)
@@ -1012,9 +1024,11 @@ describe('台账记下每一笔钱的性质（迁移 0026）', () => {
     expect((await deliver(projectId, investor.cookie, id)).status).toBe(303)
     expect((await verify(projectId, owner.cookie, id)).status).toBe(303)
 
-    // 直接改库，相当于发起方事后把这个角色的权益改了。
+    // 直接改库，相当于发起方事后把这个角色的权益改了。借款的角色不能同时持股（建表的约束），所以股数一起清掉。
     await database
-      .prepare(`UPDATE project_roles SET lends = 1 WHERE project_id = ? AND name = '投资人'`)
+      .prepare(
+        `UPDATE project_roles SET lends = 1, equity_units = 0 WHERE project_id = ? AND name = '投资人'`
+      )
       .bind(projectId)
       .run()
 

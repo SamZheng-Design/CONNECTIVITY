@@ -155,6 +155,15 @@ proposalRoutes.post(PROJECT_PATHS.publishProposal(':projectId'), async (context)
     summary.data,
     operationOf(context)
   )
+  if (result.status === 'not_ready') {
+    return await renderProposal(context, opened.project, {
+      notice: {
+        ...PROPOSAL_FAILURES.not_ready,
+        text: `${result.text} 去「生意」那一页的「投资权益」里补齐。`
+      },
+      status: UNPROCESSABLE
+    })
+  }
   if (result.status !== 'done') {
     return await renderProposal(context, opened.project, {
       notice: PROPOSAL_FAILURES[result.status],

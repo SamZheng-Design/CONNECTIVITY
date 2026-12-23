@@ -161,20 +161,17 @@ export function SnapshotView(props: SnapshotViewProps) {
             emptyText="这一版没有角色。"
           />
         </div>
-        {snapshot.capital !== null && (
-          <p
-            class="mt-3 text-xs leading-relaxed text-ink-mute"
-            data-snapshot-share={snapshot.capital.shareCents}
-            data-snapshot-equity={snapshot.capital.toEquityCents}
-          >
-            照这一版的经营账，可分配收入是{' '}
-            <Money cents={snapshot.capital.distributableCents} size="sm" muted />
-            。收入分成全部认满时合计分出 <Money cents={snapshot.capital.shareCents} size="sm" muted />
-            ；剩下的 <Money cents={snapshot.capital.toEquityCents} size="sm" muted />{' '}
-            归股东，留在项目里，不在当期付。有借款时，本息照认购的金额和约定的年利率先扣掉（算的是还款计划的第
-            1 期）；结算时以实际到位的本金为准。 每一期结算用的是同一个算法，只是换成当期实际的收入和成本。
-          </p>
-        )}
+        <p
+          class="mt-3 text-xs leading-relaxed text-ink-mute"
+          data-snapshot-share={snapshot.capital.shareCents}
+          data-snapshot-equity={snapshot.capital.toEquityCents}
+        >
+          照这一版的经营账，可分配收入是 <Money cents={snapshot.capital.distributableCents} size="sm" muted />
+          。收入分成全部认满时合计分出 <Money cents={snapshot.capital.shareCents} size="sm" muted />
+          ；剩下的 <Money cents={snapshot.capital.toEquityCents} size="sm" muted />{' '}
+          归股东，留在项目里，不在当期付。有借款时，本息照认购的金额和约定的年利率先扣掉（算的是还款计划的第 1
+          期）；结算时以实际到位的本金为准。 每一期结算用的是同一个算法，只是换成当期实际的收入和成本。
+        </p>
       </div>
     </div>
   )

@@ -38,6 +38,8 @@ export type ProposalWriteResult =
   | { status: 'not_found' }
   | { status: 'not_allowed' }
   | { status: 'nothing_to_publish' }
+  /** 投资权益还没有填齐：照这份条款有人该拿钱却拿不到，或者剩下的钱没有归属。text 里逐条说清差什么。 */
+  | { status: 'not_ready'; text: string }
   | { status: 'already_confirmed' }
 
 /**
@@ -83,8 +85,8 @@ export type ProposalSnapshot = {
       equityCents: number | null
     }[]
   }[]
-  /** 三类投资权益认满之后的合计：可分配收入、收入分成合计、归股东多少。投资权益没填齐时为 null。 */
-  capital: { distributableCents: number; shareCents: number; toEquityCents: number } | null
+  /** 三类投资权益认满之后的合计：可分配收入、收入分成合计、归股东多少。 */
+  capital: { distributableCents: number; shareCents: number; toEquityCents: number }
   /** 有没有「待补」的参数。有的话这一版是带着窟窿发布的，要让确认的人看见。 */
   hasPending: boolean
 }
@@ -95,8 +97,17 @@ const REWARD_LABELS = { fixed: '固定金额', share_of_base: '按基数分成',
 const CLAIM_LABELS = { debt: '债权', share: '收入分成', equity: '股权' } as const
 
 /** 把项目现在的样子整理成一份快照。发布那一刻调一次，之后这份内容就冻住了。 */
-export async function buildSnapshot(database: D1Database, projectId: string): Promise<ProposalSnapshot> {
-  const { model, participations } = await getModelWithParticipations(database, projectId)
+/**
+ * 把项目现在的样子整理成一份快照。
+ *
+ * **只在投资权益填齐之后调**（publishVersion 先查过）。所以每一项都算得出来、合计也在：
+ * 「算不了」的那几种情况走不到这里，下面不为它们留分支（DR-017）。
+ */
+function snapshotOf(
+  source: Awaited<ReturnType<typeof getModelWithParticipations>>,
+  capital: ProposalSnapshot['capital']
+): ProposalSnapshot {
+  const { model, participations } = source
   return {
     account: {
       revenueCents: model.account.revenueCents,
@@ -127,11 +138,9 @@ export async function buildSnapshot(database: D1Database, projectId: string): Pr
         roleName: role.name,
         stageLabel: STAGE_LABELS[role.stage],
         rewardLabel:
-          first.claim === null
-            ? '投资权益待定'
-            : first.claim === 'cost'
-              ? REWARD_LABELS[role.reward]
-              : CLAIM_LABELS[first.claim],
+          first.claim === 'cost'
+            ? REWARD_LABELS[role.reward]
+            : CLAIM_LABELS[first.claim as keyof typeof CLAIM_LABELS],
         basis: first.basis,
         totalCents: rows.reduce((sum, line) => sum + line.amountCents, 0),
         parties: rows.flatMap((line) => {
@@ -159,7 +168,7 @@ export async function buildSnapshot(database: D1Database, projectId: string): Pr
         })
       }
     }),
-    capital: model.participation.capital,
+    capital,
     hasPending: model.hasPending
   }
 }
@@ -291,11 +300,18 @@ export async function publishVersion(
   summary: string,
   operation: Operation
 ): Promise<ProposalWriteResult> {
-  const snapshot = await buildSnapshot(database, projectId)
+  const source = await getModelWithParticipations(database, projectId)
   // 一个角色都没有的项目没什么可确认的。拦在这里，而不是发出一份空方案让大家点头。
-  if (snapshot.lines.length === 0) {
+  if (source.model.roles.length === 0) {
     return { status: 'nothing_to_publish' }
   }
+  // 投资权益没填齐的方案不发：各方点头的会是一份算不出来的条款，到结算那一步才发现。
+  // 查的是试算和结算用的同一张单子。往后每个阶段都要有一版生效的方案，所以这里拦住，项目也就推不过去。
+  const { blockers, capital } = source.model.participation
+  if (capital === null) {
+    return { status: 'not_ready', text: blockers.join(' ') }
+  }
+  const snapshot = snapshotOf(source, capital)
 
   const version = await nextVersionNumber(database, projectId)
   const id = newId()

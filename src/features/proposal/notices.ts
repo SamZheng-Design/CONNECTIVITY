@@ -47,6 +47,11 @@ export const PROPOSAL_FAILURES = {
     title: '这个项目还没有角色，没什么可确认的。',
     text: '先去「生意」那一页把有哪几方、各自怎么拿钱定下来，再回来发布方案。'
   },
+  not_ready: {
+    tone: 'warning',
+    title: '投资权益还没有填齐，这一版先发不了。',
+    text: '去「生意」那一页的「投资权益」里补齐。'
+  },
   already_confirmed: {
     tone: 'warning',
     title: '这一件你已经认过了。',

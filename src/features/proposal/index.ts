@@ -10,7 +10,7 @@
  */
 export { proposalRoutes } from './routes'
 export { CONFIRMATION_HINTS, CONFIRMATION_KINDS, CONFIRMATION_LABELS, isConfirmationKind } from './kinds'
-export { buildSnapshot, confirm, getCurrentVersion, getProposal, getVersion, publishVersion } from './service'
+export { confirm, getCurrentVersion, getProposal, getVersion, publishVersion } from './service'
 export type {
   ConfirmerView,
   ProposalSnapshot,

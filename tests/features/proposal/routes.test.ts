@@ -100,7 +100,8 @@ async function addRole(
       position: 0,
       lends: false,
       shareUnits: 0,
-      equityUnits: 0
+      // 权益没填齐的项目发不了方案，所以这个角色拿费用、同时持 1 股。
+      equityUnits: 1
     })
   ])
   const row = await database
@@ -619,17 +620,37 @@ describe('分配段照三类投资权益写进这一版（DR-061）', () => {
     expect(page).toContain('持 1 股（共 1 股）：这一期不付，归股东的钱留在项目里')
   })
 
-  it('投资权益没填齐就发布：这一项写「投资权益待定」，不硬算，也不给合计', async () => {
+  it('投资权益没填齐：这一版发不出去，逐条说清差什么；补齐之后发得出去', async () => {
     const owner = await verifiedPerson('权益没填的发起人')
-    const projectId = await newProject(owner, '快照里权益待定')
+    const projectId = await newProject(owner, '权益没填齐发不了')
     await addParameter(projectId, { label: '场地收入', flow: 'revenue', amountCents: yuan(200_000) })
-    await addHolder(projectId, '发起方', 0)
+    const holder = await addHolder(projectId, '发起方', 0)
 
+    const blocked = await publish(projectId, owner)
+    expect(blocked.status).toBe(422)
+    const page = await blocked.text()
+    expect(page).toContain('投资权益还没有填齐，这一版先发不了。')
+    expect(page).toContain('还没有哪个角色持股：项目的资产和剩余利益没有归属。')
+    expect(page).toContain('「发起方」在分配段，但一份不带任何投资权益。')
+    // 一版都没有发出去。往后每个阶段都要有一版生效的方案，所以项目也推不过去。
+    const versions = await database
+      .prepare(`SELECT COUNT(*) AS n FROM proposal_versions WHERE project_id = ?`)
+      .bind(projectId)
+      .first<{ n: number }>()
+    expect(versions?.n).toBe(0)
+
+    // 走「生意」那一页的真实入口补上权益，就发得出去了。
+    expect(
+      (
+        await postForm(
+          env,
+          `/p/${projectId}/model/roles/rights`,
+          { roleId: holder, shareUnits: '0', equityUnits: '1' },
+          owner
+        )
+      ).status
+    ).toBe(303)
     expect((await publish(projectId, owner)).status).toBe(303)
-    const page = await (await getPage(env, `/p/${projectId}/proposal`, owner)).text()
-    expect(page).toContain('投资权益待定')
-    expect(page).toContain('投资权益还没有填齐，这一项算不了')
-    expect(page).not.toContain('data-snapshot-share')
   })
 })
 

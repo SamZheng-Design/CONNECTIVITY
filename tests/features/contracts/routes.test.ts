@@ -123,7 +123,8 @@ async function addRole(
       position: 0,
       lends: false,
       shareUnits: 0,
-      equityUnits: 0
+      // 权益没填齐的项目发不了方案，所以这个角色拿费用、同时持 1 股。
+      equityUnits: 1
     })
   ])
   const row = await database

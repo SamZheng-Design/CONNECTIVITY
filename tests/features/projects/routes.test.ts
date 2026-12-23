@@ -430,7 +430,7 @@ describe('POST /p/:projectId/advance 推进阶段', () => {
         position: 0,
         lends: false,
         shareUnits: 0,
-        equityUnits: 0
+        equityUnits: 1
       })
     ])
     const role = await database
