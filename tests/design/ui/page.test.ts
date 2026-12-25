@@ -94,6 +94,40 @@ describe('Tabs', () => {
   it('放不下时在自己内部横向滚动', async () => {
     expect(await render(Tabs({ label: '项目页签', items }))).toContain('overflow-x-auto')
   })
+
+  it('一项都没写组名时，是一排平铺，没有分组的结构', async () => {
+    expect(await render(Tabs({ label: '项目页签', items }))).not.toContain('data-tab-group')
+  })
+
+  it('写了组名：相邻同组的排在一起，组名只写一次；没写组名的各自成一段', async () => {
+    const page = await render(
+      Tabs({
+        label: '项目页签',
+        items: [
+          { label: '概览', href: '/p/1', active: true },
+          { label: '各方', href: '/p/1/roles', group: '利益' },
+          { label: '方案', href: '/p/1/proposal', group: '利益', count: 2 },
+          { label: '合约', href: '/p/1/contracts', group: '合约' },
+          { label: '动态', href: '/p/1/events' },
+          { label: '讨论', href: '/p/1/talk' }
+        ]
+      })
+    )
+    // 每一项仍然是一个链接，当前项仍然只有一个。
+    expect(countOccurrences(page, '<a href=')).toBe(6)
+    expect(countOccurrences(page, 'aria-current="page"')).toBe(1)
+    // 两个组，各有一个组名；三个没写组名的项各自一段，不带组名。
+    expect(countOccurrences(page, 'data-tab-group="利益"')).toBe(1)
+    expect(countOccurrences(page, 'data-tab-group="合约"')).toBe(1)
+    expect(countOccurrences(page, '<li class="shrink-0"')).toBe(5)
+    expect(countOccurrences(page, '>利益</p>')).toBe(1)
+    expect(countOccurrences(page, '>合约</p>')).toBe(1)
+    // 同组的两项在同一段里：从“利益”这一段开头到下一段开头之间，有两个链接。
+    const start = page.indexOf('data-tab-group="利益"')
+    const segment = page.slice(start, page.indexOf('data-tab-group="合约"'))
+    expect(countOccurrences(segment, '<a href=')).toBe(2)
+    expect(segment).toContain('>2</span>')
+  })
 })
 
 describe('Breadcrumbs', () => {

@@ -155,7 +155,7 @@ export const FOUNDATION_MODULES: ModuleDefinition[] = [
       { path: 'src/design/ui/Notice.tsx', role: '提示条：说明、已完成、请注意、出错了' },
       { path: 'src/design/ui/EmptyState.tsx', role: '空状态' },
       { path: 'src/design/ui/Loading.tsx', role: '加载状态：转圈和占位条' },
-      { path: 'src/design/ui/Tabs.tsx', role: '页签' },
+      { path: 'src/design/ui/Tabs.tsx', role: '页签，可以分组' },
       { path: 'src/design/ui/Breadcrumbs.tsx', role: '面包屑' },
       { path: 'src/design/ui/Page.tsx', role: '页面骨架的部件：版心、页面标题、分区' }
     ],

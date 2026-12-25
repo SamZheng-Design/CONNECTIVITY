@@ -20,8 +20,8 @@ import { PageHeading, Section } from '../../../design/ui/Page'
 import { ProgressBar } from '../../../design/ui/ProgressBar'
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
-import { Tabs } from '../../../design/ui/Tabs'
 import { Textarea } from '../../../design/ui/Textarea'
+import { ProjectTabs } from '../../projects'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { ConfirmPanel } from '../components/ConfirmPanel'
@@ -30,8 +30,8 @@ import type { ConfirmerView, ProposalView } from '../service'
 
 type ProjectProposalPageProps = {
   visit: Visit
-  project: { id: string; name: string; code: string; href: string }
-  paths: { model: string; roles: string; proposal: string; publish: string; confirm: string }
+  project: { id: string; name: string; code: string }
+  paths: { model: string; publish: string; confirm: string }
   view: ProposalView
   /** 访问者是不是这个项目里的人。不是的话看得到进度，但没有确认入口。 */
   canConfirm: boolean
@@ -72,15 +72,8 @@ export function ProjectProposalPage(props: ProjectProposalPageProps) {
       </div>
 
       <div class="mt-8">
-        <Tabs
-          label="项目页签"
-          items={[
-            { label: '概览', href: props.project.href },
-            { label: '生意', href: props.paths.model },
-            { label: '各方', href: props.paths.roles },
-            { label: '方案', href: props.paths.proposal, active: true, count: view.history.length }
-          ]}
-        />
+        {/* 打得开这一页的人，一定看得到项目的全部内容，所以八个页签都列出来。 */}
+        <ProjectTabs projectId={props.project.id} active="proposal" insider count={view.history.length} />
       </div>
 
       {props.notice !== null && props.notice !== undefined && (

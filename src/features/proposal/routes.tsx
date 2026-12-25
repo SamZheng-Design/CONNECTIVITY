@@ -37,8 +37,6 @@ const UNPROCESSABLE = 422
 function pathsOf(projectId: string) {
   return {
     model: PROJECT_PATHS.model(projectId),
-    roles: PROJECT_PATHS.roles(projectId),
-    proposal: PROJECT_PATHS.proposal(projectId),
     publish: PROJECT_PATHS.publishProposal(projectId),
     confirm: PROJECT_PATHS.confirmProposal(projectId)
   }
@@ -79,8 +77,7 @@ async function renderProposal(
       project={{
         id: projectId,
         name: project.project.name,
-        code: project.project.code,
-        href: PROJECT_PATHS.project(projectId)
+        code: project.project.code
       }}
       paths={pathsOf(projectId)}
       view={view}

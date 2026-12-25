@@ -174,6 +174,17 @@ describe('GET /showcase?tab=… 页签样品', () => {
     expect(page).toContain('当前选中：<span class="text-ink">合约</span>')
   })
 
+  it('分组的页签也摆出来了：三个组名各一次；全页仍然只有一个当前页签', async () => {
+    const page = await getPage('/showcase')
+    expect(page).toContain('data-specimen="分组的页签"')
+    for (const group of ['商业', '利益', '清结算']) {
+      expect(countOccurrences(page, `data-tab-group="${group}"`), group).toBe(1)
+    }
+    const navigation = page.slice(page.indexOf('data-block="showcase/NavigationSection"'))
+    const tabs = navigation.slice(0, navigation.indexOf('data-specimen="面包屑"'))
+    expect(countOccurrences(tabs, 'aria-current="page"')).toBe(1)
+  })
+
   it('不认识的值：不报错，按第一项处理', async () => {
     const page = await getPage('/showcase?tab=%3Cscript%3E')
     expect(page).toContain('当前选中：<span class="text-ink">概览</span>')

@@ -18,7 +18,7 @@ import type { RateableView } from '../../reputation'
 import type { NoticeMessage } from '../../../design/ui/Notice'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
-import { Tabs } from '../../../design/ui/Tabs'
+import { ProjectTabs } from '../../projects'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { RoleParties } from '../components/RoleParties'
@@ -27,10 +27,9 @@ import type { AssignCandidate } from '../components/AssignForm'
 
 type ProjectRolesPageProps = {
   visit: Visit
-  project: { id: string; name: string; code: string; href: string }
+  project: { id: string; name: string; code: string }
   paths: {
     model: string
-    roles: string
     addParticipation: string
     setUnits: string
     remove: string
@@ -69,14 +68,8 @@ export function ProjectRolesPage(props: ProjectRolesPageProps) {
       </div>
 
       <div class="mt-8">
-        <Tabs
-          label="项目页签"
-          items={[
-            { label: '概览', href: props.project.href },
-            { label: '生意', href: props.paths.model },
-            { label: '各方', href: props.paths.roles, active: true }
-          ]}
-        />
+        {/* 打得开这一页的人，一定看得到项目的全部内容，所以八个页签都列出来。 */}
+        <ProjectTabs projectId={props.project.id} active="roles" insider />
       </div>
 
       {props.notice !== null && props.notice !== undefined && (

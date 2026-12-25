@@ -40,10 +40,7 @@ const UNPROCESSABLE = 422
 /** 本页用到的全部地址。页面不自己拼网址。 */
 function pathsOf(projectId: string) {
   return {
-    model: PROJECT_PATHS.model(projectId),
-    roles: PROJECT_PATHS.roles(projectId),
     proposal: PROJECT_PATHS.proposal(projectId),
-    contracts: PROJECT_PATHS.contracts(projectId),
     generate: PROJECT_PATHS.generateContracts(projectId),
     sign: PROJECT_PATHS.signContract(projectId)
   }
@@ -79,8 +76,7 @@ async function renderContracts(
       project={{
         id: projectId,
         name: project.project.name,
-        code: project.project.code,
-        href: PROJECT_PATHS.project(projectId)
+        code: project.project.code
       }}
       paths={pathsOf(projectId)}
       view={view}

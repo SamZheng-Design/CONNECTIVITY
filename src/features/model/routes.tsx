@@ -112,15 +112,13 @@ function projectOf(view: ProjectView) {
   return {
     id: view.project.id,
     name: view.project.name,
-    code: view.project.code,
-    href: PROJECT_PATHS.project(view.project.id)
+    code: view.project.code
   }
 }
 
 /** 本页用到的全部地址。页面不自己拼网址。 */
 function pathsOf(projectId: string) {
   return {
-    model: PROJECT_PATHS.model(projectId),
     roles: PROJECT_PATHS.roles(projectId),
     applyTemplate: PROJECT_PATHS.applyTemplate(projectId),
     addQuantity: PROJECT_PATHS.addQuantity(projectId),

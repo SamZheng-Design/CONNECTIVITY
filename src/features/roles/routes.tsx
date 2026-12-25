@@ -45,7 +45,6 @@ const UNPROCESSABLE = 422
 function pathsOf(projectId: string) {
   return {
     model: PROJECT_PATHS.model(projectId),
-    roles: PROJECT_PATHS.roles(projectId),
     addParticipation: PROJECT_PATHS.addParticipation(projectId),
     setUnits: PROJECT_PATHS.setParticipationUnits(projectId),
     remove: PROJECT_PATHS.removeParticipation(projectId),
@@ -61,8 +60,7 @@ function projectOf(view: ProjectView) {
   return {
     id: view.project.id,
     name: view.project.name,
-    code: view.project.code,
-    href: PROJECT_PATHS.project(view.project.id)
+    code: view.project.code
   }
 }
 

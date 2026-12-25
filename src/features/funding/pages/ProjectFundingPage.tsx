@@ -22,7 +22,7 @@ import { PageHeading, Section } from '../../../design/ui/Page'
 import { ProgressBar } from '../../../design/ui/ProgressBar'
 import { Select } from '../../../design/ui/Select'
 import { TextInput } from '../../../design/ui/TextInput'
-import { Tabs } from '../../../design/ui/Tabs'
+import { ProjectTabs } from '../../projects'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { OfferCard } from '../components/OfferCard'
@@ -30,13 +30,8 @@ import type { FundingView } from '../service'
 
 type ProjectFundingPageProps = {
   visit: Visit
-  project: { id: string; name: string; code: string; href: string }
+  project: { id: string; name: string; code: string }
   paths: {
-    model: string
-    roles: string
-    proposal: string
-    funding: string
-    contracts: string
     openOffer: string
     closeOffer: string
     subscribe: string
@@ -64,16 +59,12 @@ export function ProjectFundingPage(props: ProjectFundingPageProps) {
       </div>
 
       <div class="mt-8">
-        <Tabs
-          label="项目页签"
-          items={[
-            { label: '概览', href: props.project.href },
-            { label: '生意', href: props.paths.model },
-            { label: '各方', href: props.paths.roles },
-            { label: '方案', href: props.paths.proposal },
-            { label: '募资', href: props.paths.funding, active: true, count: view.offers.length },
-            { label: '合约', href: props.paths.contracts }
-          ]}
+        {/* 这一页项目外的人也打得开；他们的页签里只有概览和募资。 */}
+        <ProjectTabs
+          projectId={props.project.id}
+          active="funding"
+          insider={!view.outsider}
+          count={view.offers.length}
         />
       </div>
 

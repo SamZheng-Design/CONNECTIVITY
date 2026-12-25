@@ -17,7 +17,7 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       '项目的创建、公开范围、所处阶段',
       '推进阶段：条件没满足就推不动，并说出还差什么（DR-050）。条件本身在 src/domain/lifecycle/gates.ts；这里负责把方案、参与、募资、合约、到位、结算六处的现状数出来',
       '成员：发起方、成员、申请中、关注；邀请链接与加入申请',
-      '项目页框架：阶段条、页签、右侧行动面板、讨论与动态',
+      '项目页框架：阶段条、页签、右侧行动面板、讨论与动态。页签全站只有一份，八个页面共用，按商业、利益、合约、清结算四个模块分组（DR-065）',
       '项目卡片：供首页、Marketplace、个人看板共用',
       '非成员访问未公开的项目时，一律按“页面不存在”处理'
     ],
@@ -52,6 +52,10 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
       { path: 'src/features/projects/components/StageBar.tsx', role: '阶段条：八步主线与终止提示' },
       { path: 'src/features/projects/components/MemberList.tsx', role: '成员名单：谁在项目里、是什么身份' },
       { path: 'src/features/projects/components/ActionPanel.tsx', role: '行动面板：此刻该做的那一件事' },
+      {
+        path: 'src/features/projects/components/ProjectTabs.tsx',
+        role: '项目页签：八个页面共用，按商业、利益、合约、清结算分组，只列出这个人打得开的'
+      },
       { path: 'src/features/projects/pages/ProjectPage.tsx', role: '项目页 · 概览' },
       { path: 'src/features/projects/pages/NewProjectPage.tsx', role: '发起项目：挑模板、填名称摘要背景' },
       { path: 'src/features/projects/pages/JoinPage.tsx', role: '邀请入口：凭邀请码加入' }

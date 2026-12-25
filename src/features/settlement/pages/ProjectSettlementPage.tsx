@@ -28,10 +28,10 @@ import { ProgressBar } from '../../../design/ui/ProgressBar'
 import { Select } from '../../../design/ui/Select'
 import { SimulatedTag } from '../../../design/ui/Simulated'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
-import { Tabs } from '../../../design/ui/Tabs'
 import { Tag } from '../../../design/ui/Tag'
 import { TextInput } from '../../../design/ui/TextInput'
 import { Textarea } from '../../../design/ui/Textarea'
+import { ProjectTabs } from '../../projects'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { PayoutTable } from '../components/PayoutTable'
@@ -41,15 +41,8 @@ import type { PeriodView, SettlementView } from '../service'
 
 type ProjectSettlementPageProps = {
   visit: Visit
-  project: { id: string; name: string; code: string; href: string }
+  project: { id: string; name: string; code: string }
   paths: {
-    model: string
-    roles: string
-    proposal: string
-    funding: string
-    contracts: string
-    ledger: string
-    settlement: string
     openPeriod: string
     record: string
     compute: string
@@ -206,24 +199,8 @@ export function ProjectSettlementPage(props: ProjectSettlementPageProps) {
       </div>
 
       <div class="mt-8">
-        <Tabs
-          label="项目页签"
-          items={[
-            { label: '概览', href: props.project.href },
-            { label: '生意', href: props.paths.model },
-            { label: '各方', href: props.paths.roles },
-            { label: '方案', href: props.paths.proposal },
-            { label: '募资', href: props.paths.funding },
-            { label: '合约', href: props.paths.contracts },
-            { label: '到位', href: props.paths.ledger },
-            {
-              label: '结算',
-              href: props.paths.settlement,
-              active: true,
-              count: view.periods.length
-            }
-          ]}
-        />
+        {/* 打得开这一页的人，一定看得到项目的全部内容，所以八个页签都列出来。 */}
+        <ProjectTabs projectId={props.project.id} active="settlement" insider count={view.periods.length} />
       </div>
 
       {props.notice !== null && props.notice !== undefined && (

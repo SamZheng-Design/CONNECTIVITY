@@ -83,6 +83,27 @@ async function publishedProject(cookie: string, name: string): Promise<string> {
   return projectId
 }
 
+/** 页面上的项目页签：每一项的名称、网址、归在哪个模块下、是不是当前。 */
+function projectTabsOn(
+  page: string
+): { label: string; href: string; group: string | null; current: boolean }[] {
+  const start = page.indexOf('data-block="projects/ProjectTabs"')
+  expect(start, '页面上没有项目页签').toBeGreaterThan(-1)
+  const nav = page.slice(start, page.indexOf('</nav>', start))
+  return nav
+    .split('<li class="shrink-0"')
+    .slice(1)
+    .flatMap((segment) => {
+      const group = /^ data-tab-group="([^"]+)"/.exec(segment)?.[1] ?? null
+      return [...segment.matchAll(/<a href="([^"]+)"([^>]*)>([^<]+)/g)].map((match) => ({
+        label: (match[3] ?? '').trim(),
+        href: match[1] ?? '',
+        group,
+        current: (match[2] ?? '').includes('aria-current="page"')
+      }))
+    })
+}
+
 beforeAll(async () => {
   testDatabase = await createMigratedDatabase()
   database = testDatabase.database
@@ -302,6 +323,89 @@ describe('GET /p/:projectId 项目页', () => {
 
   it('根本没有这个项目时“页面不存在”', async () => {
     expect((await getPage(env, '/p/00000000-0000-4000-8000-000000000000')).status).toBe(404)
+  })
+})
+
+describe('项目页签', () => {
+  const ALL_TABS = [
+    { label: '概览', group: null },
+    { label: '生意', group: '商业' },
+    { label: '各方', group: '利益' },
+    { label: '方案', group: '利益' },
+    { label: '募资', group: '利益' },
+    { label: '合约', group: '合约' },
+    { label: '到位', group: '合约' },
+    { label: '结算', group: '清结算' }
+  ]
+
+  it('发起方在概览页上看到八个页签，按商业、利益、合约、清结算分组，当前是概览', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '八个页签的项目')
+    const tabs = projectTabsOn(await (await getPage(env, `/p/${projectId}`, cookie)).text())
+    expect(tabs.map((tab) => ({ label: tab.label, group: tab.group }))).toEqual(ALL_TABS)
+    expect(tabs.filter((tab) => tab.current).map((tab) => tab.label)).toEqual(['概览'])
+    expect(tabs[0]?.href).toBe(`/p/${projectId}`)
+  })
+
+  it('发起方页签上的每一项都打得开，打开之后是同一条页签，当前项跟着走', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '页签都打得开的项目')
+    const tabs = projectTabsOn(await (await getPage(env, `/p/${projectId}`, cookie)).text())
+    for (const tab of tabs) {
+      const response = await getPage(env, tab.href, cookie)
+      expect(response.status, tab.label).toBe(200)
+      const there = projectTabsOn(await response.text())
+      expect(
+        there.map((item) => item.href),
+        tab.label
+      ).toEqual(tabs.map((item) => item.href))
+      expect(
+        there.filter((item) => item.current).map((item) => item.label),
+        tab.label
+      ).toEqual([tab.label])
+    }
+  })
+
+  it('凭邀请进来的成员和发起方看到的是同样八个', async () => {
+    const { cookie: ownerCookie } = await verifiedPerson()
+    const projectId = await publishedProject(ownerCookie, '成员看页签的项目')
+    expect((await postForm(env, `/p/${projectId}/invites`, { note: '' }, ownerCookie)).status).toBe(303)
+    const ownerPage = await (await getPage(env, `/p/${projectId}`, ownerCookie)).text()
+    const code = new RegExp(`/p/${projectId}/join/([A-Za-z0-9_-]+)`).exec(ownerPage)?.[1] ?? ''
+    const guestCookie = await registeredPerson()
+    expect((await postForm(env, `/p/${projectId}/join/${code}`, {}, guestCookie)).status).toBe(303)
+
+    const tabs = projectTabsOn(await (await getPage(env, `/p/${projectId}`, guestCookie)).text())
+    expect(tabs.map((tab) => tab.label)).toEqual(ALL_TABS.map((tab) => tab.label))
+  })
+
+  it('项目外的人只看到概览和募资：其余六页对他是“页面不存在”，不列出来', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '路人看页签的项目')
+
+    const tabs = projectTabsOn(await (await getPage(env, `/p/${projectId}`)).text())
+    expect(tabs.map((tab) => tab.label)).toEqual(['概览', '募资'])
+    // 列出来的都打得开，而且打开之后还是这两项。
+    for (const tab of tabs) {
+      const response = await getPage(env, tab.href)
+      expect(response.status, tab.label).toBe(200)
+      expect(
+        projectTabsOn(await response.text()).map((item) => item.label),
+        tab.label
+      ).toEqual(['概览', '募资'])
+    }
+    // 没列出来的六页，他确实打不开。
+    for (const path of ['model', 'roles', 'proposal', 'contracts', 'ledger', 'settlement']) {
+      expect((await getPage(env, `/p/${projectId}/${path}`)).status, path).toBe(404)
+    }
+  })
+
+  it('登录了但不是成员的人，和没登录的人一样只看到概览和募资', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '登录的路人看页签')
+    const strangerCookie = await registeredPerson()
+    const tabs = projectTabsOn(await (await getPage(env, `/p/${projectId}`, strangerCookie)).text())
+    expect(tabs.map((tab) => tab.label)).toEqual(['概览', '募资'])
   })
 })
 

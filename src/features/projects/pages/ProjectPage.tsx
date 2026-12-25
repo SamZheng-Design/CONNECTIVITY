@@ -23,6 +23,7 @@ import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { ActionPanel } from '../components/ActionPanel'
 import { MemberList } from '../components/MemberList'
+import { ProjectTabs } from '../components/ProjectTabs'
 import { StageBar } from '../components/StageBar'
 import { PROJECT_PATHS } from '../paths'
 import { VISIBILITIES, VISIBILITY_HINTS, VISIBILITY_LABELS } from '../schema'
@@ -88,6 +89,15 @@ export function ProjectPage(props: ProjectPageProps) {
 
       <div class="mt-8">
         <StageBar stage={project.stage} terminatedReason={project.terminatedReason} />
+      </div>
+
+      {/* 概览是八个页面里的第一页：从这里要走得到其余七页。 */}
+      <div class="mt-8">
+        <ProjectTabs
+          projectId={project.id}
+          active="overview"
+          insider={view.actions.includes('view_detail')}
+        />
       </div>
 
       <div class="mt-10 grid gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -201,7 +211,11 @@ export function ProjectPage(props: ProjectPageProps) {
           )}
         </div>
 
-        <aside class="space-y-6">
+        {/*
+          min-w-0：这一栏在手机宽度下占满一整行，栏里有一行不换行的邀请链接。
+          不写的话这一栏会被那行链接撑宽，整页出现横向滚动。
+        */}
+        <aside class="min-w-0 space-y-6">
           <ActionPanel
             projectId={project.id}
             role={view.role}

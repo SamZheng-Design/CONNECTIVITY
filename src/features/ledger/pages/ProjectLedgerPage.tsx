@@ -22,7 +22,7 @@ import type { NoticeMessage } from '../../../design/ui/Notice'
 import { PageHeading, Section } from '../../../design/ui/Page'
 import { ProgressBar } from '../../../design/ui/ProgressBar'
 import { SimulatedTag } from '../../../design/ui/Simulated'
-import { Tabs } from '../../../design/ui/Tabs'
+import { ProjectTabs } from '../../projects'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { ContributionCard } from '../components/ContributionCard'
@@ -30,14 +30,8 @@ import type { LedgerView } from '../service'
 
 type ProjectLedgerPageProps = {
   visit: Visit
-  project: { id: string; name: string; code: string; href: string }
+  project: { id: string; name: string; code: string }
   paths: {
-    model: string
-    roles: string
-    proposal: string
-    funding: string
-    contracts: string
-    ledger: string
     openAccount: string
     list: string
     deliver: string
@@ -62,18 +56,8 @@ export function ProjectLedgerPage(props: ProjectLedgerPageProps) {
       </div>
 
       <div class="mt-8">
-        <Tabs
-          label="项目页签"
-          items={[
-            { label: '概览', href: props.project.href },
-            { label: '生意', href: props.paths.model },
-            { label: '各方', href: props.paths.roles },
-            { label: '方案', href: props.paths.proposal },
-            { label: '募资', href: props.paths.funding },
-            { label: '合约', href: props.paths.contracts },
-            { label: '到位', href: props.paths.ledger, active: true, count: view.totalCount }
-          ]}
-        />
+        {/* 打得开这一页的人，一定看得到项目的全部内容，所以八个页签都列出来。 */}
+        <ProjectTabs projectId={props.project.id} active="ledger" insider count={view.totalCount} />
       </div>
 
       {props.notice !== null && props.notice !== undefined && (

@@ -29,8 +29,8 @@ import type { SelectOption } from '../../../design/ui/Select'
 import { Stat, StatGroup } from '../../../design/ui/Stat'
 import { Table } from '../../../design/ui/Table'
 import type { TableColumn } from '../../../design/ui/Table'
-import { Tabs } from '../../../design/ui/Tabs'
 import { Tag } from '../../../design/ui/Tag'
+import { ProjectTabs } from '../../projects'
 import { SiteShell } from '../../../layouts/SiteShell'
 import type { Visit } from '../../../platform/viewer'
 import { BuildForms } from '../components/BuildForms'
@@ -49,10 +49,9 @@ export type ModelChoice = {
 type ProjectModelPageProps = {
   visit: Visit
   /** 这是哪个项目。页头和页签用。 */
-  project: { id: string; name: string; code: string; href: string }
+  project: { id: string; name: string; code: string }
   /** 本页地址与提交地址，由 projects 功能给出，这里不自己拼。 */
   paths: {
-    model: string
     /** 各方那一页：这里只说每项多少钱，人在那一页。 */
     roles: string
     applyTemplate: string
@@ -148,13 +147,8 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
       </div>
 
       <div class="mt-8">
-        <Tabs
-          label="项目页签"
-          items={[
-            { label: '概览', href: props.project.href },
-            { label: '生意', href: props.paths.model, active: true }
-          ]}
-        />
+        {/* 打得开这一页的人，一定看得到项目的全部内容，所以八个页签都列出来。 */}
+        <ProjectTabs projectId={props.project.id} active="model" insider />
       </div>
 
       {props.notice !== null && props.notice !== undefined && (
@@ -185,7 +179,7 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
           <div class="mt-10">
             <Section
               id="account"
-              eyebrow="01"
+              eyebrow="01 · 商业"
               title="经营账"
               description="这门生意本身赚不赚钱。这一本不认识谁出钱、谁分成——那是下面那一本的事。"
             >
@@ -245,7 +239,7 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
           <div>
             <Section
               id="participation"
-              eyebrow="02"
+              eyebrow="02 · 利益"
               title="各项怎么分"
               description="在上面那份经营账的基础上，每一项该付多少、该分多少。条款挂在角色上，不挂在人身上。"
               aside={
@@ -303,6 +297,7 @@ export function ProjectModelPage(props: ProjectModelPageProps) {
           <div>
             <Section
               id="capital"
+              eyebrow="03 · 利益"
               title="投资权益"
               description="出钱的人换到的是哪一类权益：债权、收入分成，还是股权。三类可选，可以合并持有；同一类的条款对每个人都一样。"
             >
@@ -362,7 +357,7 @@ function EmptyChoices(props: EmptyChoicesProps) {
     <div class="mt-10">
       <Section
         id="start"
-        eyebrow="01"
+        eyebrow="01 · 商业"
         title="这门生意怎么算"
         description="两条路，选一条。两条路到最后是一样的：项目有自己的一套量、参数和角色。"
       >
