@@ -7,6 +7,7 @@ import {
   allowedActions,
   canDo,
   canMoveTo,
+  describeProjectState,
   entryBlockers,
   isActive,
   isFinal,
@@ -18,6 +19,9 @@ import {
   primaryActionOf,
   PROJECT_ROLES,
   PROJECT_STAGES,
+  PROJECT_STATE_LABELS,
+  PROJECT_STATE_LINE,
+  projectStateOf,
   STAGE_LABELS,
   STAGE_SUMMARIES,
   STAGE_WORKS,
@@ -25,7 +29,13 @@ import {
   stageRefusal,
   stepOf
 } from '../../src/domain/lifecycle'
-import type { ProjectStage, StageFacts, StageWork } from '../../src/domain/lifecycle'
+import type {
+  MainLineStage,
+  ProjectStage,
+  ProjectState,
+  StageFacts,
+  StageWork
+} from '../../src/domain/lifecycle'
 
 describe('阶段表与文档一致', () => {
   it('九个阶段，顺序与 PRE-SETTING 第 4.1 节一致', () => {
@@ -65,6 +75,71 @@ describe('阶段表与文档一致', () => {
   it('认得出合法的阶段', () => {
     expect(isProjectStage('forming')).toBe(true)
     expect(isProjectStage('nonsense')).toBe(false)
+  })
+})
+
+describe('阶段落在平台的哪个项目状态上（DR-066）', () => {
+  /** 主线八个阶段，各自落在哪个状态上。 */
+  const EXPECTED: [MainLineStage, ProjectState][] = [
+    ['draft', 'co_creating'],
+    ['forming', 'co_creating'],
+    ['confirming', 'co_creating'],
+    ['funding', 'plan_ready'],
+    ['signing', 'investment_confirmed'],
+    ['funded', 'investment_confirmed'],
+    ['operating', 'operating'],
+    ['closed', 'completed']
+  ]
+
+  it('六个状态，先后是共创、方案就绪、投资参与确认、投入落地、经营、完成', () => {
+    expect(PROJECT_STATE_LINE.map((state) => PROJECT_STATE_LABELS[state])).toEqual([
+      '共创',
+      '方案就绪',
+      '投资参与确认',
+      '投入落地',
+      '经营',
+      '完成'
+    ])
+  })
+
+  it('主线八个阶段一个不落，各落在哪个状态上', () => {
+    expect(EXPECTED.map(([stage]) => stage)).toEqual(MAIN_LINE)
+    for (const [stage, state] of EXPECTED) {
+      expect(projectStateOf(stage), stage).toBe(state)
+    }
+  })
+
+  it('各方还在确认时不算方案就绪：确认阶段仍是共创，进了募资才是方案就绪', () => {
+    expect(projectStateOf('confirming')).toBe('co_creating')
+    expect(projectStateOf('funding')).toBe('plan_ready')
+  })
+
+  it('阶段往前走，状态不会往回退', () => {
+    const positions = EXPECTED.map(([stage]) => PROJECT_STATE_LINE.indexOf(projectStateOf(stage)))
+    expect(positions).toEqual([...positions].sort((a, b) => a - b))
+  })
+
+  it('没有哪个阶段停在「投入落地」上：进入运营那一步同时跨过它', () => {
+    expect(EXPECTED.map(([stage]) => projectStateOf(stage))).not.toContain('inputs_landed')
+    expect(PROJECT_STATE_LINE.indexOf('inputs_landed')).toBeLessThan(
+      PROJECT_STATE_LINE.indexOf(projectStateOf('operating'))
+    )
+    expect(PROJECT_STATE_LINE.indexOf('inputs_landed')).toBeGreaterThan(
+      PROJECT_STATE_LINE.indexOf(projectStateOf('funded'))
+    )
+  })
+
+  it('每个状态都说得出现在是什么、下一个是什么；最后一个状态没有下一个', () => {
+    expect(describeProjectState('co_creating')).toBe(
+      '现在是「共创」：发起方在搭这门生意、找人、谈条件。下一个是「方案就绪」：非资金各方都确认了各自的责任。'
+    )
+    expect(describeProjectState('investment_confirmed')).toBe(
+      '现在是「投资参与确认」：出资的人确认了金额和条件。下一个是「投入落地」：合约生效、投入全部到位。'
+    )
+    for (const state of PROJECT_STATE_LINE.slice(0, -1)) {
+      expect(describeProjectState(state), state).toContain('下一个是「')
+    }
+    expect(describeProjectState('completed')).toBe('现在是「完成」：最后一期结完，账上的钱分完。')
   })
 })
 

@@ -22,6 +22,8 @@ import { createMigratedDatabase } from '../../support/database'
 import type { TestDatabase } from '../../support/database'
 import { getPage, postForm, signIn } from '../../support/session'
 import type { TestEnv } from '../../support/session'
+import { placeAtStage } from '../../support/stage'
+import type { PlaceableStage } from '../../support/stage'
 import { signInStaff, signInVerifiedPerson, viewerFor } from '../../support/verification'
 
 let testDatabase: TestDatabase
@@ -406,6 +408,111 @@ describe('项目页签', () => {
     const strangerCookie = await registeredPerson()
     const tabs = projectTabsOn(await (await getPage(env, `/p/${projectId}`, strangerCookie)).text())
     expect(tabs.map((tab) => tab.label)).toEqual(['概览', '募资'])
+  })
+})
+
+describe('阶段条上的项目状态（DR-066）', () => {
+  const STATE_LINE = [
+    'co_creating',
+    'plan_ready',
+    'investment_confirmed',
+    'inputs_landed',
+    'operating',
+    'completed'
+  ]
+
+  /** 阶段条上「项目状态」那一行：每个状态的标识、是不是当前、画的是哪种方块。 */
+  function stateLineOn(page: string): { state: string; current: boolean; mark: string }[] {
+    const start = page.indexOf('data-state-line')
+    expect(start, '页面上没有项目状态那一行').toBeGreaterThan(-1)
+    const line = page.slice(start, page.indexOf('</ol>', start))
+    return [...line.matchAll(/data-state-step="([^"]+)"([^>]*)>\s*<span[^>]*data-mark="([^"]+)"/g)].map(
+      (match) => ({
+        state: match[1] ?? '',
+        current: (match[2] ?? '').includes('aria-current="step"'),
+        mark: match[3] ?? ''
+      })
+    )
+  }
+
+  it('草稿和刚发布的项目都是「共创」：六个状态都列出来，只有第一个是当前', async () => {
+    const { cookie } = await verifiedPerson()
+    const draftId = await createProjectVia(cookie, '还是草稿的项目')
+    const publishedId = await publishedProject(cookie, '刚发布的项目')
+    for (const projectId of [draftId, publishedId]) {
+      const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+      expect(page).toContain('data-state="co_creating"')
+      const line = stateLineOn(page)
+      expect(line.map((item) => item.state)).toEqual(STATE_LINE)
+      expect(line.filter((item) => item.current).map((item) => item.state)).toEqual(['co_creating'])
+      expect(line.map((item) => item.mark)).toEqual(['half', 'faint', 'faint', 'faint', 'faint', 'faint'])
+      expect(page).toContain('现在是「共创」')
+      expect(page).toContain('下一个是「方案就绪」')
+    }
+  })
+
+  it('阶段往前走，状态跟着走：确认仍是共创，募资是方案就绪，签约和到位是投资参与确认', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '一步步往前的项目')
+    const expected: [PlaceableStage, string][] = [
+      ['confirming', 'co_creating'],
+      ['funding', 'plan_ready'],
+      ['signing', 'investment_confirmed'],
+      ['funded', 'investment_confirmed']
+    ]
+    for (const [stage, state] of expected) {
+      await placeAtStage(database, projectId, stage)
+      const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+      expect(page, stage).toContain(`data-stage="${stage}"`)
+      expect(page, stage).toContain(`data-state="${state}"`)
+      const line = stateLineOn(page)
+      expect(
+        line.filter((item) => item.current).map((item) => item.state),
+        stage
+      ).toEqual([state])
+      // 当前之前的都是实心，之后的都是浅空心。
+      const here = STATE_LINE.indexOf(state)
+      expect(
+        line.map((item) => item.mark),
+        stage
+      ).toEqual(STATE_LINE.map((_, index) => (index < here ? 'solid' : index === here ? 'half' : 'faint')))
+    }
+  })
+
+  it('运营阶段是「经营」，「投入落地」已经算走过了', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '已经在运营的项目')
+    await placeAtStage(database, projectId, 'operating')
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).toContain('data-state="operating"')
+    const line = stateLineOn(page)
+    expect(line.filter((item) => item.current).map((item) => item.state)).toEqual(['operating'])
+    expect(line.find((item) => item.state === 'inputs_landed')?.mark).toBe('solid')
+    expect(line.find((item) => item.state === 'completed')?.mark).toBe('faint')
+    expect(page).toContain('现在是「经营」')
+  })
+
+  it('项目外的人也看得到这一行：它说的是项目走到哪了，不是内部内容', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '路人看状态的项目')
+    const page = await (await getPage(env, `/p/${projectId}`)).text()
+    expect(stateLineOn(page).map((item) => item.state)).toEqual(STATE_LINE)
+  })
+
+  it('已终止的项目不在这条线上：只写终止的原因，没有项目状态那一行', async () => {
+    const { cookie } = await verifiedPerson()
+    const projectId = await publishedProject(cookie, '终止了的项目')
+    const response = await postForm(
+      env,
+      `/p/${projectId}/terminate`,
+      { reason: '各方谈不拢，不做了。' },
+      cookie
+    )
+    expect(response.status).toBe(303)
+    const page = await (await getPage(env, `/p/${projectId}`, cookie)).text()
+    expect(page).toContain('data-stage="terminated"')
+    expect(page).not.toContain('data-state-line')
+    expect(page).not.toContain('data-state=')
   })
 })
 

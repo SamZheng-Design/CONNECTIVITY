@@ -99,6 +99,7 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
     responsibilities: [
       '定义阶段和允许的流转，包括回退和终止',
       '判定进入下一阶段的条件是否满足',
+      '把阶段对到平台的项目状态上：共创、方案就绪、投资参与确认、投入落地、经营、完成（DR-066）',
       '给出某个阶段、某种身份在行动面板上该看到的动作'
     ],
     rules: ['R5'],
@@ -109,6 +110,10 @@ export const ENGINE_MODULES: ModuleDefinition[] = [
       {
         path: 'src/domain/lifecycle/gates.ts',
         role: '进入每个阶段要满足的条件，以及募资、合约、到位、结算各自在哪个阶段才能办'
+      },
+      {
+        path: 'src/domain/lifecycle/states.ts',
+        role: '平台状态机上的六个项目状态，以及主线八个阶段各自落在哪个状态上'
       }
     ],
     tests: ['tests/domain/lifecycle.test.ts']

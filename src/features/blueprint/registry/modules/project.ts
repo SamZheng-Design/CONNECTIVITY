@@ -49,7 +49,10 @@ export const PROJECT_MODULES: ModuleDefinition[] = [
         path: 'src/features/projects/components/ProjectCard.tsx',
         role: '项目卡片，首页、生意库、个人看板共用'
       },
-      { path: 'src/features/projects/components/StageBar.tsx', role: '阶段条：八步主线与终止提示' },
+      {
+        path: 'src/features/projects/components/StageBar.tsx',
+        role: '阶段条：八步主线、项目状态一行、终止提示'
+      },
       { path: 'src/features/projects/components/MemberList.tsx', role: '成员名单：谁在项目里、是什么身份' },
       { path: 'src/features/projects/components/ActionPanel.tsx', role: '行动面板：此刻该做的那一件事' },
       {

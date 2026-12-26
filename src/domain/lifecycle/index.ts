@@ -1,5 +1,5 @@
 /**
- * 项目生命周期的对外出口：阶段流转，以及各阶段各身份的可做动作。
+ * 项目生命周期的对外出口：阶段流转、各阶段各身份的可做动作，以及阶段落在平台的哪个项目状态上。
  * 这是纯计算，不碰数据库、网络和页面；服务端和浏览器里的交互块共用同一份。
  */
 export {
@@ -32,3 +32,5 @@ export {
   stepOf
 } from './stages'
 export type { ProjectStage } from './stages'
+export { describeProjectState, PROJECT_STATE_LABELS, PROJECT_STATE_LINE, projectStateOf } from './states'
+export type { MainLineStage, ProjectState } from './states'
