@@ -1274,7 +1274,7 @@ async function takeScreenshots(browser: Browser, registry: RegistrySnapshot): Pr
     { name: 'home', path: '/' },
     { name: 'showcase', path: '/showcase' },
     { name: 'overview', path: '/blueprint' },
-    { name: 'system-project', path: '/blueprint/systems/project' },
+    { name: 'system-foundation', path: '/blueprint/systems/foundation' },
     { name: 'system-engineering', path: '/blueprint/systems/engineering' },
     { name: 'flows', path: '/blueprint/flows' },
     { name: 'rules', path: '/blueprint/rules' },

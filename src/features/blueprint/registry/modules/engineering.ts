@@ -85,13 +85,16 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: 'src/features/blueprint/registry/rules.ts', role: '登记：核心规则' },
       { path: 'src/features/blueprint/registry/bricks.ts', role: '登记：积木' },
       { path: 'src/features/blueprint/registry/process.ts', role: '登记：每块积木要过的六道工序' },
-      { path: 'src/features/blueprint/registry/modules/public.ts', role: '登记：公共层的模块' },
-      { path: 'src/features/blueprint/registry/modules/account.ts', role: '登记：账户层的模块' },
-      { path: 'src/features/blueprint/registry/modules/project.ts', role: '登记：项目层的模块' },
-      { path: 'src/features/blueprint/registry/modules/trust.ts', role: '登记：声誉的模块' },
-      { path: 'src/features/blueprint/registry/modules/operations.ts', role: '登记：运营后台的模块' },
+      { path: 'src/features/blueprint/registry/modules/identity.ts', role: '登记：身份的模块' },
+      { path: 'src/features/blueprint/registry/modules/business.ts', role: '登记：商业的模块' },
+      { path: 'src/features/blueprint/registry/modules/interest.ts', role: '登记：利益的模块' },
+      { path: 'src/features/blueprint/registry/modules/contract.ts', role: '登记：合约的模块' },
+      { path: 'src/features/blueprint/registry/modules/clearing.ts', role: '登记：清结算的模块' },
+      {
+        path: 'src/features/blueprint/registry/modules/foundation.ts',
+        role: '登记：Connectivity 底座的模块'
+      },
       { path: 'src/features/blueprint/registry/modules/engines.ts', role: '登记：规则引擎的模块' },
-      { path: 'src/features/blueprint/registry/modules/foundation.ts', role: '登记：通用底座的模块' },
       { path: 'src/features/blueprint/registry/modules/engineering.ts', role: '登记：工程支撑的模块' },
       {
         path: 'src/features/blueprint/components/BlueprintShell.tsx',
@@ -293,5 +296,23 @@ export const ENGINEERING_MODULES: ModuleDefinition[] = [
       { path: '.prettierignore', role: '不参与格式检查的文件' },
       { path: 'public/favicon.svg', role: '网站图标，原样发布' }
     ]
+  }),
+  defineModule({
+    id: 'seed',
+    systemId: 'engineering',
+    name: '演示数据',
+    summary: '一组演示数据：生意库模板、各类参与方、铺满各阶段的项目、广场帖子。全部带演示标记。',
+    bricks: ['B16'],
+    status: 'building',
+    directory: 'seed',
+    responsibilities: [
+      '演示内容：1 个行业、2 条业务、5 个店型的模板，16 个人和 12 家企业，11 个铺满各阶段的项目，广场帖子与互评',
+      '一条命令把本地数据清空并重新灌成演示状态；灌完自己数一遍，数目对不上就报错',
+      '只通过各功能已有的入口写入：向运行着的站点提交真实的表单，不直接改业务表',
+      '两处例外是站点上本来就没有页面能改的名单：演示手机号、运营人员'
+    ],
+    dependsOn: ['library', 'projects', 'model', 'roles', 'proposal', 'contracts', 'ledger', 'settlement'],
+    files: [{ path: 'seed/seed.ts', role: '演示数据的内容，以及把它灌进本地库的脚本' }],
+    simulated: ['样板项目的经营数据是示意数据，不是真实经营结果']
   })
 ]

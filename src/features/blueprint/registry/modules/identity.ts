@@ -1,13 +1,13 @@
 /**
- * 工程图登记表：账户层的模块。
+ * 工程图登记表：身份的模块。
  */
 import { defineModule } from '../define'
 import type { ModuleDefinition } from '../types'
 
-export const ACCOUNT_MODULES: ModuleDefinition[] = [
+export const IDENTITY_MODULES: ModuleDefinition[] = [
   defineModule({
     id: 'auth',
-    systemId: 'account',
+    systemId: 'identity',
     name: '账户与登录',
     summary: '注册、登录、会话，以及“我现在代表谁”。',
     bricks: ['B02', 'B03'],
@@ -80,7 +80,7 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
   }),
   defineModule({
     id: 'verification',
-    systemId: 'account',
+    systemId: 'identity',
     name: '认证',
     summary: '个人实名、企业认证、经办人授权，以及申请的审核。',
     bricks: ['B03', 'B09', 'B11'],
@@ -169,60 +169,44 @@ export const ACCOUNT_MODULES: ModuleDefinition[] = [
     ]
   }),
   defineModule({
-    id: 'me',
-    systemId: 'account',
-    name: '个人主页',
-    summary: '一个人在平台上的全部事务：待办、项目看板、权益。',
-    bricks: ['B05', 'B12'],
+    id: 'reputation',
+    systemId: 'identity',
+    name: '声誉',
+    summary: '履约事实、互评、积分、公开名片，以及平台的 Track record。',
+    bricks: ['B13'],
     status: 'built',
-    directory: 'src/features/me',
+    directory: 'src/features/reputation',
     responsibilities: [
-      '待办：待我确认、签署、出资、核对的事项',
-      '项目看板：按参与方式（我发起、我参与、我关注、我代表的企业）和按进度两种切法',
-      '我的权益：每个项目每个角色的应得与已得（B12 加入）'
+      '**几乎不记新事实**：履约记录早就散在合约（B09）、到位（B11）、分账（B12）里了。那些行当初是为了把事办成而写下的，不是为了打分而填的',
+      '互评是唯一一件「专门为了评价而做」的事，也正因如此在总分里只占三分之一',
+      '**只有走到分账的项目才计分**：停在半路的项目不算样本，拿它算守约率是凭空造数',
+      '公开名片：做过什么、分数多少。**不含任何一个项目里的金额**（R12）',
+      'Track record：只数分过钱的项目。发起了多少、签了多少都不列——那些数字好看但不说明问题',
+      '评价删不掉，改主意了改星数（同 R8 的道理）'
     ],
     pages: [
-      { path: '/me', name: '个人主页', access: '已登录' },
-      { path: '/me/holdings', name: '我的权益', access: '已登录' }
+      { path: '/u/:subjectId', name: '公开名片', access: '所有人' },
+      { path: '/track-record', name: 'Track record', access: '所有人' }
     ],
-    dependsOn: ['auth', 'verification', 'projects', 'settlement', 'layouts', 'design'],
+    dataObjects: ['互评'],
+    rules: ['R8', 'R10', 'R12'],
+    dependsOn: ['auth', 'projects', 'settlement', 'domain-reputation', 'layouts', 'design'],
     files: [
-      { path: 'src/features/me/index.ts', role: '对外出口' },
-      { path: 'src/features/me/paths.ts', role: '本功能的网址' },
-      { path: 'src/features/me/routes.tsx', role: '网址：个人主页、我的权益' },
-      { path: 'src/features/me/pages/MePage.tsx', role: '个人主页：待办与项目看板' },
-      { path: 'src/features/me/pages/HoldingsPage.tsx', role: '我的权益：各项目各角色的应得与已得' }
+      { path: 'src/features/reputation/index.ts', role: '对外出口' },
+      { path: 'src/features/reputation/repo.ts', role: '读履约事实、读写互评' },
+      { path: 'src/features/reputation/service.ts', role: '把事实喂给积分引擎，组织名片和 Track record' },
+      { path: 'src/features/reputation/schema.ts', role: '互评的入参结构' },
+      { path: 'src/features/reputation/notices.ts', role: '互评成功与失败时给人看的话' },
+      { path: 'src/features/reputation/routes.tsx', role: '网址：公开名片、Track record、互评' },
+      { path: 'src/features/reputation/pages/CardPage.tsx', role: '公开名片' },
+      { path: 'src/features/reputation/pages/TrackRecordPage.tsx', role: 'Track record' },
+      {
+        path: 'src/features/reputation/components/ScoreBoard.tsx',
+        role: '分数板：把「暂无」和「0 分」显示成两样东西'
+      },
+      { path: 'src/features/reputation/components/RatingForm.tsx', role: '互评表单，贴着角色评' }
     ],
-    simulated: ['待办还是占位：真正的待办要等签署（B09）、出资（B10）、对账（B12）接上来']
-  }),
-  defineModule({
-    id: 'notifications',
-    systemId: 'account',
-    name: '通知',
-    summary: '把需要某个人**亲自做**的事送到他面前。不是项目动态的副本。',
-    bricks: ['B14'],
-    status: 'built',
-    directory: 'src/features/notifications',
-    responsibilities: [
-      '**只有需要你亲自做的事才发通知**：把项目动态都变成通知，消息页立刻成为噪音，真正要紧的那条反而被淹掉',
-      '「这一期的钱不够付」「有人对分账提了异议」也算：它要的那件事是去商量，不商量这一期就一直付不出去（DR-051）。这一期分完或退回重算后，各方那一条一起销掉',
-      '通知和那件事**同一批提交**：分两批的话，合约生成成功、通知失败，当事人永远等不到提醒，而系统里看着一切正常',
-      '**办完就不再催**：签了约还在提醒你签约，是最让人不信任一个系统的那种细节',
-      '**同一件事只通知一次**：唯一索引挡着重复',
-      '每条都点得动——一条点不动的通知等于没通知：它告诉你有事，却不告诉你去哪办',
-      '挂在账户上而不是主体上：一个人代表几个身份时，一个地方看全，不必挨个切换'
-    ],
-    pages: [{ path: '/me/messages', name: '消息', access: '已登录' }],
-    dataObjects: ['通知'],
-    dependsOn: ['auth', 'layouts', 'design'],
-    files: [
-      { path: 'src/features/notifications/index.ts', role: '对外出口' },
-      { path: 'src/features/notifications/repo.ts', role: 'notifications 的读写、主体到账户的解析' },
-      { path: 'src/features/notifications/service.ts', role: '生成供别的功能放进自己那一批的写入语句' },
-      { path: 'src/features/notifications/routes.tsx', role: '网址：消息页、全部标为已读' },
-      { path: 'src/features/notifications/pages/InboxPage.tsx', role: '消息页：只放待办' }
-    ],
-    tests: ['tests/features/notifications/routes.test.ts'],
-    simulated: []
+    tests: ['tests/features/reputation/routes.test.ts'],
+    simulated: ['现阶段的履约记录来自平台内的模拟资金流程']
   })
 ]

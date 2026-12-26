@@ -1,10 +1,341 @@
 /**
- * 工程图登记表：通用底座的模块。
+ * 工程图登记表：Connectivity 底座的模块。
+ * 前七个是用户直接用到的：项目和个人的工作台、通知、首页、广场、关于、运营后台。
+ * 后四个是所有功能共用的技术件：请求与数据、外部服务接口、通用组件、页面外壳。
  */
 import { defineModule } from '../define'
 import type { ModuleDefinition } from '../types'
 
 export const FOUNDATION_MODULES: ModuleDefinition[] = [
+  defineModule({
+    id: 'projects',
+    systemId: 'foundation',
+    name: '项目骨架',
+    summary: '项目本身、成员关系，以及项目页的整体框架。',
+    bricks: ['B05'],
+    status: 'built',
+    directory: 'src/features/projects',
+    responsibilities: [
+      '项目的创建、公开范围、所处阶段',
+      '推进阶段：条件没满足就推不动，并说出还差什么（DR-050）。条件本身在 src/domain/lifecycle/gates.ts；这里负责把方案、参与、募资、合约、到位、结算六处的现状数出来',
+      '成员：发起方、成员、申请中、关注；邀请链接与加入申请',
+      '项目页框架：阶段条、页签、右侧行动面板、讨论与动态。页签全站只有一份，八个页面共用，按商业、利益、合约、清结算四个模块分组（DR-065）',
+      '项目卡片：供首页、Marketplace、个人看板共用',
+      '非成员访问未公开的项目时，一律按“页面不存在”处理'
+    ],
+    pages: [
+      { path: '/p/:projectId', name: '项目页 · 概览', access: '公开项目所有人看摘要，成员看全部' },
+      { path: '/p/:projectId/join/:inviteCode', name: '邀请入口', access: '所有人' }
+    ],
+    dataObjects: ['项目', '成员', '邀请', '讨论', '动态'],
+    rules: ['R12', 'R13'],
+    dependsOn: ['auth', 'library', 'domain-lifecycle', 'domain-permissions', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/projects/index.ts', role: '对外出口' },
+      { path: 'src/features/projects/paths.ts', role: '本功能的网址，集中在一处' },
+      {
+        path: 'src/features/projects/schema.ts',
+        role: '入参结构：名称、摘要、背景、申请附言、终止原因、公开范围'
+      },
+      { path: 'src/features/projects/repo.ts', role: '四张表的读写语句' },
+      {
+        path: 'src/features/projects/service.ts',
+        role: '业务流程：建、发布、申请、审批、邀请、加入、推进、终止；把页面要的内容整理成视图'
+      },
+      { path: 'src/features/projects/notices.ts', role: '每个动作成功与失败时给人看的话' },
+      {
+        path: 'src/features/projects/routes.tsx',
+        role: '网址：项目页、发起项目、邀请入口，以及各个写入动作'
+      },
+      {
+        path: 'src/features/projects/components/ProjectCard.tsx',
+        role: '项目卡片，首页、生意库、个人看板共用'
+      },
+      {
+        path: 'src/features/projects/components/StageBar.tsx',
+        role: '阶段条：八步主线、项目状态一行、终止提示'
+      },
+      { path: 'src/features/projects/components/MemberList.tsx', role: '成员名单：谁在项目里、是什么身份' },
+      { path: 'src/features/projects/components/ActionPanel.tsx', role: '行动面板：此刻该做的那一件事' },
+      {
+        path: 'src/features/projects/components/ProjectTabs.tsx',
+        role: '项目页签：八个页面共用，按商业、利益、合约、清结算分组，只列出这个人打得开的'
+      },
+      { path: 'src/features/projects/pages/ProjectPage.tsx', role: '项目页 · 概览' },
+      { path: 'src/features/projects/pages/NewProjectPage.tsx', role: '发起项目：挑模板、填名称摘要背景' },
+      { path: 'src/features/projects/pages/JoinPage.tsx', role: '邀请入口：凭邀请码加入' }
+    ],
+    tests: ['tests/features/projects/service.test.ts', 'tests/features/projects/routes.test.ts'],
+    simulated: []
+  }),
+  defineModule({
+    id: 'me',
+    systemId: 'foundation',
+    name: '个人主页',
+    summary: '一个人在平台上的全部事务：待办、项目看板、权益。',
+    bricks: ['B05', 'B12'],
+    status: 'built',
+    directory: 'src/features/me',
+    responsibilities: [
+      '待办：待我确认、签署、出资、核对的事项',
+      '项目看板：按参与方式（我发起、我参与、我关注、我代表的企业）和按进度两种切法',
+      '我的权益：每个项目每个角色的应得与已得（B12 加入）'
+    ],
+    pages: [
+      { path: '/me', name: '个人主页', access: '已登录' },
+      { path: '/me/holdings', name: '我的权益', access: '已登录' }
+    ],
+    dependsOn: ['auth', 'verification', 'projects', 'settlement', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/me/index.ts', role: '对外出口' },
+      { path: 'src/features/me/paths.ts', role: '本功能的网址' },
+      { path: 'src/features/me/routes.tsx', role: '网址：个人主页、我的权益' },
+      { path: 'src/features/me/pages/MePage.tsx', role: '个人主页：待办与项目看板' },
+      { path: 'src/features/me/pages/HoldingsPage.tsx', role: '我的权益：各项目各角色的应得与已得' }
+    ],
+    simulated: ['待办还是占位：真正的待办要等签署（B09）、出资（B10）、对账（B12）接上来']
+  }),
+  defineModule({
+    id: 'notifications',
+    systemId: 'foundation',
+    name: '通知',
+    summary: '把需要某个人**亲自做**的事送到他面前。不是项目动态的副本。',
+    bricks: ['B14'],
+    status: 'built',
+    directory: 'src/features/notifications',
+    responsibilities: [
+      '**只有需要你亲自做的事才发通知**：把项目动态都变成通知，消息页立刻成为噪音，真正要紧的那条反而被淹掉',
+      '「这一期的钱不够付」「有人对分账提了异议」也算：它要的那件事是去商量，不商量这一期就一直付不出去（DR-051）。这一期分完或退回重算后，各方那一条一起销掉',
+      '通知和那件事**同一批提交**：分两批的话，合约生成成功、通知失败，当事人永远等不到提醒，而系统里看着一切正常',
+      '**办完就不再催**：签了约还在提醒你签约，是最让人不信任一个系统的那种细节',
+      '**同一件事只通知一次**：唯一索引挡着重复',
+      '每条都点得动——一条点不动的通知等于没通知：它告诉你有事，却不告诉你去哪办',
+      '挂在账户上而不是主体上：一个人代表几个身份时，一个地方看全，不必挨个切换'
+    ],
+    pages: [{ path: '/me/messages', name: '消息', access: '已登录' }],
+    dataObjects: ['通知'],
+    dependsOn: ['auth', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/notifications/index.ts', role: '对外出口' },
+      { path: 'src/features/notifications/repo.ts', role: 'notifications 的读写、主体到账户的解析' },
+      { path: 'src/features/notifications/service.ts', role: '生成供别的功能放进自己那一批的写入语句' },
+      { path: 'src/features/notifications/routes.tsx', role: '网址：消息页、全部标为已读' },
+      { path: 'src/features/notifications/pages/InboxPage.tsx', role: '消息页：只放待办' }
+    ],
+    tests: ['tests/features/notifications/routes.test.ts'],
+    simulated: []
+  }),
+  defineModule({
+    id: 'home',
+    systemId: 'foundation',
+    name: '首页',
+    summary: '平台的门面：打开网站第一眼看到的页面。一进来就是项目流。',
+    bricks: ['B02', 'B05'],
+    status: 'built',
+    directory: 'src/features/home',
+    responsibilities: [
+      '已建成（B02）：说明平台是什么；给出访问者现在该做的那一件事（没登录是登录，登录后是账户与身份）',
+      '已建成（B02）：说明协作怎样进行；列出平台的全部入口以及各自开没开，开没开直接取自全站导航',
+      '已建成（B02）：项目流的位置留好了，现在是空状态，不放编出来的项目',
+      '待建（B05）：展示公开项目的卡片流，每张卡一个主数字（成局进度）；按 Sector 和项目阶段筛选',
+      '待建（B13、B14 之后）：展示广场最新供需和最近分账记录的摘要'
+    ],
+    pages: [{ path: '/', name: '首页', access: '所有人' }],
+    rules: ['R12'],
+    dependsOn: ['projects', 'library', 'plaza', 'reputation', 'layouts', 'design', 'platform'],
+    files: [
+      { path: 'src/features/home/index.ts', role: '对外出口' },
+      { path: 'src/features/home/routes.tsx', role: '网址' },
+      { path: 'src/features/home/service.ts', role: '整理首页的内容：主要动作、协作的几步、入口清单' },
+      { path: 'src/features/home/pages/HomePage.tsx', role: '首页' },
+      {
+        path: 'src/features/home/components/ProjectFeed.tsx',
+        role: '项目流：公开项目的卡片；一个都没有时是空状态'
+      },
+      {
+        path: 'src/features/home/components/PlazaLatest.tsx',
+        role: '广场最新供需：还没有项目的人能插进来的地方'
+      },
+      {
+        path: 'src/features/home/components/RecentSettlements.tsx',
+        role: '最近分账：首页上唯一说「真的分出过钱」的一块'
+      },
+      { path: 'src/features/home/components/CollaborationSteps.tsx', role: '协作怎样进行：按先后排开的几步' },
+      { path: 'src/features/home/components/EntryList.tsx', role: '平台的入口：名称、里面有什么、开没开' }
+    ],
+    tests: ['tests/features/home/service.test.ts', 'tests/features/home/routes.test.ts']
+  }),
+  defineModule({
+    id: 'plaza',
+    systemId: 'foundation',
+    name: '广场',
+    summary: '项目还不存在的时候，人怎么碰上。供需帖可以关联到某个项目的某个角色。',
+    bricks: ['B14'],
+    status: 'built',
+    directory: 'src/features/plaza',
+    responsibilities: [
+      '发布和浏览「我有」「我要」「动态」三种帖子',
+      '**浏览不拦任何人，发帖要登录**：广场是还没进来的人唯一看得见的地方，拦住它，路过的人连「这里有没有人」都不知道',
+      '发不出去时说清是哪一项不对：标题、正文还是类型（DR-050）。以前一律报「没找到这个帖子」',
+      '把帖子关联到项目角色（J8）。这是广场和项目之间唯一的一条线，也是广场存在的意义',
+      '**只能关联公开项目**：仅邀请的项目连存在都不该让外人知道，发帖人自己是成员也不行（R12）',
+      '帖子删不掉，只能关闭——别人可能是看了它才找上你的，那条线索不该断（同 R8）'
+    ],
+    pages: [
+      { path: '/plaza', name: '广场', access: '浏览公开，发帖需注册' },
+      { path: '/plaza/:postId', name: '帖子页', access: '所有人' }
+    ],
+    dataObjects: ['广场帖子'],
+    rules: ['R8', 'R12'],
+    dependsOn: ['auth', 'projects', 'roles', 'layouts', 'design'],
+    files: [
+      { path: 'src/features/plaza/index.ts', role: '对外出口' },
+      { path: 'src/features/plaza/repo.ts', role: 'plaza_posts 的读写' },
+      { path: 'src/features/plaza/service.ts', role: '发帖、浏览、关闭的业务流程' },
+      { path: 'src/features/plaza/schema.ts', role: '帖子的入参结构和三种类型' },
+      { path: 'src/features/plaza/notices.ts', role: '成功与失败时给人看的话' },
+      { path: 'src/features/plaza/routes.tsx', role: '网址：广场、帖子页、发帖、关帖' },
+      { path: 'src/features/plaza/pages/PlazaPage.tsx', role: '广场' },
+      { path: 'src/features/plaza/pages/PostPage.tsx', role: '一条帖子，可以单独分享' },
+      { path: 'src/features/plaza/components/PostCard.tsx', role: '一条帖子的卡片' }
+    ],
+    tests: ['tests/features/plaza/routes.test.ts'],
+    simulated: []
+  }),
+  defineModule({
+    id: 'about',
+    systemId: 'foundation',
+    name: '关于',
+    summary: 'DeepConnect 的介绍页：把一堆功能串成一个平台的那条线。',
+    bricks: ['B15'],
+    status: 'built',
+    directory: 'src/features/about',
+    responsibilities: [
+      '介绍 DeepConnect 是什么、怎么运转、坚持什么',
+      '说清凭什么是平台而不是某一门生意的系统：接新行业要不要改代码',
+      '说清平台不做什么：电子签、资金托管、身份核验一律外接',
+      '说清「示意」和「for demo」的区别'
+    ],
+    pages: [{ path: '/about', name: '关于', access: '所有人' }],
+    dependsOn: ['layouts', 'design'],
+    files: [
+      { path: 'src/features/about/index.ts', role: '对外出口' },
+      { path: 'src/features/about/routes.tsx', role: '网址：/about' },
+      { path: 'src/features/about/pages/AboutPage.tsx', role: '关于页' }
+    ],
+    tests: ['tests/features/about/routes.test.ts']
+  }),
+  defineModule({
+    id: 'admin',
+    systemId: 'foundation',
+    name: '运营后台',
+    summary: 'DeepConnect 运营人员的工作台。',
+    bricks: ['B03', 'B04', 'B15'],
+    status: 'built',
+    directory: 'src/features/admin',
+    responsibilities: [
+      '只有运营人员能进：没登录的带去登录；登录了但不是运营人员的一律返回“页面不存在”',
+      '认证审核：按状态列出申请，逐份查看，通过或写明原因驳回（B03）',
+      '后台首页列出全部栏目和各自开没开；没开放的不是链接',
+      '模板管理：维护 Sector、BU、SBU 和模板版本（B04 加入）',
+      '上架审核：把不该挂在 Marketplace 橱窗里的项目拿下来，拿错了再放回去（B15 加入）',
+      '内容管理：把不该挂在广场上的帖子拿下来（B15 加入）'
+    ],
+    pages: [
+      { path: '/admin', name: '后台首页', access: '运营人员' },
+      { path: '/admin/verifications', name: '认证审核 · 列表', access: '运营人员' },
+      { path: '/admin/verifications/:id', name: '认证审核 · 一份申请', access: '运营人员' },
+      { path: '/admin/verifications/:id/approve', name: '通过（提交表单）', access: '运营人员' },
+      { path: '/admin/verifications/:id/reject', name: '驳回（提交表单）', access: '运营人员' },
+      { path: '/admin/templates', name: '模板管理', access: '运营人员' },
+      { path: '/admin/listings', name: '上架审核', access: '运营人员' },
+      { path: '/admin/content', name: '内容管理', access: '运营人员' }
+    ],
+    dependsOn: [
+      'auth',
+      'verification',
+      'library',
+      'funding',
+      'plaza',
+      'platform',
+      'providers',
+      'domain-permissions',
+      'layouts',
+      'design'
+    ],
+    files: [
+      { path: 'src/features/admin/index.ts', role: '对外出口' },
+      { path: 'src/features/admin/paths.ts', role: '本功能的网址，集中在一处' },
+      { path: 'src/features/admin/sections.ts', role: '后台有哪几个栏目，各自开没开、由哪块积木建成' },
+      { path: 'src/features/admin/routes.tsx', role: '网址：后台首页、认证审核的列表和详情、通过、驳回' },
+      { path: 'src/features/admin/staff.ts', role: '认出运营人员，后台各栏目共用' },
+      {
+        path: 'src/features/admin/moderation.paths.ts',
+        role: '上架审核与内容管理的网址，集中在一处'
+      },
+      {
+        path: 'src/features/admin/moderation.repo.ts',
+        role: '上架审核与内容管理的数据库访问：下架、恢复'
+      },
+      {
+        path: 'src/features/admin/moderation.service.ts',
+        role: '业务流程：平台只有把东西拿下来的权力，没有放上去的权力'
+      },
+      {
+        path: 'src/features/admin/moderation.schema.ts',
+        role: '下架要填的东西：只有理由一项，必填'
+      },
+      {
+        path: 'src/features/admin/moderation.notices.ts',
+        role: '上架审核与内容管理办完一件事之后显示的那句话'
+      },
+      {
+        path: 'src/features/admin/moderation.routes.tsx',
+        role: '网址：上架审核、内容管理的列表，以及下架和放回'
+      },
+      { path: 'src/features/admin/pages/ListingsPage.tsx', role: '上架审核 · 在募资的项目' },
+      { path: 'src/features/admin/pages/ContentPage.tsx', role: '内容管理 · 广场帖子' },
+      {
+        path: 'src/features/admin/components/ModerationForm.tsx',
+        role: '下架 / 放回的小表单，两个栏目共用'
+      },
+      { path: 'src/features/admin/templates.paths.ts', role: '模板管理的网址，集中在一处' },
+      { path: 'src/features/admin/templates.notices.ts', role: '模板管理办完一件事之后显示的那句话' },
+      {
+        path: 'src/features/admin/templates.routes.tsx',
+        role: '网址：模板管理的列表、详情，以及建目录、改草稿、发布、停用、丢弃'
+      },
+      { path: 'src/features/admin/pages/TemplateListPage.tsx', role: '模板管理首页' },
+      { path: 'src/features/admin/pages/TemplateDetailPage.tsx', role: '模板管理 · 一个版本' },
+      { path: 'src/features/admin/components/TemplateTree.tsx', role: '三层目录树' },
+      { path: 'src/features/admin/components/DirectoryForms.tsx', role: '新建行业、业务、店型三张表单' },
+      { path: 'src/features/admin/components/DraftStartForm.tsx', role: '新建模板草稿的表单' },
+      {
+        path: 'src/features/admin/components/DraftForms.tsx',
+        role: '往草稿里加规模项、加参数、加角色三张表单'
+      },
+      {
+        path: 'src/features/admin/components/CapitalForms.tsx',
+        role: '往草稿里定债权条款、收入分成条款的两张表单'
+      },
+      { path: 'src/features/admin/components/TemplateActions.tsx', role: '发布、停用、丢弃草稿' },
+      { path: 'src/features/admin/service.ts', role: '业务流程：后台首页和认证审核列表需要的内容' },
+      { path: 'src/features/admin/notices.ts', role: '办完一件事之后页面顶部显示的那句结果' },
+      { path: 'src/features/admin/pages/AdminHomePage.tsx', role: '后台首页' },
+      { path: 'src/features/admin/pages/ReviewListPage.tsx', role: '认证审核 · 列表' },
+      { path: 'src/features/admin/pages/ReviewDetailPage.tsx', role: '认证审核 · 一份申请的详情' },
+      { path: 'src/features/admin/components/SectionList.tsx', role: '后台的栏目，一行一个' },
+      { path: 'src/features/admin/components/RequestFacts.tsx', role: '一份申请的全部内容，供审核的人核对' },
+      { path: 'src/features/admin/components/DecisionForms.tsx', role: '通过和驳回两张表单' }
+    ],
+    tests: [
+      'tests/features/admin/service.test.ts',
+      'tests/features/admin/routes.test.ts',
+      'tests/features/admin/templates.routes.test.ts',
+      'tests/features/admin/moderation.routes.test.ts'
+    ],
+    simulated: ['认证审核是人工点通过：演示版本里没有接入真实的认证服务']
+  }),
   defineModule({
     id: 'platform',
     systemId: 'foundation',

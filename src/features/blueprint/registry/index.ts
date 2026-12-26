@@ -6,14 +6,14 @@
  */
 import { BRICKS } from './bricks'
 import { FLOWS } from './flows'
-import { ACCOUNT_MODULES } from './modules/account'
+import { BUSINESS_MODULES } from './modules/business'
+import { CLEARING_MODULES } from './modules/clearing'
+import { CONTRACT_MODULES } from './modules/contract'
 import { ENGINEERING_MODULES } from './modules/engineering'
 import { ENGINE_MODULES } from './modules/engines'
 import { FOUNDATION_MODULES } from './modules/foundation'
-import { OPERATIONS_MODULES } from './modules/operations'
-import { PROJECT_MODULES } from './modules/project'
-import { PUBLIC_MODULES } from './modules/public'
-import { TRUST_MODULES } from './modules/trust'
+import { IDENTITY_MODULES } from './modules/identity'
+import { INTEREST_MODULES } from './modules/interest'
 import { GATES } from './process'
 import { RULES } from './rules'
 import { SYSTEMS } from './systems'
@@ -21,13 +21,13 @@ import type { ModuleDefinition } from './types'
 
 /** 全部模块，顺序与系统的顺序一致。 */
 const MODULES: ModuleDefinition[] = [
-  ...PUBLIC_MODULES,
-  ...ACCOUNT_MODULES,
-  ...PROJECT_MODULES,
-  ...TRUST_MODULES,
-  ...OPERATIONS_MODULES,
-  ...ENGINE_MODULES,
+  ...IDENTITY_MODULES,
+  ...BUSINESS_MODULES,
+  ...INTEREST_MODULES,
+  ...CONTRACT_MODULES,
+  ...CLEARING_MODULES,
   ...FOUNDATION_MODULES,
+  ...ENGINE_MODULES,
   ...ENGINEERING_MODULES
 ]
 

@@ -66,6 +66,51 @@ describe('系统', () => {
     }
   })
 
+  it('照平台的五个模块来分，后面是底座、规则引擎、工程支撑（DR-067）', () => {
+    expect(listSystems().map((systemView) => systemView.system.name)).toEqual([
+      '身份',
+      '商业',
+      '利益',
+      '合约',
+      '清结算',
+      'Connectivity 底座',
+      '规则引擎',
+      '工程支撑'
+    ])
+  })
+
+  it('每个功能归在哪个模块下：项目的七个子页各归各的，共用的部分在底座', () => {
+    const expected: [string, string[]][] = [
+      ['identity', ['auth', 'verification', 'reputation']],
+      ['business', ['library', 'model']],
+      ['interest', ['roles', 'proposal', 'funding']],
+      ['contract', ['contracts', 'ledger']],
+      ['clearing', ['settlement']],
+      [
+        'foundation',
+        [
+          'projects',
+          'me',
+          'notifications',
+          'home',
+          'plaza',
+          'about',
+          'admin',
+          'platform',
+          'providers',
+          'design',
+          'layouts'
+        ]
+      ]
+    ]
+    for (const [systemId, moduleIds] of expected) {
+      expect(
+        getSystem(systemId).modules.map((module) => module.id),
+        systemId
+      ).toEqual(moduleIds)
+    }
+  })
+
   it('按编号取一个系统；编号不存在时报“没有找到”', () => {
     expect(getSystem('engineering').system.name).toBe('工程支撑')
     expectNotFound(() => getSystem('no-such-system'))
